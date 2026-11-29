@@ -79,7 +79,9 @@ export class MonthlySettlementService {
         ? summary.assistants
         : { totalDues: 0, totalPaidOut: 0, remainingBalance: 0 },
       expenses: canViewExpenses ? summary.expenses : { totalAmount: 0 },
+      centerDues: 0,
       netCenterProfit: 0,
+      netProfitAfterExpenses: 0,
       netCashFlow: 0,
     };
   }
@@ -93,6 +95,12 @@ export class MonthlySettlementService {
   async listTeacherRecords(query: TeacherRecordsQueryDto) {
     const { rows, total, page, limit } =
       await this.staffRecordsRepo.findTeacherRecordsPaginated(query);
+    return createPaginatedResult(rows, total, page, limit);
+  }
+
+  async listTeacherGroupRecords(query: TeacherRecordsQueryDto) {
+    const { rows, total, page, limit } =
+      await this.staffRecordsRepo.findTeacherGroupRecordsPaginated(query);
     return createPaginatedResult(rows, total, page, limit);
   }
 

@@ -5,6 +5,7 @@ import { DEFAULT_PAGE_SIZE, PaginatedResult, PERMISSIONS } from '@edu-center/sha
 import {
   Badge,
   Button,
+  Select,
   ServerDataTable,
   TableColumn,
 } from '@/design-system';
@@ -12,7 +13,7 @@ import { useAuth } from '@/features/auth/auth-context';
 import { useDebounce } from '@/hooks/use-debounce';
 import { apiClient } from '@/lib/api-client';
 import { formatCurrency } from '@/lib/formatters';
-import { FinanceLookups, TeacherMonthlyRecordRow } from '../finance.types';
+import { FinanceLookups, TeacherGroupDueRow } from '../finance.types';
 import { PayoutModal, PayoutTargetPreset } from '../modals/payout-modal';
 import { PayoutsSubtable } from './payouts-subtable';
 
@@ -36,39 +37,54 @@ export function TeacherDuesTab({
   const [limit, setLimit] = React.useState(DEFAULT_PAGE_SIZE);
   const [search, setSearch] = React.useState('');
   const debouncedSearch = useDebounce(search, 300);
+  const [teacherFilter, setTeacherFilter] = React.useState('');
 
   const [payoutOpen, setPayoutOpen] = React.useState(false);
   const [preset, setPreset] = React.useState<PayoutTargetPreset | null>(null);
 
   React.useEffect(() => {
     setPage(1);
-  }, [yearMonth]);
+  }, [yearMonth, teacherFilter]);
 
-  const duesQuery = useQuery<PaginatedResult<TeacherMonthlyRecordRow>>({
-    queryKey: ['finance', 'teacher-records', yearMonth, page, limit, debouncedSearch],
+  const duesQuery = useQuery<PaginatedResult<TeacherGroupDueRow>>({
+    queryKey: ['finance', 'teacher-group-records', yearMonth, page, limit, debouncedSearch, teacherFilter],
     enabled: viewMode === 'dues',
     queryFn: async () =>
       (
-        await apiClient.get('/finance/teacher-records', {
+        await apiClient.get('/finance/teacher-group-records', {
           params: {
             yearMonth,
             page,
             limit,
+            teacherId: teacherFilter || undefined,
             search: debouncedSearch || undefined,
           },
         })
       ).data,
   });
 
-  const duesColumns = React.useMemo<TableColumn<TeacherMonthlyRecordRow>[]>(() => {
-    const cols: TableColumn<TeacherMonthlyRecordRow>[] = [
+  const duesColumns = React.useMemo<TableColumn<TeacherGroupDueRow>[]>(() => {
+    const cols: TableColumn<TeacherGroupDueRow>[] = [
+      {
+        key: 'group',
+        header: 'المجموعة الدراسية',
+        className: 'whitespace-nowrap',
+        render: (r) => (
+          <div title={r.calculationBreakdown ?? ''}>
+            <div className="font-bold text-foreground text-xs">{r.groupName}</div>
+            <div className="font-mono text-[11px] text-muted-foreground">
+              {r.groupCode}
+            </div>
+          </div>
+        ),
+      },
       {
         key: 'teacher',
         header: 'المدرس',
         className: 'whitespace-nowrap',
         render: (r) => (
           <div>
-            <div className="font-bold text-foreground text-xs">{r.teacherName}</div>
+            <div className="font-semibold text-foreground text-xs">{r.teacherName}</div>
             <div className="font-mono text-[11px] text-muted-foreground">
               {r.teacherCode} • {r.specialization}
             </div>
@@ -77,32 +93,31 @@ export function TeacherDuesTab({
       },
       {
         key: 'activity',
-        header: 'المجموعات والحصص',
+        header: 'الطلاب والحصص',
         className: 'whitespace-nowrap',
         render: (r) => (
-          <span className="text-xs font-semibold text-foreground">
-            {r.groupsCount} مجموعات • {r.executedSessionsCount} حصة منفذة
+          <span className="text-xs font-medium text-muted-foreground">
+            {r.studentsCount} طالب • {r.executedSessionsCount} حصة
           </span>
         ),
       },
       {
-        key: 'breakdown',
-        header: 'تفصيل حصة المجموعات',
-        render: (r) => (
-          <div className="flex flex-wrap gap-1 max-w-xs">
-            {r.groupBreakdown.map((g) => (
-              <Badge key={g.groupId} variant="neutral" title={g.calculationBreakdown ?? ''} className="text-[11px] whitespace-nowrap">
-                {g.groupName}: {formatCurrency(g.teacherAmount)}
-              </Badge>
-            ))}
-          </div>
-        ),
+        key: 'grossRevenue',
+        header: 'إيراد المجموعة',
+        className: 'whitespace-nowrap font-semibold text-xs text-foreground',
+        render: (r) => formatCurrency(r.grossGroupRevenue),
       },
       {
-        key: 'totalDues',
-        header: 'إجمالي المستحق',
-        className: 'whitespace-nowrap font-bold text-xs',
-        render: (r) => formatCurrency(r.totalDues),
+        key: 'teacherAmount',
+        header: 'حصة المدرس (المستحق)',
+        className: 'whitespace-nowrap font-bold text-xs text-primary',
+        render: (r) => formatCurrency(r.teacherAmount),
+      },
+      {
+        key: 'centerAmount',
+        header: 'حصة السنتر',
+        className: 'whitespace-nowrap font-semibold text-xs text-emerald-700 dark:text-emerald-400',
+        render: (r) => formatCurrency(r.centerAmount),
       },
       {
         key: 'paidOut',
@@ -126,7 +141,7 @@ export function TeacherDuesTab({
         header: 'الإغلاق',
         className: 'whitespace-nowrap',
         render: (r) =>
-          r.isClosed ? (
+          r.isLocked ? (
             <Badge variant="purple">
               <Lock className="h-3 w-3" />
               مغلق
@@ -152,6 +167,8 @@ export function TeacherDuesTab({
                   id: r.teacherId,
                   name: r.teacherName,
                   code: r.teacherCode,
+                  groupId: r.groupId,
+                  groupName: r.groupName,
                   remainingBalance: r.remainingBalance,
                 });
                 setPayoutOpen(true);
@@ -168,6 +185,8 @@ export function TeacherDuesTab({
     return cols;
   }, [canPayout]);
 
+  const hasActiveFilters = Boolean(search || teacherFilter);
+
   const toolbarFilters = (
     <div className="flex flex-wrap items-center gap-2">
       <Button
@@ -177,20 +196,39 @@ export function TeacherDuesTab({
         onClick={() => setViewMode((m) => (m === 'dues' ? 'payouts' : 'dues'))}
       >
         <History className="h-3.5 w-3.5" />
-        {viewMode === 'dues' ? 'سجل صرفيات المدرسين' : 'العودة لملخص المستحقات'}
+        {viewMode === 'dues' ? 'سجل صرفيات المدرسين' : 'العودة لحسابات المجموعات'}
       </Button>
-      {search && (
+      {viewMode === 'dues' && (
+        <Select
+          searchable
+          clearable
+          placeholder="كل المدرسين"
+          searchPlaceholder="ابحث باسم المدرس..."
+          value={teacherFilter}
+          onChange={(e) => {
+            setTeacherFilter(e.target.value);
+            setPage(1);
+          }}
+          options={(lookups?.teachers ?? []).map((t) => ({
+            value: t.id,
+            label: `${t.fullName} (${t.code})`,
+          }))}
+          className="w-52"
+        />
+      )}
+      {hasActiveFilters && (
         <Button
           variant="ghost"
           size="sm"
           onClick={() => {
             setSearch('');
+            setTeacherFilter('');
             setPage(1);
           }}
           className="gap-1 text-xs text-muted-foreground hover:text-foreground"
         >
           <RotateCcw className="h-3.5 w-3.5" />
-          مسح البحث
+          مسح الفلاتر
         </Button>
       )}
     </div>
@@ -226,13 +264,15 @@ export function TeacherDuesTab({
                     id: r.teacherId,
                     name: r.teacherName,
                     code: r.teacherCode,
+                    groupId: r.groupId,
+                    groupName: r.groupName,
                     remainingBalance: r.remainingBalance,
                   });
                   setPayoutOpen(true);
                 }
               : undefined
           }
-          searchPlaceholder="ابحث باسم المدرس أو الكود أو التخصص..."
+          searchPlaceholder="ابحث باسم المجموعة أو المدرس أو الكود..."
           searchValue={search}
           onSearchChange={(val) => {
             setSearch(val);
@@ -263,14 +303,10 @@ export function TeacherDuesTab({
         onOpenChange={setPayoutOpen}
         yearMonth={yearMonth}
         preset={preset}
-        options={(lookups?.teachers ?? []).map((t) => {
-          const rec = duesQuery.data?.data.find((r) => r.teacherId === t.id);
-          return {
-            value: t.id,
-            label: `${t.fullName} (${t.code})`,
-            remainingBalance: rec?.remainingBalance,
-          };
-        })}
+        options={(lookups?.teachers ?? []).map((t) => ({
+          value: t.id,
+          label: `${t.fullName} (${t.code})`,
+        }))}
       />
     </div>
   );

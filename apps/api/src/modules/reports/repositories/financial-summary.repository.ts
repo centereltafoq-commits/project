@@ -106,7 +106,7 @@ export class FinancialSummaryRepository {
 
     const expByCat = new Map(expCategoriesRows.map((e) => [e.category, Number(e.amount)]));
     const totalExpenses = Array.from(expByCat.values()).reduce((a, b) => a + b, 0);
-    const netCenterResult = centerShare;
+    const netCenterResult = Number((centerShare - assistantDuesSum - totalExpenses).toFixed(2));
     const netCashFlow = Number((totalCollected - teacherPaid - assistantPaid - totalExpenses).toFixed(2));
 
     const expenseRows = Object.values(ExpenseCategory).map((cat) => ({
@@ -124,18 +124,18 @@ export class FinancialSummaryRepository {
       { id: 'rev-cash-window', sectionAr: 'الإيرادات والتحصيل', lineItemAr: 'المحصّل خلال أيام الشهر (لحساب نفس الشهر)', amount: actualMonthCashCollected, rowKind: 'INFLOW', notes: 'دفعات هذا الشهر المسددة ضمن أيامه تقويمياً (دون تداخل شهور أخرى)' },
       { id: 'rev-rec', sectionAr: 'الإيرادات والتحصيل', lineItemAr: 'متأخرات ومديونيات الطلاب المتبقية', amount: totalReceivables, rowKind: 'SUBTOTAL', notes: 'مستحقات لم تُحصّل بعد' },
       { id: 'split-tch', sectionAr: 'توزيع أنصبة المجموعات', lineItemAr: 'نصيب المدرسين المستحق', amount: teacherShare, rowKind: 'DEDUCTION', notes: `المنصرف الفعلي للمدرسين: ${teacherPaid} ج.م` },
-      { id: 'split-ctr', sectionAr: 'توزيع أنصبة المجموعات', lineItemAr: 'نصيب السنتر الإجمالي من المجموعات', amount: centerShare, rowKind: 'SUBTOTAL', notes: 'مجموع نصيب السنتر عن الطلاب بالمجموعات' },
-      { id: 'ast-dues', sectionAr: 'مستحقات المساعدين', lineItemAr: 'إجمالي مستحقات المساعدين', amount: assistantDuesSum, rowKind: 'DEDUCTION', notes: `للعرض فقط ولا يُخصم من صافي ربح السنتر — المنصرف الفعلي: ${assistantPaid} ج.م` },
+      { id: 'split-ctr', sectionAr: 'توزيع أنصبة المجموعات', lineItemAr: 'مستحقات السنتر (نصيب المجموعات)', amount: centerShare, rowKind: 'SUBTOTAL', notes: 'إجمالي نصيب السنتر من اشتراكات الطلاب بالمجموعات' },
+      { id: 'ast-dues', sectionAr: 'مستحقات المساعدين', lineItemAr: 'إجمالي مستحقات المساعدين', amount: assistantDuesSum, rowKind: 'DEDUCTION', notes: `تُخصم من مستحقات السنتر — المنصرف الفعلي: ${assistantPaid} ج.م` },
       ...expenseRows,
-      { id: 'exp-total', sectionAr: 'إجمالي المصروفات', lineItemAr: 'مجموع المصروفات التشغيلية للشهر', amount: totalExpenses, rowKind: 'SUBTOTAL', notes: 'مجموع كافة بنود المصروفات أعلاه (للعرض والتدفق النقدي فقط)' },
-      { id: 'net-acc', sectionAr: 'صافي النتيجة', lineItemAr: 'صافي ربح السنتر', amount: netCenterResult, rowKind: 'NET', notes: 'إجمالي نصيب السنتر عن الطلاب فقط دون خصم رواتب المساعدين أو المصروفات' },
+      { id: 'exp-total', sectionAr: 'إجمالي المصروفات', lineItemAr: 'مجموع المصروفات التشغيلية للشهر', amount: totalExpenses, rowKind: 'SUBTOTAL', notes: 'تُخصم من مستحقات السنتر لحساب صافي الربح' },
+      { id: 'net-acc', sectionAr: 'صافي النتيجة', lineItemAr: 'صافي ربح السنتر', amount: netCenterResult, rowKind: 'NET', notes: 'مستحقات السنتر - المصروفات التشغيلية - مستحقات المساعدين' },
       { id: 'net-cash', sectionAr: 'صافي النتيجة', lineItemAr: 'صافي التدفق النقدي الفعلي بالخزينة', amount: netCashFlow, rowKind: 'NET', notes: 'التحصيل الفعلي - المنصرف للمدرسين والمساعدين والمصروفات' },
     ];
 
     const summary: ReportSummaryKpi[] = [
       { key: 'rev', label: 'إجمالي إيرادات المجموعات', value: totalRevenue, format: 'currency', tone: 'primary' },
       { key: 'coll', label: 'التحصيل الفعلي', value: totalCollected, format: 'currency', tone: 'success' },
-      { key: 'ctrShare', label: 'نصيب السنتر من المجموعات', value: centerShare, format: 'currency', tone: 'purple' },
+      { key: 'ctrShare', label: 'مستحقات السنتر', value: centerShare, format: 'currency', tone: 'purple' },
       { key: 'net', label: 'صافي ربح السنتر', value: netCenterResult, format: 'currency', tone: netCenterResult >= 0 ? 'success' : 'danger' },
       { key: 'cashFlow', label: 'صافي التدفق النقدي', value: netCashFlow, format: 'currency', tone: netCashFlow >= 0 ? 'success' : 'danger' },
     ];

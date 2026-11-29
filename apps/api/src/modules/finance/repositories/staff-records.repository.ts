@@ -7,6 +7,7 @@ import {
   ilike,
   inArray,
   or,
+  sql,
   SQL,
 } from 'drizzle-orm';
 import { DRIZZLE_DB, DrizzleDatabase } from '../../../database/database.module';
@@ -17,6 +18,7 @@ import {
   groups,
   teacherDues,
   teacherMonthlyRecords,
+  teacherPayouts,
   teachers,
 } from '../../../database/schemas';
 import { normalizePagination } from '../../../common/utils/pagination.util';
@@ -24,7 +26,7 @@ import {
   AssistantRecordsQueryDto,
   TeacherRecordsQueryDto,
 } from '../dto/settlement.dto';
-import { parseMoney } from '../utils/money.util';
+import { parseMoney, roundMoney } from '../utils/money.util';
 
 @Injectable()
 export class StaffRecordsRepository {
@@ -127,6 +129,119 @@ export class StaffRecordsRepository {
           centerAmount: parseMoney(d.centerAmount),
         })),
     }));
+
+    return { rows: mapped, total: Number(total), page, limit };
+  }
+
+  async findTeacherGroupRecordsPaginated(query: TeacherRecordsQueryDto) {
+    const { page, limit, offset } = normalizePagination(query.page, query.limit);
+    const conditions: SQL[] = [];
+
+    if (query.yearMonth) {
+      conditions.push(eq(teacherDues.yearMonth, query.yearMonth));
+    }
+    if (query.teacherId) {
+      conditions.push(eq(teacherDues.teacherId, query.teacherId));
+    }
+    if (query.groupId) {
+      conditions.push(eq(teacherDues.groupId, query.groupId));
+    }
+    if (query.search) {
+      const pattern = `%${query.search.trim()}%`;
+      conditions.push(
+        or(
+          ilike(groups.name, pattern),
+          ilike(groups.groupCode, pattern),
+          ilike(teachers.fullName, pattern),
+          ilike(teachers.teacherCode, pattern),
+          ilike(teachers.specialization, pattern),
+        )!,
+      );
+    }
+
+    const whereClause = conditions.length > 0 ? and(...conditions) : undefined;
+
+    const [rows, [{ total }]] = await Promise.all([
+      this.db
+        .select({
+          id: teacherDues.id,
+          teacherId: teacherDues.teacherId,
+          teacherCode: teachers.teacherCode,
+          teacherName: teachers.fullName,
+          specialization: teachers.specialization,
+          groupId: teacherDues.groupId,
+          groupCode: groups.groupCode,
+          groupName: groups.name,
+          yearMonth: teacherDues.yearMonth,
+          executedSessionsCount: teacherDues.executedSessionsCount,
+          studentsCount: teacherDues.studentsCount,
+          grossGroupRevenue: teacherDues.grossGroupRevenue,
+          teacherAmount: teacherDues.teacherAmount,
+          centerAmount: teacherDues.centerAmount,
+          calculationBreakdown: teacherDues.calculationBreakdown,
+          isLocked: teacherDues.isLocked,
+          updatedAt: teacherDues.updatedAt,
+        })
+        .from(teacherDues)
+        .innerJoin(groups, eq(groups.id, teacherDues.groupId))
+        .innerJoin(teachers, eq(teachers.id, teacherDues.teacherId))
+        .where(whereClause)
+        .orderBy(desc(teacherDues.teacherAmount), groups.name)
+        .limit(limit)
+        .offset(offset),
+      this.db
+        .select({ total: count() })
+        .from(teacherDues)
+        .innerJoin(groups, eq(groups.id, teacherDues.groupId))
+        .innerJoin(teachers, eq(teachers.id, teacherDues.teacherId))
+        .where(whereClause),
+    ]);
+
+    const groupIds = [...new Set(rows.map((r) => r.groupId))];
+    const months = [...new Set(rows.map((r) => r.yearMonth))];
+    const payoutAggRows =
+      groupIds.length > 0 && months.length > 0
+        ? await this.db
+            .select({
+              teacherId: teacherPayouts.teacherId,
+              groupId: teacherPayouts.groupId,
+              yearMonth: teacherPayouts.yearMonth,
+              paidSum: sql<string>`COALESCE(SUM(${teacherPayouts.amount}), 0)`,
+            })
+            .from(teacherPayouts)
+            .where(
+              and(
+                inArray(teacherPayouts.groupId, groupIds),
+                inArray(teacherPayouts.yearMonth, months),
+              ),
+            )
+            .groupBy(
+              teacherPayouts.teacherId,
+              teacherPayouts.groupId,
+              teacherPayouts.yearMonth,
+            )
+        : [];
+
+    const paidMap = new Map<string, number>();
+    for (const p of payoutAggRows) {
+      if (p.groupId) {
+        paidMap.set(`${p.teacherId}:${p.groupId}:${p.yearMonth}`, parseMoney(p.paidSum));
+      }
+    }
+
+    const mapped = rows.map((r) => {
+      const teacherAmount = parseMoney(r.teacherAmount);
+      const totalPaidOut = paidMap.get(`${r.teacherId}:${r.groupId}:${r.yearMonth}`) ?? 0;
+      const remainingBalance = roundMoney(Math.max(0, teacherAmount - totalPaidOut));
+      return {
+        ...r,
+        grossGroupRevenue: parseMoney(r.grossGroupRevenue),
+        teacherAmount,
+        centerAmount: parseMoney(r.centerAmount),
+        totalPaidOut,
+        remainingBalance,
+      };
+    });
 
     return { rows: mapped, total: Number(total), page, limit };
   }

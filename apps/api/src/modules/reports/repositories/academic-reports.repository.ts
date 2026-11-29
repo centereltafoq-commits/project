@@ -28,17 +28,17 @@ export class AcademicReportsRepository {
         .select({ id: groups.id, code: groups.groupCode, label: groups.name })
         .from(groups)
         .orderBy(asc(groups.name))
-        .limit(200),
+        .limit(1000),
       this.db
         .select({ id: teachers.id, code: teachers.teacherCode, label: teachers.fullName })
         .from(teachers)
         .orderBy(asc(teachers.fullName))
-        .limit(200),
+        .limit(500),
       this.db
         .select({ id: students.id, code: students.studentCode, label: students.fullName })
         .from(students)
         .orderBy(asc(students.fullName))
-        .limit(300),
+        .limit(5000),
     ]);
     return { groups: groupRows, teachers: teacherRows, students: studentRows };
   }

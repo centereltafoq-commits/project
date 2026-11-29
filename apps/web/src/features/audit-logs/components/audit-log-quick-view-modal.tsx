@@ -18,6 +18,7 @@ export interface AuditLogRow {
   entityType: string;
   entityTypeAr?: string;
   entityId: string | null;
+  targetLabel?: string | null;
   beforeData?: unknown;
   afterData?: unknown;
   metadata?: unknown;
@@ -239,9 +240,14 @@ export function AuditLogQuickViewModal({
           <div className="rounded-xl border border-border bg-card p-3">
             <span className="text-xs font-bold text-muted-foreground flex items-center gap-1.5">
               <Key className="h-3.5 w-3.5 text-purple-600" />
-              معرّف السجل ({entityLabel})
+              السجل المستهدف ({entityLabel})
             </span>
-            <p className="mt-1 font-mono text-xs font-semibold text-foreground break-all">
+            {log.targetLabel && (
+              <p className="mt-1 text-xs font-extrabold text-foreground">
+                {log.targetLabel}
+              </p>
+            )}
+            <p className="mt-0.5 font-mono text-[11px] font-medium text-muted-foreground break-all">
               {log.entityId || '—'}
             </p>
           </div>

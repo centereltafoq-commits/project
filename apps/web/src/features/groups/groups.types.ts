@@ -86,6 +86,7 @@ export interface EnrollmentMonthSummary {
   absentCount: number;
   excusedCount: number;
   isClosed: boolean;
+  isManualMonthBilling?: boolean;
 }
 
 export interface EnrollmentRow {

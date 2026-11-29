@@ -90,6 +90,10 @@ export class CreateTeacherPayoutDto {
   @IsUUID('4', { message: 'معرف المدرس غير صالح' })
   teacherId: string;
 
+  @IsOptional()
+  @IsUUID('4', { message: 'معرف المجموعة غير صالح' })
+  groupId?: string;
+
   @Matches(YEAR_MONTH_REGEX, { message: 'صيغة الشهر يجب أن تكون YYYY-MM' })
   yearMonth: string;
 
@@ -129,6 +133,10 @@ export class TeacherPayoutsQueryDto extends PaginationQueryDto {
   @IsOptional()
   @IsUUID('4', { message: 'معرف المدرس غير صالح' })
   teacherId?: string;
+
+  @IsOptional()
+  @IsUUID('4', { message: 'معرف المجموعة غير صالح' })
+  groupId?: string;
 
   @IsOptional()
   @IsEnum(PaymentMethod)

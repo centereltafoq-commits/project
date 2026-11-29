@@ -3,8 +3,10 @@ import {
   AttendanceStatus,
   EnrollmentStatus,
   FullMonthAbsencePolicy,
+  GroupRevenueSplitMethod,
   SessionStatus,
 } from '@edu-center/shared';
+import { buildStaffSettlementBatch } from './staff-batch.builder';
 import { buildStudentSettlementBatch } from './student-batch.builder';
 import { MonthlySettlementSnapshot } from '../repositories/monthly-settlement-read.repository';
 
@@ -16,6 +18,7 @@ function createBaseSnapshot(
     allPolicies: [],
     allGroupAssistants: [],
     monthEnrollments: [],
+    monthExplicitBillings: [],
     monthSessions: [],
     sessionAttendances: [],
     activeAssistants: [],
@@ -311,6 +314,172 @@ describe('buildStudentSettlementBatch — automatic monthly billing & exit rules
       sessionPriceSnapshot: '40.00',
       totalDue: '320.00',
       presentCount: 1,
+    });
+  });
+
+  it('computes exact student dues, teacher share, and center share for an explicitly activated past month (Oct from Dec) with zero Nov spillover and clean undo', () => {
+    const groupRow = {
+      id: 'grp-oct',
+      groupCode: 'GRP-OCT',
+      name: 'كيمياء 3ث',
+      subject: 'كيمياء',
+      gradeLevel: 'الثالث الثانوي',
+      primaryTeacherId: 'tch-oct',
+      defaultClassroomId: null,
+      monthlyPrice: '200.00',
+      monthlySessionsCount: 8,
+      calculatedSessionPrice: '25.00',
+      maxStudents: 30,
+      scheduleSlots: [],
+      isActive: true,
+      notes: null,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    };
+    const policyRow = {
+      id: 'pol-oct',
+      groupId: 'grp-oct',
+      revenueSplitMethod: GroupRevenueSplitMethod.ACTUAL_ATTENDANCE_RATIO,
+      teacherSharePerStudent: '120.00',
+      centerSharePerStudent: '80.00',
+      teacherPercentage: '0.00',
+      fullMonthAbsencePolicy: FullMonthAbsencePolicy.EXEMPT_FULL_ABSENCE,
+      fullAbsenceFixedFee: '0.00',
+      chargeExcusedAbsence: false,
+      updatedAt: new Date(),
+    };
+    const decEnrollments = [
+      {
+        id: 'enr-oct-1',
+        studentId: 'stu-oct-1',
+        groupId: 'grp-oct',
+        startDate: '2026-12-01',
+        endDate: null,
+        agreedMonthlyPrice: '200.00',
+        agreedSessionsCount: 8,
+        agreedSessionPrice: '25.00',
+        status: EnrollmentStatus.ACTIVE,
+        notes: null,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      },
+      {
+        id: 'enr-oct-2',
+        studentId: 'stu-oct-2',
+        groupId: 'grp-oct',
+        startDate: '2026-12-01',
+        endDate: null,
+        agreedMonthlyPrice: '200.00',
+        agreedSessionsCount: 8,
+        agreedSessionPrice: '25.00',
+        status: EnrollmentStatus.ACTIVE,
+        notes: null,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      },
+    ];
+
+    const octSnap = createBaseSnapshot({
+      allGroups: [groupRow],
+      allPolicies: [policyRow],
+      monthEnrollments: decEnrollments,
+      monthExplicitBillings: [
+        {
+          id: 'mb-1',
+          studentId: 'stu-oct-1',
+          groupId: 'grp-oct',
+          yearMonth: '2026-10',
+          amount: '200.00',
+          notes: null,
+          createdByUserId: 'usr-1',
+          createdAt: new Date(),
+        },
+        {
+          id: 'mb-2',
+          studentId: 'stu-oct-2',
+          groupId: 'grp-oct',
+          yearMonth: '2026-10',
+          amount: '200.00',
+          notes: null,
+          createdByUserId: 'usr-1',
+          createdAt: new Date(),
+        },
+      ],
+    });
+
+    const octStudentBatch = buildStudentSettlementBatch('2026-10', octSnap);
+    const octStaffBatch = buildStaffSettlementBatch('2026-10', octSnap, octStudentBatch);
+
+    expect(octStudentBatch.studentRows).toHaveLength(2);
+    expect(octStudentBatch.groupRevenueMap.get('grp-oct')).toBe(400);
+    expect(octStudentBatch.groupBilledStudentsMap.get('grp-oct')).toBe(2);
+
+    expect(octStaffBatch.teacherDueRows[0]).toMatchObject({
+      teacherId: 'tch-oct',
+      groupId: 'grp-oct',
+      yearMonth: '2026-10',
+      studentsCount: 2,
+      grossGroupRevenue: '400.00',
+      teacherAmount: '240.00',
+      centerAmount: '160.00',
+    });
+    expect(octStaffBatch.teacherMonthlyRows[0]).toMatchObject({
+      teacherId: 'tch-oct',
+      yearMonth: '2026-10',
+      totalDues: '240.00',
+      remainingBalance: '240.00',
+    });
+
+    // November must remain completely unaffected (0 dues, 0 teacher share, 0 center share)
+    const novSnap = createBaseSnapshot({
+      allGroups: [groupRow],
+      allPolicies: [policyRow],
+      monthEnrollments: [],
+      monthExplicitBillings: [],
+    });
+    const novStudentBatch = buildStudentSettlementBatch('2026-11', novSnap);
+    const novStaffBatch = buildStaffSettlementBatch('2026-11', novSnap, novStudentBatch);
+    expect(novStudentBatch.studentRows).toHaveLength(0);
+    expect(novStaffBatch.teacherDueRows[0]).toMatchObject({
+      grossGroupRevenue: '0.00',
+      teacherAmount: '0.00',
+      centerAmount: '0.00',
+    });
+
+    // Deactivating October resets student dues, teacher share, and center share cleanly back to 0.00
+    const undoneOctSnap = createBaseSnapshot({
+      allGroups: [groupRow],
+      allPolicies: [policyRow],
+      monthEnrollments: [],
+      monthExplicitBillings: [],
+      existingStudentRecords: octStudentBatch.studentRows.map((r, i) => ({
+        id: `rec-${i}`,
+        studentId: r.studentId,
+        groupId: r.groupId,
+        yearMonth: r.yearMonth,
+        totalGroupSessions: 0,
+        eligibleSessions: 0,
+        presentCount: 0,
+        absentCount: 0,
+        excusedCount: 0,
+        makeupAttendedCount: 0,
+        sessionPriceSnapshot: '25.00',
+        extraMakeupFees: '0.00',
+        totalDue: '200.00',
+        totalPaid: '0.00',
+        remainingBalance: '200.00',
+        isClosed: false,
+        closedAt: null,
+        updatedAt: new Date(),
+      })),
+    });
+    const undoneStudentBatch = buildStudentSettlementBatch('2026-10', undoneOctSnap);
+    const undoneStaffBatch = buildStaffSettlementBatch('2026-10', undoneOctSnap, undoneStudentBatch);
+    expect(undoneStudentBatch.studentRows.every((r) => r.totalDue === '0.00')).toBe(true);
+    expect(undoneStaffBatch.teacherDueRows[0]).toMatchObject({
+      grossGroupRevenue: '0.00',
+      teacherAmount: '0.00',
+      centerAmount: '0.00',
     });
   });
 });

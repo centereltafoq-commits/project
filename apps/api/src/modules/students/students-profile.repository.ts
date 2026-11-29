@@ -9,6 +9,7 @@ import {
   paymentAllocations,
   payments,
   sessions,
+  studentMonthBillings,
   studentMonthlyRecords,
   teachers,
 } from '../../database/schemas';
@@ -24,6 +25,7 @@ export class StudentsProfileRepository {
       allStudentAttendance,
       studentPayments,
       allPaymentAllocations,
+      allExplicitBillings,
     ] = await Promise.all([
       this.db
         .select({
@@ -114,6 +116,15 @@ export class StudentsProfileRepository {
         .from(paymentAllocations)
         .innerJoin(payments, eq(paymentAllocations.paymentId, payments.id))
         .where(eq(payments.studentId, studentId)),
+
+      this.db
+        .select({
+          groupId: studentMonthBillings.groupId,
+          yearMonth: studentMonthBillings.yearMonth,
+          amount: studentMonthBillings.amount,
+        })
+        .from(studentMonthBillings)
+        .where(eq(studentMonthBillings.studentId, studentId)),
     ]);
 
     const enrolledGroupIds = Array.from(new Set(studentEnrollments.map((e) => e.groupId)));
@@ -140,6 +151,7 @@ export class StudentsProfileRepository {
     const monthAttendance = allStudentAttendance.filter((r) => r.yearMonth === yearMonth);
     const monthAllocations = allPaymentAllocations.filter((r) => r.yearMonth === yearMonth);
     const groupSessionsInMonth = allGroupSessions.filter((s) => s.yearMonth === yearMonth);
+    const monthExplicitBillings = allExplicitBillings.filter((b) => b.yearMonth === yearMonth);
 
     return {
       studentEnrollments,
@@ -148,10 +160,12 @@ export class StudentsProfileRepository {
       studentPayments,
       monthAllocations,
       groupSessionsInMonth,
+      monthExplicitBillings,
       allMonthlyRecords,
       allStudentAttendance,
       allPaymentAllocations,
       allGroupSessions,
+      allExplicitBillings,
     };
   }
 }

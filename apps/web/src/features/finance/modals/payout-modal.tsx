@@ -18,6 +18,8 @@ export interface PayoutTargetPreset {
   id: string;
   name: string;
   code: string;
+  groupId?: string;
+  groupName?: string;
   remainingBalance: number;
 }
 
@@ -81,6 +83,7 @@ export function PayoutModal({
 
       const res = await apiClient.post(endpoint, {
         [idKey]: targetId,
+        ...(isTeacher && preset?.groupId ? { groupId: preset.groupId } : {}),
         yearMonth,
         amount: Number(amount),
         payoutDate,
@@ -166,6 +169,11 @@ export function PayoutModal({
             <div className="font-bold text-foreground">
               {preset.name} ({preset.code})
             </div>
+            {preset.groupName && (
+              <div className="text-xs font-semibold text-primary">
+                المجموعة: {preset.groupName}
+              </div>
+            )}
             <div className="text-xs text-muted-foreground">
               الرصيد المتبقي للصرف:{' '}
               <strong className="text-amber-600 dark:text-amber-400">

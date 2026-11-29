@@ -6,6 +6,7 @@ import {
   assistantPayouts,
   assistants,
   expenses,
+  financialPolicies,
   groups,
   payments,
   studentMonthlyRecords,
@@ -36,7 +37,7 @@ export class FinanceOverviewRepository {
         .from(students)
         .where(ne(students.status, 'ARCHIVED'))
         .orderBy(asc(students.fullName))
-        .limit(500),
+        .limit(5000),
       this.db
         .select({
           id: groups.id,
@@ -45,10 +46,15 @@ export class FinanceOverviewRepository {
           subject: groups.subject,
           gradeLevel: groups.gradeLevel,
           monthlyPrice: groups.monthlyPrice,
+          revenueSplitMethod: financialPolicies.revenueSplitMethod,
+          teacherSharePerStudent: financialPolicies.teacherSharePerStudent,
+          centerSharePerStudent: financialPolicies.centerSharePerStudent,
+          teacherPercentage: financialPolicies.teacherPercentage,
         })
         .from(groups)
+        .leftJoin(financialPolicies, eq(financialPolicies.groupId, groups.id))
         .orderBy(asc(groups.name))
-        .limit(500),
+        .limit(1000),
       this.db
         .select({
           id: teachers.id,
@@ -183,8 +189,12 @@ export class FinanceOverviewRepository {
     );
     const totalExpenses = parseMoney(expenseAgg?.totalExpenses);
 
-    // صافي ربح السنتر يعتمد على إجمالي نصيب السنتر عن الطلاب فقط دون خصم رواتب المساعدين أو المصروفات
-    const netCenterProfit = roundMoney(parseMoney(teacherDuesAgg?.totalCenterShare));
+    // مستحقات السنتر = إجمالي نصيب السنتر من اشتراكات الطلاب بالمجموعات
+    const centerDues = roundMoney(parseMoney(teacherDuesAgg?.totalCenterShare));
+    const netCenterProfit = centerDues;
+    const netProfitAfterExpenses = roundMoney(
+      centerDues - assistantTotalDues - totalExpenses,
+    );
     const netCashFlow = roundMoney(
       studentTotalPaid - teacherTotalPaidOut - assistantTotalPaidOut - totalExpenses,
     );
@@ -210,7 +220,9 @@ export class FinanceOverviewRepository {
       expenses: {
         totalAmount: totalExpenses,
       },
+      centerDues,
       netCenterProfit,
+      netProfitAfterExpenses,
       netCashFlow,
     };
   }

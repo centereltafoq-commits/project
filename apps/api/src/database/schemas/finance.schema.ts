@@ -220,6 +220,7 @@ export const teacherPayouts = pgTable(
     teacherId: uuid('teacher_id')
       .notNull()
       .references(() => teachers.id, { onDelete: 'restrict' }),
+    groupId: uuid('group_id').references(() => groups.id, { onDelete: 'set null' }),
     yearMonth: varchar('year_month', { length: 7 }).notNull(),
     amount: numeric('amount', { precision: 12, scale: 2 }).notNull(),
     payoutDate: date('payout_date').notNull(),
@@ -231,6 +232,7 @@ export const teacherPayouts = pgTable(
   (t) => [
     uniqueIndex('uq_teacher_payouts_ref').on(t.referenceNumber),
     index('idx_teacher_payouts_teacher_month').on(t.teacherId, t.yearMonth),
+    index('idx_teacher_payouts_group_month').on(t.teacherId, t.groupId, t.yearMonth),
   ],
 );
 
@@ -277,4 +279,30 @@ export const expenses = pgTable(
     index('idx_expenses_date').on(t.expenseDate),
   ],
 );
+
+export const studentMonthBillings = pgTable(
+  'student_month_billings',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    studentId: uuid('student_id')
+      .notNull()
+      .references(() => students.id, { onDelete: 'restrict' }),
+    groupId: uuid('group_id')
+      .notNull()
+      .references(() => groups.id, { onDelete: 'restrict' }),
+    yearMonth: varchar('year_month', { length: 7 }).notNull(),
+    amount: numeric('amount', { precision: 12, scale: 2 }).notNull(),
+    notes: text('notes'),
+    createdByUserId: uuid('created_by_user_id').references(() => users.id, {
+      onDelete: 'set null',
+    }),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    uniqueIndex('uq_student_month_billings_unique').on(t.studentId, t.groupId, t.yearMonth),
+    index('idx_student_month_billings_group_month').on(t.groupId, t.yearMonth),
+    index('idx_student_month_billings_month').on(t.yearMonth),
+  ],
+);
+
 

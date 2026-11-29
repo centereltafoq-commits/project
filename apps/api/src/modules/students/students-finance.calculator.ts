@@ -32,7 +32,9 @@ export type StudentMonthlySliceBundle = Pick<
   | 'studentPayments'
   | 'monthAllocations'
   | 'groupSessionsInMonth'
->;
+> & {
+  monthExplicitBillings?: Array<{ groupId: string; yearMonth: string; amount: string }>;
+};
 
 export function computeStudentMonthlyBreakdown(
   yearMonth: string,
@@ -44,6 +46,9 @@ export function computeStudentMonthlyBreakdown(
   const monthEnd = `${yearMonth}-${String(lastDay).padStart(2, '0')}`;
 
   const storedByGroup = new Map(bundle.monthlyRecords.map((r) => [r.groupId, r]));
+  const explicitBillingByGroup = new Map(
+    (bundle.monthExplicitBillings ?? []).map((b) => [b.groupId, Number(b.amount || 0)]),
+  );
   const allocatedByGroup = new Map<string, number>();
   const allocatedByPaymentId = new Map<string, number>();
   for (const alloc of bundle.monthAllocations) {
@@ -60,6 +65,7 @@ export function computeStudentMonthlyBreakdown(
   const relevantEnrollments = bundle.studentEnrollments.filter(
     (e) =>
       storedByGroup.has(e.groupId) ||
+      explicitBillingByGroup.has(e.groupId) ||
       (e.startDate <= monthEnd && (!e.endDate || e.endDate >= monthStart)),
   );
 
@@ -128,6 +134,7 @@ export function computeStudentMonthlyBreakdown(
       sessions: executedGroupSessions,
       attendances: groupAtt.map((a) => ({ sessionId: a.sessionId, status: a.status })),
       currentTotalPaid: currentPaid,
+      explicitBillingAmount: explicitBillingByGroup.get(groupId) ?? null,
     });
 
     breakdown.push({

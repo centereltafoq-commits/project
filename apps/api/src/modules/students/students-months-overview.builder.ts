@@ -88,10 +88,17 @@ export function buildStudentMonthsOverview(
   const allGroupSessions = bundle.allGroupSessions ?? [];
   const studentPayments = bundle.studentPayments ?? [];
   const studentEnrollments = bundle.studentEnrollments ?? [];
+  const allExplicitBillings = bundle.allExplicitBillings ?? bundle.monthExplicitBillings ?? [];
 
   for (const rec of allMonthlyRecords) {
     if (rec.yearMonth && YEAR_MONTH_REGEX.test(rec.yearMonth)) {
       yearMonthsSet.add(rec.yearMonth);
+    }
+  }
+
+  for (const bill of allExplicitBillings) {
+    if (bill.yearMonth && YEAR_MONTH_REGEX.test(bill.yearMonth)) {
+      yearMonthsSet.add(bill.yearMonth);
     }
   }
 
@@ -140,6 +147,7 @@ export function buildStudentMonthsOverview(
     const monthAttendanceForYm = allStudentAttendance.filter((a) => a.yearMonth === ym);
     const monthAllocationsForYm = allPaymentAllocations.filter((a) => a.yearMonth === ym);
     const groupSessionsForYm = allGroupSessions.filter((s) => s.yearMonth === ym);
+    const monthExplicitBillingsForYm = allExplicitBillings.filter((b) => b.yearMonth === ym);
 
     const computed = computeStudentMonthlyBreakdown(ym, {
       studentEnrollments,
@@ -148,6 +156,7 @@ export function buildStudentMonthsOverview(
       studentPayments,
       monthAllocations: monthAllocationsForYm,
       groupSessionsInMonth: groupSessionsForYm,
+      monthExplicitBillings: monthExplicitBillingsForYm,
     });
 
     const {

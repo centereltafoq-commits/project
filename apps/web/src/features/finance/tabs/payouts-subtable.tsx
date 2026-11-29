@@ -85,6 +85,11 @@ export function PayoutsSubtable({
           <span className="font-mono text-[11px] text-muted-foreground mr-1.5">
             ({r.teacherCode ?? r.assistantCode})
           </span>
+          {(r as any).groupName && (
+            <div className="text-[11px] font-semibold text-primary mt-0.5">
+              {(r as any).groupName}
+            </div>
+          )}
         </div>
       ),
     },

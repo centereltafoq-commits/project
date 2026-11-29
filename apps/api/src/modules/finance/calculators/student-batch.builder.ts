@@ -68,6 +68,12 @@ export function buildStudentSettlementBatch(
   const existingStudentMap = new Map(
     snap.existingStudentRecords.map((r) => [`${r.studentId}:${r.groupId}`, r]),
   );
+  const explicitBillingMap = new Map(
+    (snap.monthExplicitBillings ?? []).map((b) => [
+      `${b.studentId}:${b.groupId}`,
+      parseMoney(b.amount),
+    ]),
+  );
 
   const uniqueEnrollments = new Map<
     string,
@@ -118,6 +124,7 @@ export function buildStudentSettlementBatch(
       sessions: executedSessionsByGroup.get(enr.groupId) ?? [],
       attendances: attendancesByStudent.get(enr.studentId) ?? [],
       currentTotalPaid: currentPaid,
+      explicitBillingAmount: explicitBillingMap.get(key) ?? null,
       existingRecord: existing
         ? {
             isClosed: existing.isClosed,

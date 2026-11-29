@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { ExpensesService } from './expenses.service';
 import { FinanceSettlementController } from './finance-settlement.controller';
 import { FinanceTransactionsController } from './finance-transactions.controller';
+import { MonthBillingsService } from './month-billings.service';
 import { MonthlySettlementService } from './monthly-settlement.service';
 import { PaymentsService } from './payments.service';
 import { PayoutsService } from './payouts.service';
@@ -9,6 +10,7 @@ import { AssistantPayoutsRepository } from './repositories/assistant-payouts.rep
 import { DailyLedgerRepository } from './repositories/daily-ledger.repository';
 import { ExpensesRepository } from './repositories/expenses.repository';
 import { FinanceOverviewRepository } from './repositories/finance-overview.repository';
+import { MonthBillingsRepository } from './repositories/month-billings.repository';
 import { MonthlySettlementReadRepository } from './repositories/monthly-settlement-read.repository';
 import { MonthlySettlementWriteRepository } from './repositories/monthly-settlement-write.repository';
 import { PaymentsQueryRepository } from './repositories/payments-query.repository';
@@ -31,7 +33,9 @@ import { TeacherPayoutsRepository } from './repositories/teacher-payouts.reposit
     AssistantPayoutsRepository,
     ExpensesRepository,
     DailyLedgerRepository,
+    MonthBillingsRepository,
     MonthlySettlementService,
+    MonthBillingsService,
     PaymentsService,
     PayoutsService,
     ExpensesService,

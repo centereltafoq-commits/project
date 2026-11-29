@@ -1,9 +1,14 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { and, count, desc, eq, ilike, inArray, or, sql, SQL } from 'drizzle-orm';
 import { DRIZZLE_DB, DrizzleDatabase } from '../../database/database.module';
-import { auditLogs, users } from '../../database/schemas';
+import { assistants, auditLogs, groups, students, teachers, users } from '../../database/schemas';
 import { normalizePagination } from '../../common/utils/pagination.util';
 import { AuditLogQueryDto } from './dto/audit-log-query.dto';
+import {
+  AuditEntityLabelMaps,
+  CollectedAuditEntityIds,
+  createEmptyAuditEntityLabelMaps,
+} from './audit-payload-enricher.util';
 import { getSearchTermEquivalents } from './audit-translations.util';
 
 export interface CreateAuditLogInput {
@@ -222,6 +227,71 @@ export class AuditLogsRepository {
     }
 
     return result;
+  }
+
+  async resolveEntityLabels(ids: CollectedAuditEntityIds): Promise<AuditEntityLabelMaps> {
+    const maps = createEmptyAuditEntityLabelMaps();
+
+    const [studentRows, groupRows, teacherRows, assistantRows] = await Promise.all([
+      ids.studentIds.length > 0
+        ? this.db
+            .select({
+              id: students.id,
+              fullName: students.fullName,
+              studentCode: students.studentCode,
+            })
+            .from(students)
+            .where(inArray(students.id, ids.studentIds))
+        : Promise.resolve([]),
+      ids.groupIds.length > 0
+        ? this.db
+            .select({
+              id: groups.id,
+              name: groups.name,
+              groupCode: groups.groupCode,
+            })
+            .from(groups)
+            .where(inArray(groups.id, ids.groupIds))
+        : Promise.resolve([]),
+      ids.teacherIds.length > 0
+        ? this.db
+            .select({
+              id: teachers.id,
+              fullName: teachers.fullName,
+              teacherCode: teachers.teacherCode,
+            })
+            .from(teachers)
+            .where(inArray(teachers.id, ids.teacherIds))
+        : Promise.resolve([]),
+      ids.assistantIds.length > 0
+        ? this.db
+            .select({
+              id: assistants.id,
+              fullName: assistants.fullName,
+              assistantCode: assistants.assistantCode,
+            })
+            .from(assistants)
+            .where(inArray(assistants.id, ids.assistantIds))
+        : Promise.resolve([]),
+    ]);
+
+    for (const s of studentRows) {
+      maps.students.set(s.id, s.studentCode ? `${s.fullName} (${s.studentCode})` : s.fullName);
+    }
+    for (const g of groupRows) {
+      maps.groups.set(g.id, g.groupCode ? `${g.name} (${g.groupCode})` : g.name);
+    }
+    for (const t of teacherRows) {
+      maps.teachers.set(t.id, t.teacherCode ? `${t.fullName} (${t.teacherCode})` : t.fullName);
+    }
+    for (const a of assistantRows) {
+      maps.assistants.set(
+        a.id,
+        a.assistantCode ? `${a.fullName} (${a.assistantCode})` : a.fullName,
+      );
+    }
+
+    return maps;
   }
 }
 

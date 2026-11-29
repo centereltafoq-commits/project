@@ -1,6 +1,6 @@
 {
   "name": "edu-center-erp",
-  "version": "1.0.4",
+  "version": "1.0.5",
   "private": true,
   "description": "Enterprise Educational Center Management System (NestJS + PostgreSQL + React + Tailwind)",
   "workspaces": [

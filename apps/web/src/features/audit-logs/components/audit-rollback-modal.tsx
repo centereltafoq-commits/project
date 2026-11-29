@@ -91,6 +91,11 @@ export function AuditRollbackModal({
           <div className="flex flex-wrap items-center gap-2">
             <Badge variant={actionMeta.variant}>{actionLabel}</Badge>
             <Badge variant="neutral">{entityLabel}</Badge>
+            {log.targetLabel && (
+              <Badge variant="info" className="font-bold">
+                {log.targetLabel}
+              </Badge>
+            )}
           </div>
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
             <span>

@@ -1,6 +1,7 @@
 import * as React from 'react';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { PaymentMethod } from '@edu-center/shared';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Lock } from 'lucide-react';
+import { GroupRevenueSplitMethod, PaymentMethod } from '@edu-center/shared';
 import {
   Button,
   DatePicker,
@@ -42,6 +43,52 @@ interface CollectPaymentModalProps {
   presetStudent?: PresetStudentPaymentTarget | null;
   lookups?: FinanceLookups;
   onReceiptCreated: (receipt: PaymentRow) => void;
+}
+
+interface GroupPolicyPreviewSource {
+  monthlyPrice?: string | number | null;
+  revenueSplitMethod?: string | null;
+  teacherSharePerStudent?: string | number | null;
+  centerSharePerStudent?: string | number | null;
+  teacherPercentage?: string | number | null;
+}
+
+function round2(v: number): number {
+  return Math.round(v * 100) / 100;
+}
+
+function computePaymentSplitPreview(
+  rawAmount: number,
+  policy: GroupPolicyPreviewSource | null | undefined,
+): { teacherAmount: number; centerAmount: number; isPerSession: boolean } | null {
+  if (!policy) return null;
+  const amount = Number.isFinite(rawAmount) && rawAmount > 0 ? round2(rawAmount) : 0;
+  const method = policy.revenueSplitMethod || GroupRevenueSplitMethod.ACTUAL_ATTENDANCE_RATIO;
+
+  if (method === GroupRevenueSplitMethod.FIXED_PER_SESSION) {
+    return { teacherAmount: 0, centerAmount: 0, isPerSession: true };
+  }
+
+  if (method === GroupRevenueSplitMethod.CUSTOM_PERCENTAGE) {
+    const pct = Math.min(100, Math.max(0, Number(policy.teacherPercentage ?? 0)));
+    const teacherAmount = round2((amount * pct) / 100);
+    const centerAmount = round2(amount - teacherAmount);
+    return { teacherAmount, centerAmount, isPerSession: false };
+  }
+
+  const teacherShare = Math.max(0, Number(policy.teacherSharePerStudent ?? 0));
+  const centerShare = Math.max(0, Number(policy.centerSharePerStudent ?? 0));
+  const monthlyPrice = Math.max(0, Number(policy.monthlyPrice ?? 0));
+  const sharesSum = round2(teacherShare + centerShare);
+  const denominator = monthlyPrice > 0 ? monthlyPrice : sharesSum;
+
+  if (denominator <= 0) {
+    return { teacherAmount: 0, centerAmount: amount, isPerSession: false };
+  }
+
+  const teacherAmount = Math.min(amount, round2((amount * teacherShare) / denominator));
+  const centerAmount = round2(Math.max(0, amount - teacherAmount));
+  return { teacherAmount, centerAmount, isPerSession: false };
 }
 
 export function CollectPaymentModal({
@@ -102,6 +149,37 @@ export function CollectPaymentModal({
 
   const isCrossMonthPayment =
     Boolean(paymentDate) && targetYearMonth !== paymentDate.slice(0, 7);
+
+  const effectiveGroupId = groupId || presetRecord?.groupId || presetStudent?.groupId || '';
+  const groupFromLookups = React.useMemo(
+    () => (lookups?.groups ?? []).find((g) => g.id === effectiveGroupId) ?? null,
+    [lookups?.groups, effectiveGroupId],
+  );
+
+  const { data: fetchedGroupDetail } = useQuery<GroupPolicyPreviewSource | null>({
+    queryKey: ['group-policy-preview', effectiveGroupId],
+    enabled: open && Boolean(effectiveGroupId) && !groupFromLookups,
+    staleTime: 60_000,
+    queryFn: async () => {
+      const res = await apiClient.get(`/groups/${effectiveGroupId}`);
+      const g = res.data;
+      return {
+        monthlyPrice: g?.monthlyPrice,
+        revenueSplitMethod: g?.financialPolicy?.revenueSplitMethod ?? g?.revenueSplitMethod,
+        teacherSharePerStudent:
+          g?.financialPolicy?.teacherSharePerStudent ?? g?.teacherSharePerStudent,
+        centerSharePerStudent:
+          g?.financialPolicy?.centerSharePerStudent ?? g?.centerSharePerStudent,
+        teacherPercentage: g?.financialPolicy?.teacherPercentage ?? g?.teacherPercentage,
+      };
+    },
+  });
+
+  const activeGroupPolicy = groupFromLookups ?? fetchedGroupDetail ?? null;
+  const splitPreview = React.useMemo(
+    () => computePaymentSplitPreview(Number(amount), activeGroupPolicy),
+    [amount, activeGroupPolicy],
+  );
 
   const collectMutation = useMutation({
     mutationFn: async () => {
@@ -266,6 +344,39 @@ export function CollectPaymentModal({
             options={PAYMENT_METHOD_OPTIONS}
           />
         </div>
+
+        {splitPreview && (
+          <div className="rounded-xl border border-border bg-muted/30 p-3 space-y-2.5">
+            {splitPreview.isPerSession ? (
+              <div className="text-xs font-semibold text-foreground">
+                توزيع المجموعة بنظام <strong>مبلغ ثابت لكل حصة</strong> (يُحسب نصيب المدرس والسنتر
+                وفق الحصص المنفذة في المجموعة).
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <Input
+                  label="نصيب المدرس (ج.م)"
+                  value={formatCurrency(splitPreview.teacherAmount)}
+                  readOnly
+                  disabled
+                />
+                <Input
+                  label="نصيب السنتر (ج.م)"
+                  value={formatCurrency(splitPreview.centerAmount)}
+                  readOnly
+                  disabled
+                />
+              </div>
+            )}
+            <div className="flex items-start gap-1.5 text-[11px] font-medium text-muted-foreground">
+              <Lock className="h-3.5 w-3.5 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
+              <span>
+                توزيع نصيب المدرس والسنتر للعرض فقط ولا يمكن تعديله من هنا، لأنه محدد داخل إعدادات
+                المجموعة نفسها — لتعديله يرجى تغيير إعدادات المجموعة.
+              </span>
+            </div>
+          </div>
+        )}
 
         <Input
           label="رقم إيصال يدوي (اختياري)"

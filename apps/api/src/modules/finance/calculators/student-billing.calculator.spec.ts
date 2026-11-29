@@ -258,4 +258,49 @@ describe('calculateStudentMonthlyBilling', () => {
     expect(result.totalPaid).toBe(150);
     expect(result.remainingBalance).toBe(0);
   });
+
+  it('bills an explicitly activated past month (e.g. Oct) even when enrollment started in Dec without affecting Nov', () => {
+    const oct = calculateStudentMonthlyBilling({
+      yearMonth: '2026-10',
+      enrollment: {
+        startDate: '2026-12-01',
+        status: EnrollmentStatus.ACTIVE,
+        agreedMonthlyPrice: 250,
+        agreedSessionsCount: 8,
+        agreedSessionPrice: 31.25,
+      },
+      policy: {
+        fullMonthAbsencePolicy: FullMonthAbsencePolicy.EXEMPT_FULL_ABSENCE,
+        fullAbsenceFixedFee: 0,
+        chargeExcusedAbsence: false,
+      },
+      sessions: [],
+      attendances: [],
+      explicitBillingAmount: 250,
+    });
+
+    const nov = calculateStudentMonthlyBilling({
+      yearMonth: '2026-11',
+      enrollment: {
+        startDate: '2026-12-01',
+        status: EnrollmentStatus.ACTIVE,
+        agreedMonthlyPrice: 250,
+        agreedSessionsCount: 8,
+        agreedSessionPrice: 31.25,
+      },
+      policy: {
+        fullMonthAbsencePolicy: FullMonthAbsencePolicy.EXEMPT_FULL_ABSENCE,
+        fullAbsenceFixedFee: 0,
+        chargeExcusedAbsence: false,
+      },
+      sessions: [],
+      attendances: [],
+      explicitBillingAmount: null,
+    });
+
+    expect(oct.totalDue).toBe(250);
+    expect(oct.remainingBalance).toBe(250);
+    expect(nov.totalDue).toBe(0);
+    expect(nov.remainingBalance).toBe(0);
+  });
 });

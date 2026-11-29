@@ -52,6 +52,7 @@ export interface CalculateStudentBillingParams {
   attendances: StudentAttendanceBillingInput[];
   currentTotalPaid?: number;
   existingRecord?: ExistingStudentMonthlySnapshot | null;
+  explicitBillingAmount?: number | null;
 }
 
 export interface StudentMonthlyBillingResult {
@@ -81,6 +82,7 @@ export function calculateStudentMonthlyBilling(
     attendances,
     currentTotalPaid,
     existingRecord,
+    explicitBillingAmount,
   } = params;
 
   // Historical Immutability Rule: NEVER overwrite closed month snapshots or totalDue
@@ -163,10 +165,16 @@ export function calculateStudentMonthlyBilling(
     enrollment.status === EnrollmentStatus.PAUSED;
   const isExitedInTargetMonth = isExitedStatus && (!endYm || endYm <= targetYm);
 
-  const isBillableForMonth = isInMonthWindow && !isExitedInTargetMonth;
+  const hasExplicitMonthBilling =
+    explicitBillingAmount !== undefined &&
+    explicitBillingAmount !== null &&
+    roundMoney(explicitBillingAmount) > 0;
 
-  const monthlyFee =
-    enrollment.agreedMonthlyPrice > 0
+  const isBillableForMonth = hasExplicitMonthBilling || (isInMonthWindow && !isExitedInTargetMonth);
+
+  const monthlyFee = hasExplicitMonthBilling
+    ? roundMoney(explicitBillingAmount!)
+    : enrollment.agreedMonthlyPrice > 0
       ? roundMoney(enrollment.agreedMonthlyPrice)
       : roundMoney((enrollment.agreedSessionsCount || 0) * sessionPriceSnapshot);
 

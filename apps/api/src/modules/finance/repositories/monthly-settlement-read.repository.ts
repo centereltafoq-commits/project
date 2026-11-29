@@ -23,6 +23,7 @@ import {
   paymentAllocations,
   payments,
   sessions,
+  studentMonthBillings,
   studentMonthlyRecords,
   teacherDues,
   teacherMonthlyRecords,
@@ -66,6 +67,10 @@ export class MonthlySettlementReadRepository {
         .select()
         .from(studentMonthlyRecords)
         .where(eq(studentMonthlyRecords.yearMonth, yearMonth)),
+      () => executor
+        .select()
+        .from(studentMonthBillings)
+        .where(eq(studentMonthBillings.yearMonth, yearMonth)),
       () => executor.select().from(teacherDues).where(eq(teacherDues.yearMonth, yearMonth)),
       () => executor
         .select()
@@ -111,6 +116,7 @@ export class MonthlySettlementReadRepository {
       monthSessions,
       activeAssistants,
       existingStudentRecords,
+      monthExplicitBillings,
       existingTeacherDues,
       existingTeacherRecords,
       existingAssistantDues,
@@ -121,6 +127,37 @@ export class MonthlySettlementReadRepository {
     ] = tx
       ? await runQueriesSequentially(snapshotQueries)
       : await runQueriesInParallel(snapshotQueries);
+
+    const existingEnrollmentKeys = new Set(
+      monthEnrollments.map((e) => `${e.studentId}:${e.groupId}`),
+    );
+    const missingExplicitStudentIds = Array.from(
+      new Set(
+        monthExplicitBillings
+          .filter((b) => !existingEnrollmentKeys.has(`${b.studentId}:${b.groupId}`))
+          .map((b) => b.studentId),
+      ),
+    );
+
+    const extraExplicitEnrollments =
+      missingExplicitStudentIds.length > 0
+        ? await executor
+            .select()
+            .from(enrollments)
+            .where(inArray(enrollments.studentId, missingExplicitStudentIds))
+        : [];
+
+    const explicitKeySet = new Set(
+      monthExplicitBillings.map((b) => `${b.studentId}:${b.groupId}`),
+    );
+    const mergedEnrollments = [
+      ...monthEnrollments,
+      ...extraExplicitEnrollments.filter(
+        (e) =>
+          explicitKeySet.has(`${e.studentId}:${e.groupId}`) &&
+          !existingEnrollmentKeys.has(`${e.studentId}:${e.groupId}`),
+      ),
+    ];
 
     const sessionIds = monthSessions.map((s) => s.id);
     const sessionAttendances =
@@ -135,11 +172,12 @@ export class MonthlySettlementReadRepository {
       allGroups,
       allPolicies,
       allGroupAssistants,
-      monthEnrollments,
+      monthEnrollments: mergedEnrollments,
       monthSessions,
       sessionAttendances,
       activeAssistants,
       existingStudentRecords,
+      monthExplicitBillings,
       existingTeacherDues,
       existingTeacherRecords,
       existingAssistantDues,

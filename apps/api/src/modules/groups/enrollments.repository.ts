@@ -16,6 +16,7 @@ import {
   payments,
   groups,
   sessions,
+  studentMonthBillings,
   studentMonthlyRecords,
   students,
 } from '../../database/schemas';
@@ -99,10 +100,11 @@ export class EnrollmentsRepository {
         attendanceRows: [],
         storedRecords: [],
         allocatedByStudent: new Map<string, number>(),
+        explicitBillingsByStudent: new Map<string, number>(),
       };
     }
 
-    const [policyRows, monthSessions, storedRecords, allocationRows] = await Promise.all([
+    const [policyRows, monthSessions, storedRecords, allocationRows, explicitBillingRows] = await Promise.all([
       this.db
         .select({
           fullMonthAbsencePolicy: financialPolicies.fullMonthAbsencePolicy,
@@ -162,6 +164,19 @@ export class EnrollmentsRepository {
           ),
         )
         .groupBy(payments.studentId),
+      this.db
+        .select({
+          studentId: studentMonthBillings.studentId,
+          amount: studentMonthBillings.amount,
+        })
+        .from(studentMonthBillings)
+        .where(
+          and(
+            eq(studentMonthBillings.groupId, groupId),
+            eq(studentMonthBillings.yearMonth, yearMonth),
+            inArray(studentMonthBillings.studentId, uniqueStudentIds),
+          ),
+        ),
     ]);
 
     const sessionIds = monthSessions.map((s) => s.id);
@@ -192,6 +207,10 @@ export class EnrollmentsRepository {
     for (const alloc of allocationRows) {
       allocatedByStudent.set(alloc.studentId, Number(alloc.allocatedSum || 0));
     }
+    const explicitBillingsByStudent = new Map<string, number>();
+    for (const bill of explicitBillingRows) {
+      explicitBillingsByStudent.set(bill.studentId, Number(bill.amount || 0));
+    }
 
     const policyRow = policyRows[0];
     return {
@@ -207,6 +226,7 @@ export class EnrollmentsRepository {
       attendanceRows,
       storedRecords,
       allocatedByStudent,
+      explicitBillingsByStudent,
     };
   }
 

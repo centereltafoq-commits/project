@@ -72,10 +72,10 @@ export function calculateGroupRevenueSplit(
 
   switch (policy.revenueSplitMethod) {
     case GroupRevenueSplitMethod.FIXED_PER_STUDENT: {
-      if (executedSessionsCount === 0 || cleanGross <= 0 || billedStudentsCount === 0) {
+      if (cleanGross <= 0 || billedStudentsCount === 0) {
         teacherAmount = 0;
         centerAmount = 0;
-        calculationBreakdown = `مبلغ ثابت لكل طالب (0 مستحق لعدم تنفيذ حصص أو غياب الإيراد)`;
+        calculationBreakdown = `مبلغ ثابت لكل طالب (0 مستحق لغياب الإيراد أو الطلاب المحاسبين)`;
       } else {
         teacherAmount = roundMoney(billedStudentsCount * teacherShare);
         centerAmount =
@@ -101,10 +101,10 @@ export function calculateGroupRevenueSplit(
     }
 
     case GroupRevenueSplitMethod.CUSTOM_PERCENTAGE: {
-      if (executedSessionsCount === 0 || cleanGross <= 0) {
+      if (cleanGross <= 0) {
         teacherAmount = 0;
         centerAmount = 0;
-        calculationBreakdown = `نسبة مئوية مخصصة (0 مستحق لعدم تنفيذ حصص أو غياب الإيراد)`;
+        calculationBreakdown = `نسبة مئوية مخصصة (0 مستحق لغياب الإيراد)`;
       } else {
         const clampedPct = Math.min(100, Math.max(0, roundMoney(policy.teacherPercentage)));
         const centerPct = roundMoney(100 - clampedPct);
@@ -120,10 +120,10 @@ export function calculateGroupRevenueSplit(
       const sharesSum = roundMoney(teacherShare + centerShare);
       const denominator = monthlyPrice > 0 ? monthlyPrice : sharesSum;
 
-      if (denominator <= 0 || cleanGross <= 0 || executedSessionsCount === 0) {
+      if (denominator <= 0 || cleanGross <= 0) {
         teacherAmount = 0;
         centerAmount = 0;
-        calculationBreakdown = `نسبة الحضور الفعلي (0 مستحق لعدم تنفيذ حصص أو غياب الإيراد)`;
+        calculationBreakdown = `نسبة الحضور الفعلي (0 مستحق لغياب الإيراد)`;
       } else {
         teacherAmount = Math.min(cleanGross, roundMoney((cleanGross * teacherShare) / denominator));
         if (centerShare <= 0 || Math.abs(sharesSum - denominator) < 0.01) {

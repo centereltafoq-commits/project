@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   ConflictException,
   Inject,
   Injectable,
@@ -11,10 +12,13 @@ import {
   eq,
   ilike,
   or,
+  sql,
   SQL,
 } from 'drizzle-orm';
 import { DRIZZLE_DB, DrizzleDatabase } from '../../../database/database.module';
 import {
+  groups,
+  teacherDues,
   teacherMonthlyRecords,
   teacherPayouts,
   teachers,
@@ -33,6 +37,7 @@ import { lockFinanceMonths } from './finance-month-lock.util';
 export interface CreateTeacherPayoutTxInput {
   referenceNumber: string;
   teacherId: string;
+  groupId?: string;
   yearMonth: string;
   amount: number;
   payoutDate: string;
@@ -52,6 +57,7 @@ export class TeacherPayoutsRepository {
     if (query.yearMonth) conditions.push(eq(teacherPayouts.yearMonth, query.yearMonth));
     if (query.date) conditions.push(eq(teacherPayouts.payoutDate, query.date));
     if (query.teacherId) conditions.push(eq(teacherPayouts.teacherId, query.teacherId));
+    if (query.groupId) conditions.push(eq(teacherPayouts.groupId, query.groupId));
     if (query.paymentMethod) {
       conditions.push(eq(teacherPayouts.paymentMethod, query.paymentMethod));
     }
@@ -63,6 +69,8 @@ export class TeacherPayoutsRepository {
           ilike(teachers.fullName, pattern),
           ilike(teachers.teacherCode, pattern),
           ilike(teachers.phone, pattern),
+          ilike(groups.name, pattern),
+          ilike(groups.groupCode, pattern),
         )!,
       );
     }
@@ -77,6 +85,9 @@ export class TeacherPayoutsRepository {
           teacherId: teacherPayouts.teacherId,
           teacherCode: teachers.teacherCode,
           teacherName: teachers.fullName,
+          groupId: teacherPayouts.groupId,
+          groupName: groups.name,
+          groupCode: groups.groupCode,
           yearMonth: teacherPayouts.yearMonth,
           amount: teacherPayouts.amount,
           payoutDate: teacherPayouts.payoutDate,
@@ -88,6 +99,7 @@ export class TeacherPayoutsRepository {
         })
         .from(teacherPayouts)
         .innerJoin(teachers, eq(teachers.id, teacherPayouts.teacherId))
+        .leftJoin(groups, eq(groups.id, teacherPayouts.groupId))
         .leftJoin(users, eq(users.id, teacherPayouts.paidByUserId))
         .where(whereClause)
         .orderBy(desc(teacherPayouts.createdAt))
@@ -97,6 +109,7 @@ export class TeacherPayoutsRepository {
         .select({ total: count() })
         .from(teacherPayouts)
         .innerJoin(teachers, eq(teachers.id, teacherPayouts.teacherId))
+        .leftJoin(groups, eq(groups.id, teacherPayouts.groupId))
         .where(whereClause),
     ]);
 
@@ -141,11 +154,54 @@ export class TeacherPayoutsRepository {
 
       assertPayoutWithinRemainingBalance(monthly, input.amount);
 
+      if (input.groupId) {
+        const [groupDue] = await tx
+          .select({ teacherAmount: teacherDues.teacherAmount })
+          .from(teacherDues)
+          .where(
+            and(
+              eq(teacherDues.teacherId, input.teacherId),
+              eq(teacherDues.groupId, input.groupId),
+              eq(teacherDues.yearMonth, input.yearMonth),
+            ),
+          )
+          .limit(1);
+
+        if (groupDue) {
+          const [paidAgg] = await tx
+            .select({
+              paidSum: sql<string>`COALESCE(SUM(${teacherPayouts.amount}), 0)`,
+            })
+            .from(teacherPayouts)
+            .where(
+              and(
+                eq(teacherPayouts.teacherId, input.teacherId),
+                eq(teacherPayouts.groupId, input.groupId),
+                eq(teacherPayouts.yearMonth, input.yearMonth),
+              ),
+            );
+          const groupRemaining = roundMoney(
+            Math.max(0, parseMoney(groupDue.teacherAmount) - parseMoney(paidAgg?.paidSum)),
+          );
+          if (groupRemaining <= 0) {
+            throw new BadRequestException(
+              'لا توجد مبالغ متبقية للصرف على هذه المجموعة في هذا الشهر (تمت التصفية بالكامل)',
+            );
+          }
+          if (input.amount > groupRemaining + 0.001) {
+            throw new BadRequestException(
+              `مبلغ الصرف (${input.amount} ج.م) يتجاوز المتبقي للصرف لهذه المجموعة (${groupRemaining} ج.م)`,
+            );
+          }
+        }
+      }
+
       const [created] = await tx
         .insert(teacherPayouts)
         .values({
           referenceNumber: input.referenceNumber,
           teacherId: input.teacherId,
+          groupId: input.groupId ?? null,
           yearMonth: input.yearMonth,
           amount: toMoneyString(input.amount),
           payoutDate: input.payoutDate,

@@ -18,6 +18,7 @@ export interface EnrollmentMonthSummary {
   absentCount: number;
   excusedCount: number;
   isClosed: boolean;
+  isManualMonthBilling?: boolean;
 }
 
 export interface GroupMonthActivityBundle {
@@ -38,6 +39,7 @@ export interface GroupMonthActivityBundle {
     totalPaid: string;
   }>;
   allocatedByStudent: Map<string, number>;
+  explicitBillingsByStudent?: Map<string, number>;
 }
 
 export interface EnrollmentMonthBillingInput {
@@ -111,6 +113,7 @@ export function buildEnrollmentMonthSummary(
   );
 
   const studentAttendances = bundle.attendanceRows.filter((a) => a.studentId === row.studentId);
+  const explicitAmount = bundle.explicitBillingsByStudent?.get(row.studentId) ?? null;
 
   const billing = calculateStudentMonthlyBilling({
     yearMonth,
@@ -126,6 +129,7 @@ export function buildEnrollmentMonthSummary(
     sessions: executedSessions,
     attendances: studentAttendances,
     currentTotalPaid,
+    explicitBillingAmount: explicitAmount,
     existingRecord,
   });
 
@@ -142,5 +146,6 @@ export function buildEnrollmentMonthSummary(
     absentCount: billing.absentCount,
     excusedCount: billing.excusedCount,
     isClosed: billing.isClosed,
+    ...(explicitAmount !== null && explicitAmount > 0 ? { isManualMonthBilling: true } : {}),
   };
 }

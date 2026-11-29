@@ -46,6 +46,7 @@ export class PayoutsService {
     const created = await this.teacherRepo.createTx({
       referenceNumber,
       teacherId: dto.teacherId,
+      groupId: dto.groupId,
       yearMonth: dto.yearMonth,
       amount: cleanAmount,
       payoutDate,
@@ -63,6 +64,7 @@ export class PayoutsService {
       afterData: {
         referenceNumber: created.referenceNumber,
         teacherId: created.teacherId,
+        groupId: created.groupId ?? undefined,
         yearMonth: created.yearMonth,
         amount: created.amount,
         paymentMethod: created.paymentMethod,

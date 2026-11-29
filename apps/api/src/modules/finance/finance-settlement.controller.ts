@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Post, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, ParseUUIDPipe, Post, Query } from '@nestjs/common';
 import { PERMISSIONS } from '@edu-center/shared';
 import {
   AuthenticatedUser,
@@ -8,6 +8,7 @@ import {
   RequireAnyPermissions,
   RequirePermissions,
 } from '../../common/decorators/permissions.decorator';
+import { ActivateGroupMonthDto, DeactivateGroupMonthDto } from './dto/month-billings.dto';
 import {
   AssistantRecordsQueryDto,
   StudentRecordsQueryDto,
@@ -15,12 +16,14 @@ import {
   YearMonthBodyDto,
   YearMonthQueryDto,
 } from './dto/settlement.dto';
+import { MonthBillingsService } from './month-billings.service';
 import { MonthlySettlementService } from './monthly-settlement.service';
 
 @Controller('finance')
 export class FinanceSettlementController {
   constructor(
     private readonly monthlySettlementService: MonthlySettlementService,
+    private readonly monthBillingsService: MonthBillingsService,
   ) {}
 
   @Get('lookups')
@@ -83,9 +86,43 @@ export class FinanceSettlementController {
     return this.monthlySettlementService.listTeacherRecords(query);
   }
 
+  @Get('teacher-group-records')
+  @RequireAnyPermissions(PERMISSIONS.FINANCE_VIEW, PERMISSIONS.FINANCE_PAYOUTS)
+  async listTeacherGroupRecords(@Query() query: TeacherRecordsQueryDto) {
+    return this.monthlySettlementService.listTeacherGroupRecords(query);
+  }
+
   @Get('assistant-records')
   @RequireAnyPermissions(PERMISSIONS.FINANCE_VIEW, PERMISSIONS.FINANCE_PAYOUTS)
   async listAssistantRecords(@Query() query: AssistantRecordsQueryDto) {
     return this.monthlySettlementService.listAssistantRecords(query);
+  }
+
+  @Post('groups/:groupId/month-billings')
+  @RequireAnyPermissions(
+    PERMISSIONS.ENROLLMENTS_MANAGE,
+    PERMISSIONS.FINANCE_COLLECT_PAYMENT,
+    PERMISSIONS.FINANCE_VIEW,
+  )
+  async activateGroupMonth(
+    @Param('groupId', ParseUUIDPipe) groupId: string,
+    @Body() dto: ActivateGroupMonthDto,
+    @CurrentUser() actor: AuthenticatedUser,
+  ) {
+    return this.monthBillingsService.activateGroupMonth(groupId, dto, actor);
+  }
+
+  @Delete('groups/:groupId/month-billings')
+  @RequireAnyPermissions(
+    PERMISSIONS.ENROLLMENTS_MANAGE,
+    PERMISSIONS.FINANCE_COLLECT_PAYMENT,
+    PERMISSIONS.FINANCE_VIEW,
+  )
+  async deactivateGroupMonth(
+    @Param('groupId', ParseUUIDPipe) groupId: string,
+    @Query() query: DeactivateGroupMonthDto,
+    @CurrentUser() actor: AuthenticatedUser,
+  ) {
+    return this.monthBillingsService.deactivateGroupMonth(groupId, query, actor);
   }
 }

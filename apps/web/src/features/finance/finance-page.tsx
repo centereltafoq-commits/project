@@ -303,7 +303,7 @@ export function FinancePage() {
       <div
         className={`grid grid-cols-1 gap-4 sm:grid-cols-2 no-print ${
           canViewFullFinance
-            ? 'lg:grid-cols-3 xl:grid-cols-6'
+            ? 'lg:grid-cols-4'
             : canViewPayouts || canViewExpenses
               ? 'lg:grid-cols-4'
               : 'lg:grid-cols-2'
@@ -336,6 +336,15 @@ export function FinancePage() {
             tone="purple"
           />
         )}
+        {canViewFullFinance && (
+          <StatCard
+            title="مستحقات السنتر"
+            value={formatCurrency(summary?.centerDues ?? summary?.netCenterProfit ?? 0)}
+            subtitle="إجمالي نصيب السنتر من اشتراكات المجموعات"
+            icon={Building2}
+            tone="primary"
+          />
+        )}
         {canViewExpenses && (
           <StatCard
             title="مصروفات السنتر الشهرية"
@@ -349,10 +358,19 @@ export function FinancePage() {
           <>
             <StatCard
               title="صافي ربح السنتر"
-              value={formatCurrency(summary?.netCenterProfit ?? 0)}
-              subtitle="إجمالي نصيب السنتر عن الطلاب (دون خصم المساعدين والمصروفات)"
+              value={formatCurrency(
+                summary?.netProfitAfterExpenses ??
+                  (summary?.centerDues ?? summary?.netCenterProfit ?? 0) -
+                    (summary?.expenses.totalAmount ?? 0) -
+                    (summary?.assistants.totalDues ?? 0),
+              )}
+              subtitle="مستحقات السنتر - المصروفات - المساعدين"
               icon={TrendingUp}
-              tone={(summary?.netCenterProfit ?? 0) >= 0 ? 'success' : 'danger'}
+              tone={
+                (summary?.netProfitAfterExpenses ?? summary?.netCenterProfit ?? 0) >= 0
+                  ? 'success'
+                  : 'danger'
+              }
             />
             <StatCard
               title="صافي التدفق النقدي"

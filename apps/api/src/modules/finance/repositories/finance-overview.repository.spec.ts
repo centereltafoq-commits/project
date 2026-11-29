@@ -46,7 +46,9 @@ describe('FinanceOverviewRepository - fetchMonthExecutiveSummary', () => {
     const repo = new FinanceOverviewRepository(createMockDb(byTable) as any);
     const summary = await repo.fetchMonthExecutiveSummary('2026-11');
 
+    expect(summary.centerDues).toBe(3200.5);
     expect(summary.netCenterProfit).toBe(3200.5);
+    expect(summary.netProfitAfterExpenses).toBe(-799.5);
     expect(summary.assistants.totalDues).toBe(2200);
     expect(summary.expenses.totalAmount).toBe(1800);
     // Cash flow still reflects actual treasury inflows minus actual outflows

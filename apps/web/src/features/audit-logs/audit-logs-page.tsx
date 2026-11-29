@@ -92,12 +92,17 @@ export function AuditLogsPage() {
     },
     {
       key: 'entityId',
-      header: 'معرّف السجل',
-      className: 'whitespace-nowrap font-mono',
+      header: 'المستهدف / السجل',
+      className: 'whitespace-nowrap',
       render: (r) => (
-        <span className="font-mono text-xs text-muted-foreground">
-          {r.entityId?.slice(0, 8) || '—'}
-        </span>
+        <div className="space-y-0.5">
+          {r.targetLabel ? (
+            <div className="text-xs font-bold text-foreground">{r.targetLabel}</div>
+          ) : null}
+          <span className="font-mono text-[11px] text-muted-foreground">
+            {r.entityId?.slice(0, 8) || '—'}
+          </span>
+        </div>
       ),
     },
     {

@@ -136,7 +136,8 @@ export class FinanceStatementsRepository {
           gradeLevel: groups.gradeLevel,
           teacherName: teachers.fullName,
           studentsCount: sql<number>`COALESCE(${teacherDues.studentsCount}, (
-            SELECT COUNT(*)::int FROM enrollments e WHERE e.group_id = ${groups.id} AND e.status = 'ACTIVE'
+            SELECT COUNT(*)::int FROM student_monthly_records smr
+            WHERE smr.group_id = ${groups.id} AND smr.year_month = ${yearMonth} AND smr.total_due > 0
           ))`,
           grossRevenue: sql<string>`COALESCE(${teacherDues.grossGroupRevenue}, (
             SELECT COALESCE(SUM(smr.total_due), 0) FROM student_monthly_records smr

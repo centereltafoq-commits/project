@@ -8,6 +8,13 @@ import { SettingsPage } from './settings-page';
 import { CenterSettingsProvider } from './center-settings-context';
 import { settingsApi } from './settings-api';
 
+vi.mock('@/features/auth/auth-context', () => ({
+  useAuth: () => ({
+    user: { id: 'u-1', fullName: 'المدير', roleCode: 'OWNER', permissions: [] },
+    hasPermission: () => true,
+  }),
+}));
+
 vi.mock('./settings-api', () => ({
   settingsApi: {
     getSettings: vi.fn(),

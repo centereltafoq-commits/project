@@ -57,6 +57,10 @@ export class TeacherRecordsQueryDto extends PaginationQueryDto {
   @IsOptional()
   @IsUUID('4', { message: 'معرف المدرس غير صالح' })
   teacherId?: string;
+
+  @IsOptional()
+  @IsUUID('4', { message: 'معرف المجموعة غير صالح' })
+  groupId?: string;
 }
 
 export class AssistantRecordsQueryDto extends PaginationQueryDto {

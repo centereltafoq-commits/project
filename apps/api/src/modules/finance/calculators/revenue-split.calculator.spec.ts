@@ -88,7 +88,7 @@ describe('calculateGroupRevenueSplit', () => {
     expect(result.grossGroupRevenue).toBe(2160);
   });
 
-  it('returns 0 dues across all methods when executedSessionsCount is 0', () => {
+  it('calculates teacher and center shares accurately even when executedSessionsCount is 0 for billed monthly revenue (except FIXED_PER_SESSION)', () => {
     const fixedStudent = calculateGroupRevenueSplit({
       policy: {
         revenueSplitMethod: GroupRevenueSplitMethod.FIXED_PER_STUDENT,
@@ -101,8 +101,9 @@ describe('calculateGroupRevenueSplit', () => {
       billedStudentsCount: 12,
       executedSessionsCount: 0,
     });
-    expect(fixedStudent.teacherAmount).toBe(0);
-    expect(fixedStudent.centerAmount).toBe(0);
+    expect(fixedStudent.teacherAmount).toBe(1440);
+    expect(fixedStudent.centerAmount).toBe(960);
+    expect(fixedStudent.teacherAmount + fixedStudent.centerAmount).toBe(2400);
 
     const ratio = calculateGroupRevenueSplit({
       policy: {
@@ -116,8 +117,39 @@ describe('calculateGroupRevenueSplit', () => {
       billedStudentsCount: 5,
       executedSessionsCount: 0,
     });
-    expect(ratio.teacherAmount).toBe(0);
-    expect(ratio.centerAmount).toBe(0);
+    expect(ratio.teacherAmount).toBe(600);
+    expect(ratio.centerAmount).toBe(400);
+    expect(ratio.teacherAmount + ratio.centerAmount).toBe(1000);
+
+    const customPct = calculateGroupRevenueSplit({
+      policy: {
+        revenueSplitMethod: GroupRevenueSplitMethod.CUSTOM_PERCENTAGE,
+        monthlyPrice: 200,
+        teacherSharePerStudent: 0,
+        centerSharePerStudent: 0,
+        teacherPercentage: 70,
+      },
+      grossGroupRevenue: 3000,
+      billedStudentsCount: 15,
+      executedSessionsCount: 0,
+    });
+    expect(customPct.teacherAmount).toBe(2100);
+    expect(customPct.centerAmount).toBe(900);
+
+    const perSession = calculateGroupRevenueSplit({
+      policy: {
+        revenueSplitMethod: GroupRevenueSplitMethod.FIXED_PER_SESSION,
+        monthlyPrice: 200,
+        teacherSharePerStudent: 250,
+        centerSharePerStudent: 0,
+        teacherPercentage: 0,
+      },
+      grossGroupRevenue: 1500,
+      billedStudentsCount: 10,
+      executedSessionsCount: 0,
+    });
+    expect(perSession.teacherAmount).toBe(0);
+    expect(perSession.centerAmount).toBe(0);
   });
 
   it('calculates FIXED_PER_SESSION and leaves remainder of revenue to the center', () => {

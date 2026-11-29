@@ -48,26 +48,56 @@ export class StaffStatementsRepository {
     }
     const whereClause = conds.length > 0 ? and(...conds) : undefined;
 
-    const dueExpr = sql`COALESCE(${teacherMonthlyRecords.totalDues}, (
-      SELECT COALESCE(SUM(td.teacher_amount), 0) FROM teacher_dues td
-      WHERE td.teacher_id = ${teachers.id} AND td.year_month = ${yearMonth}
-    ))`;
-    const paidExpr = query.date
+    const dueExpr = query.groupId
       ? sql`(
-          SELECT COALESCE(SUM(tp.amount), 0) FROM teacher_payouts tp
-          WHERE tp.teacher_id = ${teachers.id} AND tp.payout_date = ${query.date}
+          SELECT COALESCE(SUM(td.teacher_amount), 0) FROM teacher_dues td
+          WHERE td.teacher_id = ${teachers.id} AND td.group_id = ${query.groupId} AND td.year_month = ${yearMonth}
         )`
-      : sql`COALESCE(${teacherMonthlyRecords.totalPaidOut}, (
-          SELECT COALESCE(SUM(tp.amount), 0) FROM teacher_payouts tp
-          WHERE tp.teacher_id = ${teachers.id} AND tp.year_month = ${yearMonth}
+      : sql`COALESCE(${teacherMonthlyRecords.totalDues}, (
+          SELECT COALESCE(SUM(td.teacher_amount), 0) FROM teacher_dues td
+          WHERE td.teacher_id = ${teachers.id} AND td.year_month = ${yearMonth}
         ))`;
-    const sessionsCountExpr = query.date
-      ? sql<number>`(
-          SELECT COUNT(*)::int FROM sessions s
-          WHERE s.teacher_id = ${teachers.id} AND s.session_date = ${query.date} AND s.status = 'COMPLETED'
-        )`
-      : sql<number>`COALESCE(${teacherMonthlyRecords.executedSessionsCount}, (
-          SELECT COUNT(*)::int FROM sessions s WHERE s.teacher_id = ${teachers.id} AND s.year_month = ${yearMonth} AND s.status = 'COMPLETED'
+    const paidExpr = query.groupId
+      ? query.date
+        ? sql`(
+            SELECT COALESCE(SUM(tp.amount), 0) FROM teacher_payouts tp
+            WHERE tp.teacher_id = ${teachers.id} AND tp.group_id = ${query.groupId} AND tp.payout_date = ${query.date}
+          )`
+        : sql`(
+            SELECT COALESCE(SUM(tp.amount), 0) FROM teacher_payouts tp
+            WHERE tp.teacher_id = ${teachers.id} AND tp.group_id = ${query.groupId} AND tp.year_month = ${yearMonth}
+          )`
+      : query.date
+        ? sql`(
+            SELECT COALESCE(SUM(tp.amount), 0) FROM teacher_payouts tp
+            WHERE tp.teacher_id = ${teachers.id} AND tp.payout_date = ${query.date}
+          )`
+        : sql`COALESCE(${teacherMonthlyRecords.totalPaidOut}, (
+            SELECT COALESCE(SUM(tp.amount), 0) FROM teacher_payouts tp
+            WHERE tp.teacher_id = ${teachers.id} AND tp.year_month = ${yearMonth}
+          ))`;
+    const sessionsCountExpr = query.groupId
+      ? query.date
+        ? sql<number>`(
+            SELECT COUNT(*)::int FROM sessions s
+            WHERE s.teacher_id = ${teachers.id} AND s.group_id = ${query.groupId} AND s.session_date = ${query.date} AND s.status = 'COMPLETED'
+          )`
+        : sql<number>`(
+            SELECT COUNT(*)::int FROM sessions s
+            WHERE s.teacher_id = ${teachers.id} AND s.group_id = ${query.groupId} AND s.year_month = ${yearMonth} AND s.status = 'COMPLETED'
+          )`
+      : query.date
+        ? sql<number>`(
+            SELECT COUNT(*)::int FROM sessions s
+            WHERE s.teacher_id = ${teachers.id} AND s.session_date = ${query.date} AND s.status = 'COMPLETED'
+          )`
+        : sql<number>`COALESCE(${teacherMonthlyRecords.executedSessionsCount}, (
+            SELECT COUNT(*)::int FROM sessions s WHERE s.teacher_id = ${teachers.id} AND s.year_month = ${yearMonth} AND s.status = 'COMPLETED'
+          ))`;
+    const groupsCountExpr = query.groupId
+      ? sql<number>`1`
+      : sql<number>`COALESCE(${teacherMonthlyRecords.groupsCount}, (
+          SELECT COUNT(*)::int FROM groups g WHERE g.primary_teacher_id = ${teachers.id} AND g.is_active = true
         ))`;
 
     const [rows, [kpi]] = await Promise.all([
@@ -77,9 +107,7 @@ export class StaffStatementsRepository {
           teacherCode: teachers.teacherCode,
           teacherName: teachers.fullName,
           specialization: teachers.specialization,
-          groupsCount: sql<number>`COALESCE(${teacherMonthlyRecords.groupsCount}, (
-            SELECT COUNT(*)::int FROM groups g WHERE g.primary_teacher_id = ${teachers.id} AND g.is_active = true
-          ))`,
+          groupsCount: groupsCountExpr,
           executedSessionsCount: sessionsCountExpr,
           totalDues: sql<string>`(${dueExpr})::text`,
           totalPaidOut: sql<string>`(${paidExpr})::text`,

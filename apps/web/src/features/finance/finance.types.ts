@@ -55,6 +55,10 @@ export interface FinanceLookups {
     subject: string;
     gradeLevel: string;
     monthlyPrice: string;
+    revenueSplitMethod?: string | null;
+    teacherSharePerStudent?: string | null;
+    centerSharePerStudent?: string | null;
+    teacherPercentage?: string | null;
   }>;
   teachers: Array<{
     id: string;
@@ -92,7 +96,9 @@ export interface MonthExecutiveSummary {
   expenses: {
     totalAmount: number;
   };
+  centerDues?: number;
   netCenterProfit?: number;
+  netProfitAfterExpenses?: number;
   netCashFlow?: number;
 }
 
@@ -143,6 +149,27 @@ export interface PaymentRow {
   notes: string | null;
   createdAt: string;
   allocations: PaymentAllocationView[];
+}
+
+export interface TeacherGroupDueRow {
+  id: string;
+  teacherId: string;
+  teacherCode: string;
+  teacherName: string;
+  specialization: string;
+  groupId: string;
+  groupCode: string;
+  groupName: string;
+  yearMonth: string;
+  executedSessionsCount: number;
+  studentsCount: number;
+  grossGroupRevenue: number;
+  teacherAmount: number;
+  centerAmount: number;
+  totalPaidOut: number;
+  remainingBalance: number;
+  calculationBreakdown: string | null;
+  isLocked: boolean;
 }
 
 export interface TeacherMonthlyRecordRow {

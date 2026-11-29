@@ -4,6 +4,12 @@ import { isReversibleAuditAction } from './audit-rollback.types';
 import { AuditLogsRepository, CreateAuditLogInput } from './audit-logs.repository';
 import { AuditLogQueryDto } from './dto/audit-log-query.dto';
 import { AppLoggerService } from '../../common/logger/app-logger.service';
+import {
+  collectEntityIdsFromAuditRows,
+  createEmptyAuditEntityLabelMaps,
+  enrichAuditPayload,
+  resolveAuditRowTargetLabel,
+} from './audit-payload-enricher.util';
 import { getActionArabicLabel, getEntityArabicLabel } from './audit-translations.util';
 
 @Injectable()
@@ -55,10 +61,17 @@ export class AuditLogsService {
   async list(query: AuditLogQueryDto) {
     const { rows, total, page, limit } = await this.repository.findPaginated(query);
     const ids = rows.map((r: any) => r.id).filter(Boolean);
-    const rollbackMap =
+    const collectedIds = collectEntityIdsFromAuditRows(rows as any[]);
+    const [rollbackMap, entityLabelMaps] = await Promise.all([
       typeof this.repository.findRollbackMapForAuditIds === 'function'
-        ? await this.repository.findRollbackMapForAuditIds(ids)
-        : new Map<string, { rollbackAuditLogId: string; revertedAt: Date; revertedByName: string }>();
+        ? this.repository.findRollbackMapForAuditIds(ids)
+        : Promise.resolve(
+            new Map<string, { rollbackAuditLogId: string; revertedAt: Date; revertedByName: string }>(),
+          ),
+      typeof this.repository.resolveEntityLabels === 'function'
+        ? this.repository.resolveEntityLabels(collectedIds)
+        : Promise.resolve(createEmptyAuditEntityLabelMaps()),
+    ]);
 
     const enrichedRows = rows.map((r) => {
       const metadata =
@@ -75,9 +88,13 @@ export class AuditLogsService {
           : getEntityArabicLabel(r.entityType);
 
       const rollbackInfo = rollbackMap.get(r.id);
+      const targetLabel = resolveAuditRowTargetLabel(r as any, entityLabelMaps);
 
       return {
         ...r,
+        beforeData: enrichAuditPayload((r as any).beforeData, entityLabelMaps),
+        afterData: enrichAuditPayload((r as any).afterData, entityLabelMaps),
+        targetLabel,
         actionAr,
         entityTypeAr,
         actorName: (r as any).actorName || (r as any).actor_name || 'النظام',

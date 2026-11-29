@@ -47,18 +47,21 @@ function createMockDb() {
 }
 
 describe('FinancialSummaryRepository - Monthly Center Net Profit', () => {
-  it('uses SUM(teacher_dues.center_amount) directly for centerShare and netCenterResult without deducting assistants or expenses', async () => {
+  it('computes centerShare from SUM(teacher_dues.center_amount) and netCenterResult after deducting assistants and expenses', async () => {
     const repo = new FinancialSummaryRepository(createMockDb() as any);
     const report = await repo.getFinancialSummaryReport('2026-11');
 
     const ctrRow = report.data.find((r) => r.id === 'split-ctr');
     const netRow = report.data.find((r) => r.id === 'net-acc');
     const cashRow = report.data.find((r) => r.id === 'net-cash');
+    const ctrKpi = report.summary.find((k) => k.key === 'ctrShare');
     const netKpi = report.summary.find((k) => k.key === 'net');
 
+    // centerShare = 3400, assistants = 1900, expenses = 2500 -> net = 3400 - 1900 - 2500 = -1000
     expect(ctrRow?.amount).toBe(3400);
-    expect(netRow?.amount).toBe(3400);
-    expect(netKpi?.value).toBe(3400);
+    expect(ctrKpi?.value).toBe(3400);
+    expect(netRow?.amount).toBe(-1000);
+    expect(netKpi?.value).toBe(-1000);
     expect(cashRow?.amount).toBe(1000);
   });
 });
