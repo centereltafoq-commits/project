@@ -1,4 +1,5 @@
 import * as React from 'react';
+import axios from 'axios';
 import { useQueryClient } from '@tanstack/react-query';
 import { SystemRole } from '@edu-center/shared';
 import { apiClient, getAccessToken, setAccessToken } from '@/lib/api-client';
@@ -37,10 +38,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     apiClient
       .get<AuthUser>('/auth/me')
       .then((res) => setUser(res.data))
-      .catch(() => {
-        setAccessToken(null);
-        setUser(null);
-        queryClient.clear();
+      .catch((err: unknown) => {
+        const status = axios.isAxiosError(err) ? err.response?.status : undefined;
+        if (status === 401 || status === 403) {
+          setAccessToken(null);
+          setUser(null);
+          queryClient.clear();
+        }
       })
       .finally(() => setIsLoading(false));
   }, [queryClient]);

@@ -11,6 +11,8 @@ export interface TeacherGroupMonthlyItem {
   grossRevenue: number;
   teacherShare: number;
   centerShare: number;
+  paidOut: number;
+  remainingBalance: number;
   revenueSplitMethod: string;
   isLocked: boolean;
 }
@@ -27,6 +29,13 @@ export function computeTeacherMonthlySummary(
   const presentByGroup = new Map(
     bundle.monthAttendanceCounts.map((a) => [a.groupId, Number(a.presentEntries || 0)]),
   );
+  const paidByGroup = new Map<string, number>();
+  for (const p of bundle.payouts) {
+    if (p.yearMonth === yearMonth && (p as any).groupId) {
+      const gid = String((p as any).groupId);
+      paidByGroup.set(gid, round2((paidByGroup.get(gid) ?? 0) + Number(p.amount || 0)));
+    }
+  }
 
   const groupsBreakdown: TeacherGroupMonthlyItem[] = [];
 
@@ -38,14 +47,18 @@ export function computeTeacherMonthlySummary(
 
     const stored = storedByGroup.get(grp.id);
     if (stored && (stored.isLocked || stored.executedSessionsCount === executedSessionsCount)) {
+      const teacherShare = Number(stored.teacherAmount);
+      const groupPaidOut = paidByGroup.get(grp.id) ?? 0;
       groupsBreakdown.push({
         groupId: grp.id,
         groupName: stored.groupName,
         executedSessionsCount: stored.executedSessionsCount,
         studentsCount: stored.studentsCount,
         grossRevenue: Number(stored.grossGroupRevenue),
-        teacherShare: Number(stored.teacherAmount),
+        teacherShare,
         centerShare: Number(stored.centerAmount),
+        paidOut: groupPaidOut,
+        remainingBalance: Math.max(0, round2(teacherShare - groupPaidOut)),
         revenueSplitMethod: grp.revenueSplitMethod || GroupRevenueSplitMethod.ACTUAL_ATTENDANCE_RATIO,
         isLocked: stored.isLocked,
       });
@@ -90,6 +103,7 @@ export function computeTeacherMonthlySummary(
 
     const teacherShare = split.teacherAmount;
     const centerShare = split.centerAmount;
+    const groupPaidOut = paidByGroup.get(grp.id) ?? 0;
 
     groupsBreakdown.push({
       groupId: grp.id,
@@ -99,6 +113,8 @@ export function computeTeacherMonthlySummary(
       grossRevenue,
       teacherShare,
       centerShare,
+      paidOut: groupPaidOut,
+      remainingBalance: Math.max(0, round2(teacherShare - groupPaidOut)),
       revenueSplitMethod: method,
       isLocked: false,
     });

@@ -202,7 +202,7 @@ export function ClassroomsPage() {
           <div className="flex items-center gap-2">
             <Button variant="outline" onClick={() => setAvailOpen(true)} className="gap-1.5">
               <Search className="h-4 w-4" />
-              فحص القاعات المتاحة
+              المواعيد المتاحة في القاعات
             </Button>
             {canManageClassrooms && (
               <Button

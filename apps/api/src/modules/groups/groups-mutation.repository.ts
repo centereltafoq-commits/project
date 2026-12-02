@@ -1,6 +1,6 @@
 import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common';
-import { and, count, eq } from 'drizzle-orm';
-import { EnrollmentStatus, FullMonthAbsencePolicy } from '@edu-center/shared';
+import { and, count, eq, or, sql } from 'drizzle-orm';
+import { EnrollmentStatus, FullMonthAbsencePolicy, SessionStatus } from '@edu-center/shared';
 import { DRIZZLE_DB, DrizzleDatabase } from '../../database/database.module';
 import {
   enrollments,
@@ -9,6 +9,12 @@ import {
   groups,
   GroupScheduleSlot,
   groupTeachers,
+  paymentAllocations,
+  sessions,
+  studentMonthBillings,
+  studentMonthlyRecords,
+  teacherDues,
+  teacherPayouts,
 } from '../../database/schemas';
 import { FinancialPolicyInputDto, GroupAssistantAssignmentDto } from './dto/group-policy.dto';
 
@@ -197,6 +203,132 @@ export class GroupsMutationRepository {
           );
         }
       }
+    });
+  }
+
+  async getDeleteImpact(groupId: string) {
+    const [
+      [enrAgg],
+      [activeEnrAgg],
+      [sessAgg],
+      [completedSessAgg],
+      [allocAgg],
+      [payoutAgg],
+      [closedOrPaidStudentRecAgg],
+      [lockedTeacherDueAgg],
+    ] = await Promise.all([
+      this.db
+        .select({ c: count() })
+        .from(enrollments)
+        .where(eq(enrollments.groupId, groupId)),
+      this.db
+        .select({ c: count() })
+        .from(enrollments)
+        .where(and(eq(enrollments.groupId, groupId), eq(enrollments.status, EnrollmentStatus.ACTIVE))),
+      this.db.select({ c: count() }).from(sessions).where(eq(sessions.groupId, groupId)),
+      this.db
+        .select({ c: count() })
+        .from(sessions)
+        .where(and(eq(sessions.groupId, groupId), eq(sessions.status, SessionStatus.COMPLETED))),
+      this.db
+        .select({ c: count() })
+        .from(paymentAllocations)
+        .where(eq(paymentAllocations.groupId, groupId)),
+      this.db
+        .select({ c: count() })
+        .from(teacherPayouts)
+        .where(eq(teacherPayouts.groupId, groupId)),
+      this.db
+        .select({ c: count() })
+        .from(studentMonthlyRecords)
+        .where(
+          and(
+            eq(studentMonthlyRecords.groupId, groupId),
+            or(
+              eq(studentMonthlyRecords.isClosed, true),
+              sql`CAST(${studentMonthlyRecords.totalPaid} AS numeric) > 0`,
+            ),
+          ),
+        ),
+      this.db
+        .select({ c: count() })
+        .from(teacherDues)
+        .where(and(eq(teacherDues.groupId, groupId), eq(teacherDues.isLocked, true))),
+    ]);
+
+    const enrollmentsCount = Number(enrAgg?.c ?? 0);
+    const activeEnrollmentsCount = Number(activeEnrAgg?.c ?? 0);
+    const sessionsCount = Number(sessAgg?.c ?? 0);
+    const completedSessionsCount = Number(completedSessAgg?.c ?? 0);
+    const paymentAllocationsCount = Number(allocAgg?.c ?? 0);
+    const teacherPayoutsCount = Number(payoutAgg?.c ?? 0);
+    const closedOrPaidRecordsCount =
+      Number(closedOrPaidStudentRecAgg?.c ?? 0) + Number(lockedTeacherDueAgg?.c ?? 0);
+
+    const reasons: string[] = [];
+    if (paymentAllocationsCount > 0) {
+      reasons.push(`يوجد ${paymentAllocationsCount} إيصال/تخصيص تحصيل مرتبط بهذه المجموعة`);
+    }
+    if (teacherPayoutsCount > 0) {
+      reasons.push(`يوجد ${teacherPayoutsCount} سند صرف للمدرس مرتبط بهذه المجموعة`);
+    }
+    if (closedOrPaidRecordsCount > 0) {
+      reasons.push(`يوجد ${closedOrPaidRecordsCount} سجل مالي مغلق أو مدفوع لهذه المجموعة`);
+    }
+
+    return {
+      enrollmentsCount,
+      activeEnrollmentsCount,
+      sessionsCount,
+      completedSessionsCount,
+      paymentAllocationsCount,
+      teacherPayoutsCount,
+      closedOrPaidRecordsCount,
+      canHardDelete: reasons.length === 0,
+      reasons,
+    };
+  }
+
+  async hardDeleteGroupTx(groupId: string): Promise<void> {
+    await this.db.transaction(async (tx) => {
+      await tx.delete(studentMonthBillings).where(eq(studentMonthBillings.groupId, groupId));
+      await tx.delete(studentMonthlyRecords).where(eq(studentMonthlyRecords.groupId, groupId));
+      await tx.delete(teacherDues).where(eq(teacherDues.groupId, groupId));
+      await tx.delete(enrollments).where(eq(enrollments.groupId, groupId));
+      await tx.delete(groups).where(eq(groups.id, groupId));
+    });
+  }
+
+  async cancelGroupTx(groupId: string, todayIso: string): Promise<{
+    cancelledEnrollmentsCount: number;
+    cancelledSessionsCount: number;
+  }> {
+    return this.db.transaction(async (tx) => {
+      await tx
+        .update(groups)
+        .set({ isActive: false, updatedAt: new Date() })
+        .where(eq(groups.id, groupId));
+
+      const cancelledEnrs = await tx
+        .update(enrollments)
+        .set({
+          status: EnrollmentStatus.CANCELLED,
+          endDate: todayIso,
+          updatedAt: new Date(),
+        })
+        .where(and(eq(enrollments.groupId, groupId), eq(enrollments.status, EnrollmentStatus.ACTIVE)))
+        .returning({ id: enrollments.id });
+
+      const cancelledSess = await tx
+        .update(sessions)
+        .set({ status: SessionStatus.CANCELLED })
+        .where(and(eq(sessions.groupId, groupId), eq(sessions.status, SessionStatus.SCHEDULED)))
+        .returning({ id: sessions.id });
+
+      return {
+        cancelledEnrollmentsCount: cancelledEnrs.length,
+        cancelledSessionsCount: cancelledSess.length,
+      };
     });
   }
 }

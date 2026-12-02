@@ -8,7 +8,12 @@ import {
   RequireAnyPermissions,
   RequirePermissions,
 } from '../../common/decorators/permissions.decorator';
-import { ActivateGroupMonthDto, DeactivateGroupMonthDto } from './dto/month-billings.dto';
+import {
+  ActivateGroupMonthDto,
+  BulkActivateGroupsMonthDto,
+  DeactivateGroupMonthDto,
+  StopStudentMonthsDto,
+} from './dto/month-billings.dto';
 import {
   AssistantRecordsQueryDto,
   StudentRecordsQueryDto,
@@ -98,6 +103,19 @@ export class FinanceSettlementController {
     return this.monthlySettlementService.listAssistantRecords(query);
   }
 
+  @Post('groups/bulk-month-billings')
+  @RequireAnyPermissions(
+    PERMISSIONS.ENROLLMENTS_MANAGE,
+    PERMISSIONS.FINANCE_COLLECT_PAYMENT,
+    PERMISSIONS.FINANCE_VIEW,
+  )
+  async bulkActivateGroupsMonth(
+    @Body() dto: BulkActivateGroupsMonthDto,
+    @CurrentUser() actor: AuthenticatedUser,
+  ) {
+    return this.monthBillingsService.bulkActivateGroupsMonth(dto, actor);
+  }
+
   @Post('groups/:groupId/month-billings')
   @RequireAnyPermissions(
     PERMISSIONS.ENROLLMENTS_MANAGE,
@@ -124,5 +142,19 @@ export class FinanceSettlementController {
     @CurrentUser() actor: AuthenticatedUser,
   ) {
     return this.monthBillingsService.deactivateGroupMonth(groupId, query, actor);
+  }
+
+  @Post('groups/:groupId/stop-months')
+  @RequireAnyPermissions(
+    PERMISSIONS.ENROLLMENTS_MANAGE,
+    PERMISSIONS.FINANCE_COLLECT_PAYMENT,
+    PERMISSIONS.FINANCE_VIEW,
+  )
+  async stopStudentMonths(
+    @Param('groupId', ParseUUIDPipe) groupId: string,
+    @Body() dto: StopStudentMonthsDto,
+    @CurrentUser() actor: AuthenticatedUser,
+  ) {
+    return this.monthBillingsService.stopStudentMonths(groupId, dto, actor);
   }
 }

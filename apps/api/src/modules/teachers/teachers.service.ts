@@ -167,7 +167,9 @@ export class TeachersService {
 
     const yearMonth = requestedYearMonth || this.getCurrentYearMonth();
     const bundle = await this.profileRepository.fetchProfileBundle(id, yearMonth);
-    const hasFinanceView = Boolean(actor?.permissions?.includes(PERMISSIONS.FINANCE_VIEW));
+    const hasFinanceView =
+      Boolean(actor?.permissions?.includes(PERMISSIONS.FINANCE_VIEW)) ||
+      Boolean(actor?.permissions?.includes(PERMISSIONS.FINANCE_PAYOUTS));
     const canViewFinance = !actor || isOwner || isOwnTeacher || hasFinanceView;
 
     const fullSummary = computeTeacherMonthlySummary(yearMonth, bundle);
@@ -179,6 +181,8 @@ export class TeachersService {
             grossRevenue: 0,
             teacherShare: 0,
             centerShare: 0,
+            paidOut: 0,
+            remainingBalance: 0,
           })),
           totals: {
             groupsCount: fullSummary.totals.groupsCount,

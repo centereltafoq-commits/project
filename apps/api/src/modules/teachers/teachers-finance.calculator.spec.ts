@@ -215,6 +215,65 @@ describe('computeTeacherMonthlySummary', () => {
     expect(result.totals.totalPayouts).toBe(200);
     expect(result.totals.remainingBalance).toBe(1200);
   });
+
+  it('tracks paidOut and remainingBalance accurately per group', () => {
+    const bundle: any = {
+      storedDues: [],
+      storedMonthlyRecord: null,
+      payouts: [
+        { id: 'p-1', yearMonth: '2026-11', groupId: 'grp-1', amount: '600.00' },
+        { id: 'p-2', yearMonth: '2026-11', groupId: 'grp-1', amount: '400.00' },
+        { id: 'p-3', yearMonth: '2026-11', groupId: 'grp-2', amount: '1500.00' },
+        { id: 'p-4', yearMonth: '2026-10', groupId: 'grp-1', amount: '999.00' },
+      ],
+      monthSessions: [
+        { id: 's-1', groupId: 'grp-1', status: SessionStatus.COMPLETED, teacherId: 't-1' },
+        { id: 's-2', groupId: 'grp-2', status: SessionStatus.COMPLETED, teacherId: 't-1' },
+      ],
+      monthAttendanceCounts: [
+        { groupId: 'grp-1', presentEntries: 20 },
+        { groupId: 'grp-2', presentEntries: 10 },
+      ],
+      assignedGroups: [
+        {
+          id: 'grp-1',
+          name: 'Math A',
+          isActive: true,
+          activeStudentsCount: 20,
+          monthlySessionsCount: 4,
+          monthlyPrice: 400,
+          calculatedSessionPrice: 100,
+          revenueSplitMethod: GroupRevenueSplitMethod.CUSTOM_PERCENTAGE,
+          teacherPercentage: 70,
+        },
+        {
+          id: 'grp-2',
+          name: 'Math B',
+          isActive: true,
+          activeStudentsCount: 10,
+          monthlySessionsCount: 4,
+          monthlyPrice: 400,
+          calculatedSessionPrice: 100,
+          revenueSplitMethod: GroupRevenueSplitMethod.CUSTOM_PERCENTAGE,
+          teacherPercentage: 70,
+        },
+      ],
+    };
+
+    const result = computeTeacherMonthlySummary('2026-11', bundle);
+    const grp1 = result.groups.find((g) => g.groupId === 'grp-1')!;
+    const grp2 = result.groups.find((g) => g.groupId === 'grp-2')!;
+
+    // grp-1: 20 * 100 = 2000 gross -> 70% = 1400 teacherShare; paidOut = 600 + 400 = 1000 -> remaining = 400
+    expect(grp1.teacherShare).toBe(1400);
+    expect(grp1.paidOut).toBe(1000);
+    expect(grp1.remainingBalance).toBe(400);
+
+    // grp-2: 10 * 100 = 1000 gross -> 70% = 700 teacherShare; paidOut = 1500 -> remaining clamped to 0
+    expect(grp2.teacherShare).toBe(700);
+    expect(grp2.paidOut).toBe(1500);
+    expect(grp2.remainingBalance).toBe(0);
+  });
 });
 
 describe('classifyTeacherPayoutStatus & buildTeacherMonthsOverview', () => {

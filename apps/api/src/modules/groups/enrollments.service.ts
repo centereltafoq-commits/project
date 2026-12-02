@@ -14,6 +14,7 @@ import {
   BulkCreateEnrollmentsDto,
   CreateEnrollmentDto,
   EnrollmentQueryDto,
+  TransferEnrollmentDto,
   UpdateEnrollmentDto,
 } from './dto/enrollment.dto';
 import { GroupsRepository } from './groups.repository';
@@ -35,9 +36,11 @@ export class EnrollmentsService {
 
   private canViewFinance(actor?: AuthenticatedUser): boolean {
     if (!actor) return true;
+    const perms = actor.permissions ?? [];
     return (
       actor.roleCode === SystemRole.OWNER ||
-      (actor.permissions ?? []).includes(PERMISSIONS.FINANCE_VIEW)
+      perms.includes(PERMISSIONS.FINANCE_VIEW) ||
+      perms.includes(PERMISSIONS.FINANCE_COLLECT_PAYMENT)
     );
   }
 
@@ -278,5 +281,59 @@ export class EnrollmentsService {
     } catch {}
 
     return updated;
+  }
+
+  async transferEnrollment(
+    sourceGroupId: string,
+    enrollmentId: string,
+    dto: TransferEnrollmentDto,
+    actor: AuthenticatedUser,
+  ) {
+    if (sourceGroupId === dto.targetGroupId) {
+      throw new BadRequestException('لا يمكن نقل الطالب إلى نفس المجموعة الحالية');
+    }
+
+    const result = await this.enrollmentsRepository.transferEnrollmentTx({
+      enrollmentId,
+      sourceGroupId,
+      targetGroupId: dto.targetGroupId,
+      effectiveYearMonth: dto.effectiveYearMonth,
+      billingMode: dto.billingMode,
+      notes: dto.notes,
+      actorUserId: actor.id,
+    });
+
+    await this.audit.record({
+      actorUserId: actor.id,
+      actorName: actor.fullName,
+      action: 'TRANSFER_ENROLLMENT',
+      entityType: 'ENROLLMENT',
+      entityId: enrollmentId,
+      afterData: {
+        studentId: result.studentId,
+        sourceGroupId,
+        targetGroupId: dto.targetGroupId,
+        targetGroupName: result.targetGroupName,
+        effectiveYearMonth: dto.effectiveYearMonth,
+        billingMode: dto.billingMode,
+        sourceEndDate: result.sourceEndDate,
+        targetStartDate: result.targetStartDate,
+      },
+    });
+
+    await this.recalculateAffectedMonths([
+      result.sourceEndDate,
+      result.targetStartDate,
+      `${dto.effectiveYearMonth}-01`,
+    ]);
+
+    try {
+      await Promise.all([
+        this.cache?.invalidatePrefix('dashboard:summary:'),
+        this.cache?.invalidatePrefix('reports:'),
+      ]);
+    } catch {}
+
+    return result;
   }
 }

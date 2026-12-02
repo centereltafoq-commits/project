@@ -1,14 +1,18 @@
+import * as React from 'react';
 import { Link } from 'react-router-dom';
 import {
   BookOpen,
   CalendarCheck2,
   CheckCircle2,
   CreditCard,
+  HandCoins,
   Lock,
   Users,
-  Wallet,
 } from 'lucide-react';
-import { Badge, Card, CardContent, CardHeader, CardTitle } from '@/design-system';
+import { PERMISSIONS } from '@edu-center/shared';
+import { Badge, Button, Card, CardContent, CardHeader, CardTitle } from '@/design-system';
+import { useAuth } from '@/features/auth/auth-context';
+import { PayoutModal, PayoutTargetPreset } from '@/features/finance/modals/payout-modal';
 import {
   formatCurrency,
   formatDateAr,
@@ -35,9 +39,16 @@ export function TeacherMonthDetailPanel({
   selectedMonthStatus,
   canViewFinance,
 }: TeacherMonthDetailPanelProps) {
+  const { hasPermission } = useAuth();
+  const canPayout = canViewFinance && hasPermission(PERMISSIONS.FINANCE_PAYOUTS);
+  const [payoutOpen, setPayoutOpen] = React.useState(false);
+  const [payoutPreset, setPayoutPreset] = React.useState<PayoutTargetPreset | null>(null);
+
   const { groups, totals } = data.monthlyBreakdown;
   const monthSessions = data.monthSessions ?? [];
   const monthPayouts = data.payouts.filter((p) => p.yearMonth === data.yearMonth);
+  const totalCenterShare = groups.reduce((sum, g) => sum + (g.centerShare ?? 0), 0);
+  const totalGrossRevenue = groups.reduce((sum, g) => sum + (g.grossRevenue ?? 0), 0);
 
   const statusMeta = selectedMonthStatus
     ? TEACHER_PAYOUT_STATUS_META[selectedMonthStatus]
@@ -109,89 +120,164 @@ export function TeacherMonthDetailPanel({
       {/* أولاً: تفصيل المجموعات والعوائد في هذا الشهر */}
       <Card className="overflow-hidden">
         <CardHeader className="border-b border-border bg-muted/20 py-3.5">
-          <CardTitle className="flex items-center gap-2 text-sm font-extrabold">
-            <BookOpen className="h-4 w-4 text-primary" />
-            أولاً: تفصيل المجموعات والحصص والعوائد في شهر {formatYearMonthAr(data.yearMonth)}
-          </CardTitle>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <CardTitle className="flex items-center gap-2 text-sm font-extrabold">
+              <BookOpen className="h-4 w-4 text-primary" />
+              أولاً: تفصيل المجموعات والحصص والعوائد في شهر {formatYearMonthAr(data.yearMonth)}
+            </CardTitle>
+            {canPayout && totals.remainingBalance > 0 && (
+              <Button
+                size="sm"
+                className="h-8 gap-1.5 px-3 text-xs font-bold"
+                onClick={() => {
+                  setPayoutPreset({
+                    id: data.teacher.id,
+                    name: data.teacher.fullName,
+                    code: data.teacher.teacherCode,
+                    remainingBalance: totals.remainingBalance,
+                  });
+                  setPayoutOpen(true);
+                }}
+              >
+                <HandCoins className="h-3.5 w-3.5" />
+                صرف دفعة للمدرس
+              </Button>
+            )}
+          </div>
         </CardHeader>
         <div className="overflow-x-auto">
           <table className="w-full border-collapse text-right text-sm">
             <thead>
               <tr className="border-b border-border bg-muted/50 text-xs font-bold text-muted-foreground">
-                <th className="px-4 py-3">المجموعة</th>
-                <th className="px-4 py-3">طريقة التقسيم</th>
-                <th className="px-4 py-3">الحصص المنفذة</th>
-                <th className="px-4 py-3">عدد الطلاب</th>
+                <th className="px-3.5 py-3">المجموعة</th>
+                <th className="px-3.5 py-3">طريقة التقسيم</th>
+                <th className="px-3.5 py-3">الحصص والطلاب</th>
                 {canViewFinance && (
                   <>
-                    <th className="px-4 py-3">إجمالي عائد المجموعة</th>
-                    <th className="px-4 py-3">نصيب المدرس</th>
-                    <th className="px-4 py-3">نصيب السنتر</th>
+                    <th className="px-3.5 py-3">إيراد المجموعة</th>
+                    <th className="px-3.5 py-3">نصيب المدرس</th>
+                    <th className="px-3.5 py-3">نصيب السنتر</th>
+                    <th className="px-3.5 py-3">تم صرفه</th>
+                    <th className="px-3.5 py-3">المتبقي للصرف</th>
                   </>
                 )}
-                <th className="px-4 py-3">الحالة</th>
+                <th className="px-3.5 py-3">الحالة</th>
+                {canPayout && <th className="px-3.5 py-3 text-left">إجراء</th>}
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
               {groups.length === 0 ? (
                 <tr>
                   <td
-                    colSpan={canViewFinance ? 8 : 5}
+                    colSpan={canViewFinance ? (canPayout ? 10 : 9) : 4}
                     className="px-4 py-8 text-center text-muted-foreground"
                   >
                     لا توجد مجموعات أو حصص مسجلة لهذا الشهر
                   </td>
                 </tr>
               ) : (
-                groups.map((g) => (
-                  <tr key={g.groupId} className="hover:bg-accent/30">
-                    <td className="px-4 py-3 font-bold">
-                      <Link to={`/groups/${g.groupId}`} className="text-primary hover:underline">
-                        {g.groupName}
-                      </Link>
-                    </td>
-                    <td className="px-4 py-3 text-xs">
-                      {SPLIT_METHOD_LABELS[g.revenueSplitMethod] ?? g.revenueSplitMethod}
-                    </td>
-                    <td className="px-4 py-3 font-semibold">{g.executedSessionsCount} حصة</td>
-                    <td className="px-4 py-3">{g.studentsCount} طالب</td>
-                    {canViewFinance && (
-                      <>
-                        <td className="px-4 py-3">{formatCurrency(g.grossRevenue)}</td>
-                        <td className="px-4 py-3 font-extrabold text-emerald-600">
-                          {formatCurrency(g.teacherShare)}
-                        </td>
-                        <td className="px-4 py-3 font-semibold text-primary">
-                          {formatCurrency(g.centerShare)}
-                        </td>
-                      </>
-                    )}
-                    <td className="px-4 py-3">
-                      {g.isLocked ? (
-                        <Badge variant="neutral">مقفل</Badge>
-                      ) : (
-                        <Badge variant="info">تراكمي مباشر</Badge>
+                groups.map((g) => {
+                  const groupPaidOut = g.paidOut ?? 0;
+                  const groupRemaining =
+                    g.remainingBalance ?? Math.max(0, g.teacherShare - groupPaidOut);
+
+                  return (
+                    <tr key={g.groupId} className="hover:bg-accent/30">
+                      <td className="px-3.5 py-3 font-bold whitespace-nowrap">
+                        <Link to={`/groups/${g.groupId}`} className="text-primary hover:underline">
+                          {g.groupName}
+                        </Link>
+                      </td>
+                      <td className="px-3.5 py-3 text-xs whitespace-nowrap">
+                        {SPLIT_METHOD_LABELS[g.revenueSplitMethod] ?? g.revenueSplitMethod}
+                      </td>
+                      <td className="px-3.5 py-3 text-xs font-semibold whitespace-nowrap">
+                        {g.executedSessionsCount} حصة • {g.studentsCount} طالب
+                      </td>
+                      {canViewFinance && (
+                        <>
+                          <td className="px-3.5 py-3 whitespace-nowrap">
+                            {formatCurrency(g.grossRevenue)}
+                          </td>
+                          <td className="px-3.5 py-3 font-extrabold text-emerald-600 whitespace-nowrap">
+                            {formatCurrency(g.teacherShare)}
+                          </td>
+                          <td className="px-3.5 py-3 font-semibold text-primary whitespace-nowrap">
+                            {formatCurrency(g.centerShare)}
+                          </td>
+                          <td className="px-3.5 py-3 font-semibold text-blue-600 dark:text-blue-400 whitespace-nowrap">
+                            {formatCurrency(groupPaidOut)}
+                          </td>
+                          <td className="px-3.5 py-3 whitespace-nowrap">
+                            {g.teacherShare <= 0 ? (
+                              <Badge variant="neutral">لا توجد مستحقات</Badge>
+                            ) : groupRemaining > 0 ? (
+                              <Badge variant="warning">{formatCurrency(groupRemaining)}</Badge>
+                            ) : (
+                              <Badge variant="success">تمت التصفية</Badge>
+                            )}
+                          </td>
+                        </>
                       )}
-                    </td>
-                  </tr>
-                ))
+                      <td className="px-3.5 py-3 whitespace-nowrap">
+                        {g.isLocked ? (
+                          <Badge variant="neutral">مقفل</Badge>
+                        ) : (
+                          <Badge variant="info">مفتوح</Badge>
+                        )}
+                      </td>
+                      {canPayout && (
+                        <td className="px-3.5 py-3 text-left whitespace-nowrap">
+                          <Button
+                            size="sm"
+                            variant={groupRemaining > 0 ? 'primary' : 'outline'}
+                            disabled={groupRemaining <= 0}
+                            className="h-8 gap-1 px-2.5 text-xs font-bold"
+                            onClick={() => {
+                              setPayoutPreset({
+                                id: data.teacher.id,
+                                name: data.teacher.fullName,
+                                code: data.teacher.teacherCode,
+                                groupId: g.groupId,
+                                groupName: g.groupName,
+                                remainingBalance: groupRemaining,
+                              });
+                              setPayoutOpen(true);
+                            }}
+                          >
+                            <HandCoins className="h-3.5 w-3.5" />
+                            صرف دفعة
+                          </Button>
+                        </td>
+                      )}
+                    </tr>
+                  );
+                })
               )}
             </tbody>
             {groups.length > 0 && canViewFinance && (
               <tfoot>
-                <tr className="border-t-2 border-border bg-muted/40 font-extrabold">
-                  <td className="px-4 py-3" colSpan={2}>
+                <tr className="border-t-2 border-border bg-muted/40 font-extrabold text-xs">
+                  <td className="px-3.5 py-3" colSpan={2}>
                     الإجمالي الشهري للمجموعات
                   </td>
-                  <td className="px-4 py-3">{totals.executedSessionsCount} حصة</td>
-                  <td className="px-4 py-3">—</td>
-                  <td className="px-4 py-3">—</td>
-                  <td className="px-4 py-3 text-emerald-600">
+                  <td className="px-3.5 py-3 whitespace-nowrap">
+                    {totals.executedSessionsCount} حصة ({totals.groupsCount} مجموعات)
+                  </td>
+                  <td className="px-3.5 py-3 whitespace-nowrap">
+                    {formatCurrency(totalGrossRevenue)}
+                  </td>
+                  <td className="px-3.5 py-3 text-emerald-600 whitespace-nowrap">
                     {formatCurrency(totals.totalDues)}
                   </td>
-                  <td className="px-4 py-3" colSpan={2}>
-                    المنصرف: {formatCurrency(totals.totalPayouts)} • المتبقي:{' '}
-                    {formatCurrency(totals.remainingBalance)}
+                  <td className="px-3.5 py-3 text-primary whitespace-nowrap">
+                    {formatCurrency(totalCenterShare)}
+                  </td>
+                  <td className="px-3.5 py-3 text-blue-600 dark:text-blue-400 whitespace-nowrap">
+                    {formatCurrency(totals.totalPayouts)}
+                  </td>
+                  <td className="px-3.5 py-3 text-amber-600 whitespace-nowrap" colSpan={canPayout ? 3 : 2}>
+                    المتبقي: {formatCurrency(totals.remainingBalance)}
                   </td>
                 </tr>
               </tfoot>
@@ -199,6 +285,21 @@ export function TeacherMonthDetailPanel({
           </table>
         </div>
       </Card>
+
+      <PayoutModal
+        mode="teacher"
+        open={payoutOpen}
+        onOpenChange={setPayoutOpen}
+        yearMonth={data.yearMonth}
+        preset={payoutPreset}
+        options={[
+          {
+            value: data.teacher.id,
+            label: `${data.teacher.fullName} (${data.teacher.teacherCode})`,
+            remainingBalance: totals.remainingBalance,
+          },
+        ]}
+      />
 
       {/* ثانياً: سجل الحصص المنفذة والجدول الفعلي في هذا الشهر */}
       <Card className="overflow-hidden">

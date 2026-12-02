@@ -165,12 +165,14 @@ export function calculateStudentMonthlyBilling(
     enrollment.status === EnrollmentStatus.PAUSED;
   const isExitedInTargetMonth = isExitedStatus && (!endYm || endYm <= targetYm);
 
-  const hasExplicitMonthBilling =
-    explicitBillingAmount !== undefined &&
-    explicitBillingAmount !== null &&
-    roundMoney(explicitBillingAmount) > 0;
+  const hasExplicitOverride =
+    explicitBillingAmount !== undefined && explicitBillingAmount !== null;
+  const isExplicitlyStopped = hasExplicitOverride && roundMoney(explicitBillingAmount!) <= 0;
+  const hasExplicitMonthBilling = hasExplicitOverride && roundMoney(explicitBillingAmount!) > 0;
 
-  const isBillableForMonth = hasExplicitMonthBilling || (isInMonthWindow && !isExitedInTargetMonth);
+  const isBillableForMonth = isExplicitlyStopped
+    ? false
+    : hasExplicitMonthBilling || (isInMonthWindow && !isExitedInTargetMonth);
 
   const monthlyFee = hasExplicitMonthBilling
     ? roundMoney(explicitBillingAmount!)

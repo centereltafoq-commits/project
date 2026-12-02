@@ -80,7 +80,7 @@ export class AuthController {
   }
 
   private setRefreshCookie(res: Response, token: string, req: Request): void {
-    const days = this.config.get<number>('jwtRefreshExpiresInDays') || 7;
+    const days = this.config.get<number>('jwtRefreshExpiresInDays') || 365;
     const isProd = this.config.get<string>('nodeEnv') === 'production';
     const isHttps =
       req.secure || req.headers['x-forwarded-proto'] === 'https';

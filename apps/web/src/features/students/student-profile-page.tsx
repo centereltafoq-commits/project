@@ -63,8 +63,8 @@ export function StudentProfilePage() {
   const { hasPermission } = useAuth();
   const { settings } = useCenterSettings();
   const canUpdate = hasPermission(PERMISSIONS.STUDENTS_UPDATE);
-  const canViewFinance = hasPermission(PERMISSIONS.FINANCE_VIEW);
   const canCollectPayment = hasPermission(PERMISSIONS.FINANCE_COLLECT_PAYMENT);
+  const canViewFinance = hasPermission(PERMISSIONS.FINANCE_VIEW) || canCollectPayment;
 
   const [yearMonth, setYearMonth] = React.useState(getCurrentYearMonth());
   const [editOpen, setEditOpen] = React.useState(false);

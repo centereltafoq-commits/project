@@ -277,4 +277,55 @@ describe('GroupsService - Classroom Unassigned Rule, Conflict Validation & RBAC 
       totalActiveEnrollments: 120,
     });
   });
+
+  it('hard-deletes a group when it has no financial history and records audit log', async () => {
+    mockMutationRepo.getDeleteImpact = vi.fn().mockResolvedValue({
+      enrollmentsCount: 2,
+      activeEnrollmentsCount: 2,
+      sessionsCount: 1,
+      completedSessionsCount: 0,
+      paymentAllocationsCount: 0,
+      teacherPayoutsCount: 0,
+      closedOrPaidRecordsCount: 0,
+      canHardDelete: true,
+      reasons: [],
+    });
+    mockMutationRepo.hardDeleteGroupTx = vi.fn().mockResolvedValue(undefined);
+
+    const res = await service.deleteGroup('grp-1', ownerActor);
+    expect(res.deleted).toBe(true);
+    expect(mockMutationRepo.hardDeleteGroupTx).toHaveBeenCalledWith('grp-1');
+    expect(mockAudit.record).toHaveBeenCalledWith(
+      expect.objectContaining({ action: 'DELETE_GROUP', entityId: 'grp-1' }),
+    );
+  });
+
+  it('blocks hard delete with ConflictException when financial history exists and supports cancelGroup instead', async () => {
+    mockMutationRepo.getDeleteImpact = vi.fn().mockResolvedValue({
+      enrollmentsCount: 5,
+      activeEnrollmentsCount: 5,
+      sessionsCount: 4,
+      completedSessionsCount: 4,
+      paymentAllocationsCount: 3,
+      teacherPayoutsCount: 0,
+      closedOrPaidRecordsCount: 0,
+      canHardDelete: false,
+      reasons: ['يوجد 3 إيصال/تخصيص تحصيل مرتبط بهذه المجموعة'],
+    });
+    mockMutationRepo.hardDeleteGroupTx = vi.fn();
+    mockMutationRepo.cancelGroupTx = vi.fn().mockResolvedValue({
+      cancelledEnrollmentsCount: 5,
+      cancelledSessionsCount: 2,
+    });
+
+    await expect(service.deleteGroup('grp-1', ownerActor)).rejects.toThrow(/لا يمكن الحذف النهائي/);
+    expect(mockMutationRepo.hardDeleteGroupTx).not.toHaveBeenCalled();
+
+    const cancelled = await service.cancelGroup('grp-1', ownerActor);
+    expect(cancelled.cancelled).toBe(true);
+    expect(cancelled.cancelledEnrollmentsCount).toBe(5);
+    expect(mockAudit.record).toHaveBeenCalledWith(
+      expect.objectContaining({ action: 'CANCEL_GROUP', entityId: 'grp-1' }),
+    );
+  });
 });

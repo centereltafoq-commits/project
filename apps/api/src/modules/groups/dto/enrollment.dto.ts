@@ -130,3 +130,27 @@ export class UpdateEnrollmentDto {
   @MaxLength(1000)
   notes?: string;
 }
+
+export enum TransferBillingMode {
+  NEXT_MONTH = 'NEXT_MONTH',
+  CURRENT_MONTH_WAIVE_OLD = 'CURRENT_MONTH_WAIVE_OLD',
+  CURRENT_MONTH_WAIVE_NEW = 'CURRENT_MONTH_WAIVE_NEW',
+}
+
+export class TransferEnrollmentDto {
+  @IsUUID('4', { message: 'معرّف المجموعة الجديدة غير صالح' })
+  targetGroupId: string;
+
+  @Matches(/^\d{4}-(0[1-9]|1[0-2])$/, {
+    message: 'شهر سريان النقل يجب أن يكون بصيغة YYYY-MM',
+  })
+  effectiveYearMonth: string;
+
+  @IsEnum(TransferBillingMode, { message: 'نظام المحاسبة عند النقل غير صالح' })
+  billingMode: TransferBillingMode;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(1000)
+  notes?: string;
+}

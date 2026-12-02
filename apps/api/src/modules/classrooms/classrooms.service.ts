@@ -13,12 +13,14 @@ import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import {
   AllocateGroupToClassroomDto,
   AvailableClassroomsQueryDto,
+  AvailableSlotsQueryDto,
   ClassroomQueryDto,
   ClassroomScheduleQueryDto,
   CreateClassroomDto,
   CreateMaintenanceDto,
   UpdateClassroomDto,
 } from './dto/classroom.dto';
+import { computeFreeTimeSlots } from './classroom-slots.calculator';
 import { ClassroomsRepository } from './classrooms.repository';
 import { ClassroomsAvailabilityRepository } from './classrooms-availability.repository';
 
@@ -59,6 +61,117 @@ export class ClassroomsService {
       throw new BadRequestException('وقت النهاية يجب أن يكون بعد وقت البداية');
     }
     return this.availabilityRepository.findAvailable(query);
+  }
+
+  async getDailyAvailableSlots(query: AvailableSlotsQueryDto) {
+    const workStart = query.workStart || '08:00';
+    const workEnd = query.workEnd || '23:00';
+    const minDurationMinutes = query.minDurationMinutes ?? 60;
+
+    if (workStart >= workEnd) {
+      throw new BadRequestException('نهاية ساعات العمل يجب أن تكون بعد البداية');
+    }
+
+    const [qy, qm, qd] = query.date.split('-').map(Number);
+    const dayOfWeek = new Date(Date.UTC(qy!, qm! - 1, qd!)).getUTCDay();
+    const board = await this.availabilityRepository.fetchDailySlotsBoard(query);
+
+    const dayStartDate = new Date(`${query.date}T00:00:00`);
+    const dayEndDate = new Date(`${query.date}T23:59:59`);
+
+    const rooms = board.classrooms.map((room) => {
+      const busySlots: Array<{
+        startTime: string;
+        endTime: string;
+        label: string;
+        teacherName?: string;
+        type: 'GROUP' | 'SESSION' | 'MAINTENANCE';
+      }> = [];
+
+      // 1) Recurring weekly group slots assigned to this room on this day of week
+      for (const grp of board.activeGroups) {
+        const slots = Array.isArray(grp.scheduleSlots) ? grp.scheduleSlots : [];
+        for (const slot of slots as Array<{
+          dayOfWeek?: number;
+          startTime?: string;
+          endTime?: string;
+          classroomId?: string | null;
+        }>) {
+          if (!slot || Number(slot.dayOfWeek) !== dayOfWeek) continue;
+          const targetRoomId = slot.classroomId || grp.defaultClassroomId;
+          if (targetRoomId !== room.id) continue;
+          if (!slot.startTime || !slot.endTime) continue;
+          busySlots.push({
+            startTime: slot.startTime.slice(0, 5),
+            endTime: slot.endTime.slice(0, 5),
+            label: grp.name,
+            teacherName: grp.teacherName,
+            type: 'GROUP',
+          });
+        }
+      }
+
+      // 2) Dated non-cancelled sessions scheduled in this room on this date (avoid exact duplicate of recurring slot)
+      for (const sess of board.daySessions) {
+        if (sess.classroomId !== room.id) continue;
+        const st = String(sess.startTime || '').slice(0, 5);
+        const et = String(sess.endTime || '').slice(0, 5);
+        const dup = busySlots.some(
+          (b) => b.startTime === st && b.endTime === et && b.label === sess.groupName,
+        );
+        if (!dup) {
+          busySlots.push({
+            startTime: st,
+            endTime: et,
+            label: sess.groupName,
+            teacherName: sess.teacherName,
+            type: 'SESSION',
+          });
+        }
+      }
+
+      // 3) Maintenance windows overlapping this date
+      for (const maint of board.dayMaintenances) {
+        if (maint.classroomId !== room.id) continue;
+        const clampedStart = maint.startAt < dayStartDate ? dayStartDate : maint.startAt;
+        const clampedEnd = maint.endAt > dayEndDate ? dayEndDate : maint.endAt;
+        const st = `${String(clampedStart.getHours()).padStart(2, '0')}:${String(clampedStart.getMinutes()).padStart(2, '0')}`;
+        const et = `${String(clampedEnd.getHours()).padStart(2, '0')}:${String(clampedEnd.getMinutes()).padStart(2, '0')}`;
+        busySlots.push({
+          startTime: st,
+          endTime: et,
+          label: `صيانة: ${maint.reason}`,
+          type: 'MAINTENANCE',
+        });
+      }
+
+      busySlots.sort((a, b) => a.startTime.localeCompare(b.startTime));
+      const freeSlots = computeFreeTimeSlots(busySlots, workStart, workEnd, minDurationMinutes);
+      const totalFreeMinutes = freeSlots.reduce((sum, s) => sum + s.durationMinutes, 0);
+
+      return {
+        classroom: {
+          id: room.id,
+          roomNumber: room.roomNumber,
+          name: room.name,
+          maxCapacity: room.maxCapacity,
+          seatsCount: room.seatsCount,
+          equipment: room.equipment,
+        },
+        freeSlots,
+        busySlots,
+        totalFreeMinutes,
+      };
+    });
+
+    return {
+      date: query.date,
+      dayOfWeek,
+      workStart,
+      workEnd,
+      minDurationMinutes,
+      rooms,
+    };
   }
 
   async getSchedule(id: string, query: ClassroomScheduleQueryDto) {

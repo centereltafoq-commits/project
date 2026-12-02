@@ -29,6 +29,7 @@ export const PERMISSIONS = {
 
   GROUPS_VIEW: 'groups.view',
   GROUPS_MANAGE: 'groups.manage',
+  GROUPS_DELETE: 'groups.delete',
 
   ENROLLMENTS_VIEW: 'enrollments.view',
   ENROLLMENTS_MANAGE: 'enrollments.manage',

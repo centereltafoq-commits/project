@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import {
   Calendar,
+  CalendarPlus,
   CheckCircle2,
   Download,
   Edit3,
@@ -12,6 +13,7 @@ import {
   PauseCircle,
   Plus,
   RotateCcw,
+  Trash2,
   Upload,
   Users,
 } from 'lucide-react';
@@ -38,6 +40,8 @@ import { downloadBlobFile } from '@/lib/file-download';
 import { ARABIC_DAYS, formatCurrency } from '@/lib/formatters';
 import { GradeLevelsModal } from '../grade-levels/grade-levels-modal';
 import { useGradeLevels } from '../grade-levels/use-grade-levels';
+import { BulkActivateGroupsMonthModal } from './bulk-activate-groups-month-modal';
+import { DeleteGroupModal } from './delete-group-modal';
 import { GroupFormModal } from './group-form-modal';
 import { GroupQuickViewModal } from './components/group-quick-view-modal';
 import { GroupDetailData, GroupRow, GroupsSummary } from './groups.types';
@@ -47,12 +51,18 @@ export function GroupsPage() {
   const { notify } = useToast();
   const { hasPermission } = useAuth();
   const canManageGroups = hasPermission(PERMISSIONS.GROUPS_MANAGE);
+  const canDeleteGroups = hasPermission(PERMISSIONS.GROUPS_DELETE);
+  const canBulkActivatePastMonth =
+    canManageGroups ||
+    hasPermission(PERMISSIONS.ENROLLMENTS_MANAGE) ||
+    hasPermission(PERMISSIONS.FINANCE_VIEW);
   const canExport =
     hasPermission(PERMISSIONS.GROUPS_VIEW) && hasPermission(PERMISSIONS.REPORTS_EXPORT);
 
   const [page, setPage] = React.useState(1);
   const [limit, setLimit] = React.useState(DEFAULT_PAGE_SIZE);
   const [search, setSearch] = React.useState('');
+  const [bulkMonthModalOpen, setBulkMonthModalOpen] = React.useState(false);
   const debouncedSearch = useDebounce(search, 300);
   const [gradeFilter, setGradeFilter] = React.useState('');
   const [activeFilter, setActiveFilter] = React.useState('');
@@ -61,6 +71,8 @@ export function GroupsPage() {
   const [editingGroupId, setEditingGroupId] = React.useState<string | null>(null);
   const [quickViewGroup, setQuickViewGroup] = React.useState<GroupRow | null>(null);
   const [quickViewOpen, setQuickViewOpen] = React.useState(false);
+  const [deleteTarget, setDeleteTarget] = React.useState<GroupRow | null>(null);
+  const [deleteOpen, setDeleteOpen] = React.useState(false);
   const [gradeLevelsModalOpen, setGradeLevelsModalOpen] = React.useState(false);
   const [importModalOpen, setImportModalOpen] = React.useState(false);
   const [isExporting, setIsExporting] = React.useState(false);
@@ -266,6 +278,20 @@ export function GroupsPage() {
               <Edit3 className="h-3.5 w-3.5" />
             </Button>
           )}
+          {canDeleteGroups && (
+            <Button
+              size="sm"
+              variant="ghost"
+              className="h-7.5 w-7.5 p-0 text-rose-600 hover:bg-rose-500/10 hover:text-rose-700"
+              onClick={() => {
+                setDeleteTarget(row);
+                setDeleteOpen(true);
+              }}
+              title="حذف / إلغاء المجموعة"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+            </Button>
+          )}
         </div>
       ),
     },
@@ -299,8 +325,19 @@ export function GroupsPage() {
         title="المجموعات الدراسية والاشتراكات والسياسات المالية"
         description="إدارة المجموعات، تسعير الحصص التلقائي، قواعد تقسيم العائد، واشتراكات الطلاب المرنة"
         actions={
-          canExport || canManageGroups ? (
+          canExport || canManageGroups || canBulkActivatePastMonth ? (
             <div className="flex flex-wrap items-center gap-2">
+              {canBulkActivatePastMonth && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setBulkMonthModalOpen(true)}
+                  className="h-9 gap-1.5 px-3 border-amber-500/50 text-amber-800 hover:bg-amber-500/10 dark:text-amber-300"
+                >
+                  <CalendarPlus className="h-3.5 w-3.5" />
+                  إدراج شهر سابق للمجموعات
+                </Button>
+              )}
               {canExport && (
                 <Button
                   size="sm"
@@ -540,6 +577,17 @@ export function GroupsPage() {
       <GradeLevelsModal
         open={gradeLevelsModalOpen}
         onOpenChange={setGradeLevelsModalOpen}
+      />
+
+      <BulkActivateGroupsMonthModal
+        open={bulkMonthModalOpen}
+        onOpenChange={setBulkMonthModalOpen}
+      />
+
+      <DeleteGroupModal
+        open={deleteOpen}
+        onOpenChange={setDeleteOpen}
+        group={deleteTarget}
       />
 
       <ExcelImportModal

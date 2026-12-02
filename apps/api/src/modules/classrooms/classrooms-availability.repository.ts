@@ -9,7 +9,7 @@ import {
   sessions,
   teachers,
 } from '../../database/schemas';
-import { AvailableClassroomsQueryDto } from './dto/classroom.dto';
+import { AvailableClassroomsQueryDto, AvailableSlotsQueryDto } from './dto/classroom.dto';
 
 @Injectable()
 export class ClassroomsAvailabilityRepository {
@@ -158,5 +158,68 @@ export class ClassroomsAvailabilityRepository {
     }));
 
     return { sessions: roomSessions, maintenances, allocatedGroups };
+  }
+
+  async fetchDailySlotsBoard(query: AvailableSlotsQueryDto) {
+    const dayStart = new Date(`${query.date}T00:00:00`);
+    const dayEnd = new Date(`${query.date}T23:59:59`);
+
+    const [availableClassrooms, activeGroups, daySessions, dayMaintenances] = await Promise.all([
+      this.db
+        .select()
+        .from(classrooms)
+        .where(
+          and(
+            eq(classrooms.status, ClassroomStatus.AVAILABLE),
+            gte(classrooms.maxCapacity, query.minCapacity || 1),
+          ),
+        )
+        .orderBy(asc(classrooms.roomNumber)),
+
+      this.db
+        .select({
+          id: groups.id,
+          groupCode: groups.groupCode,
+          name: groups.name,
+          subject: groups.subject,
+          defaultClassroomId: groups.defaultClassroomId,
+          scheduleSlots: groups.scheduleSlots,
+          teacherName: teachers.fullName,
+        })
+        .from(groups)
+        .innerJoin(teachers, eq(groups.primaryTeacherId, teachers.id))
+        .where(eq(groups.isActive, true)),
+
+      this.db
+        .select({
+          id: sessions.id,
+          classroomId: sessions.classroomId,
+          startTime: sessions.startTime,
+          endTime: sessions.endTime,
+          groupName: groups.name,
+          teacherName: teachers.fullName,
+        })
+        .from(sessions)
+        .innerJoin(groups, eq(sessions.groupId, groups.id))
+        .innerJoin(teachers, eq(sessions.teacherId, teachers.id))
+        .where(and(eq(sessions.sessionDate, query.date), ne(sessions.status, 'CANCELLED'))),
+
+      this.db
+        .select()
+        .from(classroomMaintenances)
+        .where(
+          and(
+            lte(classroomMaintenances.startAt, dayEnd),
+            gte(classroomMaintenances.endAt, dayStart),
+          ),
+        ),
+    ]);
+
+    return {
+      classrooms: availableClassrooms,
+      activeGroups,
+      daySessions,
+      dayMaintenances,
+    };
   }
 }

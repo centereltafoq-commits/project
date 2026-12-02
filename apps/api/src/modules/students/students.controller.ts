@@ -15,7 +15,10 @@ import { FileInterceptor } from '@nestjs/platform-express';
 import { Response } from 'express';
 import { PERMISSIONS } from '@edu-center/shared';
 import { AuthenticatedUser, CurrentUser } from '../../common/decorators/current-user.decorator';
-import { RequirePermissions } from '../../common/decorators/permissions.decorator';
+import {
+  RequireAnyPermissions,
+  RequirePermissions,
+} from '../../common/decorators/permissions.decorator';
 import type { UploadedMulterFile } from '../../common/types/multer.types';
 import {
   CreateStudentDto,
@@ -98,7 +101,11 @@ export class StudentsController {
   }
 
   @Get(':id/profile')
-  @RequirePermissions(PERMISSIONS.STUDENTS_VIEW)
+  @RequireAnyPermissions(
+    PERMISSIONS.STUDENTS_VIEW,
+    PERMISSIONS.FINANCE_VIEW,
+    PERMISSIONS.FINANCE_COLLECT_PAYMENT,
+  )
   async getProfile(
     @Param('id', ParseUUIDPipe) id: string,
     @Query() query: StudentProfileQueryDto,

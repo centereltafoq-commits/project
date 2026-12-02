@@ -31,6 +31,58 @@ export class MonthBillingsRepository {
     return row ?? null;
   }
 
+  async findActiveGroups(groupIds?: string[]) {
+    const conditions = [eq(groups.isActive, true)];
+    if (groupIds && groupIds.length > 0) {
+      conditions.push(inArray(groups.id, groupIds));
+    }
+    return this.db
+      .select({
+        id: groups.id,
+        name: groups.name,
+      })
+      .from(groups)
+      .where(and(...conditions));
+  }
+
+  async findActiveEnrollmentsForGroups(groupIds: string[]) {
+    if (groupIds.length === 0) return [];
+    return this.db
+      .select({
+        id: enrollments.id,
+        studentId: enrollments.studentId,
+        groupId: enrollments.groupId,
+        startDate: enrollments.startDate,
+        endDate: enrollments.endDate,
+        agreedMonthlyPrice: enrollments.agreedMonthlyPrice,
+        agreedSessionsCount: enrollments.agreedSessionsCount,
+        agreedSessionPrice: enrollments.agreedSessionPrice,
+      })
+      .from(enrollments)
+      .where(
+        and(
+          inArray(enrollments.groupId, groupIds),
+          eq(enrollments.status, EnrollmentStatus.ACTIVE),
+        ),
+      );
+  }
+
+  async findExistingBillingsForGroups(groupIds: string[], yearMonth: string) {
+    if (groupIds.length === 0) return [];
+    return this.db
+      .select({
+        studentId: studentMonthBillings.studentId,
+        groupId: studentMonthBillings.groupId,
+      })
+      .from(studentMonthBillings)
+      .where(
+        and(
+          inArray(studentMonthBillings.groupId, groupIds),
+          eq(studentMonthBillings.yearMonth, yearMonth),
+        ),
+      );
+  }
+
   async findActiveEnrollmentsForGroup(groupId: string, studentIds?: string[]) {
     const conditions = [
       eq(enrollments.groupId, groupId),
@@ -111,15 +163,41 @@ export class MonthBillingsRepository {
 
   async insertBillings(rows: NewStudentMonthBillingRow[]) {
     if (rows.length === 0) return [];
+    const inserted: Array<typeof studentMonthBillings.$inferSelect> = [];
+    const CHUNK_SIZE = 500;
+    for (let i = 0; i < rows.length; i += CHUNK_SIZE) {
+      const chunk = rows.slice(i, i + CHUNK_SIZE);
+      const batch = await this.db
+        .insert(studentMonthBillings)
+        .values(chunk)
+        .onConflictDoNothing({
+          target: [
+            studentMonthBillings.studentId,
+            studentMonthBillings.groupId,
+            studentMonthBillings.yearMonth,
+          ],
+        })
+        .returning();
+      inserted.push(...batch);
+    }
+    return inserted;
+  }
+
+  async upsertStoppedMonths(rows: NewStudentMonthBillingRow[]) {
+    if (rows.length === 0) return [];
     return this.db
       .insert(studentMonthBillings)
       .values(rows)
-      .onConflictDoNothing({
+      .onConflictDoUpdate({
         target: [
           studentMonthBillings.studentId,
           studentMonthBillings.groupId,
           studentMonthBillings.yearMonth,
         ],
+        set: {
+          amount: '0.00',
+          notes: sql`excluded.notes`,
+        },
       })
       .returning();
   }

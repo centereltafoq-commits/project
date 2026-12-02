@@ -1,23 +1,37 @@
 import axios, { AxiosError, InternalAxiosRequestConfig } from 'axios';
 
-let accessTokenMemory: string | null =
-  typeof window !== 'undefined' && window.localStorage
-    ? window.localStorage.getItem('edu_access_token')
-    : null;
+const ACCESS_TOKEN_STORAGE_KEY = 'edu_access_token';
+
+function readStoredAccessToken(): string | null {
+  if (typeof window !== 'undefined' && window.localStorage) {
+    return window.localStorage.getItem(ACCESS_TOKEN_STORAGE_KEY);
+  }
+  return null;
+}
+
+let accessTokenMemory: string | null = readStoredAccessToken();
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('storage', (event) => {
+    if (event.key === ACCESS_TOKEN_STORAGE_KEY) {
+      accessTokenMemory = event.newValue;
+    }
+  });
+}
 
 export function setAccessToken(token: string | null): void {
   accessTokenMemory = token;
   if (typeof window !== 'undefined' && window.localStorage) {
     if (token) {
-      window.localStorage.setItem('edu_access_token', token);
+      window.localStorage.setItem(ACCESS_TOKEN_STORAGE_KEY, token);
     } else {
-      window.localStorage.removeItem('edu_access_token');
+      window.localStorage.removeItem(ACCESS_TOKEN_STORAGE_KEY);
     }
   }
 }
 
 export function getAccessToken(): string | null {
-  return accessTokenMemory;
+  return accessTokenMemory ?? readStoredAccessToken();
 }
 
 export const apiClient = axios.create({
@@ -29,8 +43,9 @@ export const apiClient = axios.create({
 });
 
 apiClient.interceptors.request.use((config: InternalAxiosRequestConfig) => {
-  if (accessTokenMemory && config.headers) {
-    config.headers.Authorization = `Bearer ${accessTokenMemory}`;
+  const token = getAccessToken();
+  if (token && config.headers) {
+    config.headers.Authorization = `Bearer ${token}`;
   }
   return config;
 });
@@ -51,6 +66,21 @@ apiClient.interceptors.response.use(
       !original.url?.includes('/backups/restore')
     ) {
       original._retry = true;
+
+      // If another tab already refreshed the access token, reuse it instead of triggering a duplicate refresh
+      const sentAuthHeader =
+        typeof original.headers?.Authorization === 'string'
+          ? original.headers.Authorization
+          : undefined;
+      const latestStoredToken = readStoredAccessToken();
+      if (latestStoredToken && sentAuthHeader !== `Bearer ${latestStoredToken}`) {
+        accessTokenMemory = latestStoredToken;
+        if (original.headers) {
+          original.headers.Authorization = `Bearer ${latestStoredToken}`;
+        }
+        return apiClient(original);
+      }
+
       if (!refreshPromise) {
         refreshPromise = axios
           .post<{ accessToken: string }>('/api/auth/refresh', {}, { withCredentials: true })
@@ -58,10 +88,17 @@ apiClient.interceptors.response.use(
             setAccessToken(res.data.accessToken);
             return res.data.accessToken;
           })
-          .catch(() => {
-            setAccessToken(null);
-            if (typeof window !== 'undefined') {
-              window.dispatchEvent(new CustomEvent('edu:auth-expired'));
+          .catch((refreshErr: unknown) => {
+            const refreshStatus = axios.isAxiosError(refreshErr)
+              ? refreshErr.response?.status
+              : undefined;
+            // Only force logout when the server explicitly rejects the session (401/403),
+            // never on transient network errors, server restarts, or 429 rate-limits.
+            if (refreshStatus === 401 || refreshStatus === 403) {
+              setAccessToken(null);
+              if (typeof window !== 'undefined') {
+                window.dispatchEvent(new CustomEvent('edu:auth-expired'));
+              }
             }
             return null;
           })

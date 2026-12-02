@@ -1,6 +1,6 @@
 import * as React from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Banknote, Lock, Plus, RotateCcw } from 'lucide-react';
+import { Banknote, Lock, Plus, RotateCcw, UserSearch } from 'lucide-react';
 import { DEFAULT_PAGE_SIZE, PaginatedResult, PERMISSIONS } from '@edu-center/shared';
 import {
   Badge,
@@ -25,12 +25,14 @@ interface StudentBillingTabProps {
   isMonthClosed?: boolean;
   lookups?: FinanceLookups;
   onShowReceipt: (receipt: PaymentRow) => void;
+  onInspectStudent?: (studentId: string) => void;
 }
 
 export function StudentBillingTab({
   yearMonth,
   lookups,
   onShowReceipt,
+  onInspectStudent,
 }: StudentBillingTabProps) {
   const { hasPermission } = useAuth();
   const canCollect = hasPermission(PERMISSIONS.FINANCE_COLLECT_PAYMENT);
@@ -158,32 +160,46 @@ export function StudentBillingTab({
       },
     ];
 
-    if (canCollect) {
+    if (canCollect || onInspectStudent) {
       cols.push({
         key: 'actions',
         header: 'إجراءات',
         className: 'text-left pl-3',
         render: (r) => (
-          <div className="flex items-center justify-end" onClick={(e) => e.stopPropagation()}>
-            <Button
-              size="sm"
-              variant={r.remainingBalance > 0 ? 'primary' : 'outline'}
-              className="h-8 gap-1 px-3 text-xs font-semibold"
-              onClick={() => {
-                setSelectedRecord(r);
-                setCollectOpen(true);
-              }}
-            >
-              <Banknote className="h-3.5 w-3.5" />
-              {r.isClosed ? 'تحصيل متأخرات' : 'تحصيل'}
-            </Button>
+          <div className="flex items-center justify-end gap-1.5" onClick={(e) => e.stopPropagation()}>
+            {onInspectStudent && (
+              <Button
+                size="sm"
+                variant="outline"
+                className="h-8 gap-1 px-2.5 text-xs font-semibold"
+                title="فحص سريع لجميع شهور ومجموعات الطالب"
+                onClick={() => onInspectStudent(r.studentId)}
+              >
+                <UserSearch className="h-3.5 w-3.5 text-primary" />
+                فحص
+              </Button>
+            )}
+            {canCollect && (
+              <Button
+                size="sm"
+                variant={r.remainingBalance > 0 ? 'primary' : 'outline'}
+                className="h-8 gap-1 px-3 text-xs font-semibold"
+                onClick={() => {
+                  setSelectedRecord(r);
+                  setCollectOpen(true);
+                }}
+              >
+                <Banknote className="h-3.5 w-3.5" />
+                {r.isClosed ? 'تحصيل متأخرات' : 'تحصيل'}
+              </Button>
+            )}
           </div>
         ),
       });
     }
 
     return cols;
-  }, [canCollect]);
+  }, [canCollect, onInspectStudent]);
 
   return (
     <div className="space-y-4">

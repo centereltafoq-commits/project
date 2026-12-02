@@ -7,6 +7,7 @@ import {
   Calendar,
   Edit3,
   MessageCircle,
+  Trash2,
   Users,
   Wallet,
 } from 'lucide-react';
@@ -25,6 +26,7 @@ import { useAuth } from '@/features/auth/auth-context';
 import { apiClient } from '@/lib/api-client';
 import { ARABIC_DAYS, formatCurrency, formatTimeRangeAr } from '@/lib/formatters';
 import { SPLIT_METHOD_LABELS } from '../teachers/teachers.types';
+import { DeleteGroupModal } from './delete-group-modal';
 import { GroupFormModal } from './group-form-modal';
 import { GroupEnrollmentsSection } from './group-enrollments-section';
 import { FULL_ABSENCE_POLICY_LABELS, GroupDetailData } from './groups.types';
@@ -34,11 +36,13 @@ export function GroupDetailsPage() {
   const navigate = useNavigate();
   const { hasPermission } = useAuth();
   const canManageGroups = hasPermission(PERMISSIONS.GROUPS_MANAGE);
+  const canDeleteGroups = hasPermission(PERMISSIONS.GROUPS_DELETE);
   const canViewFinance = hasPermission(PERMISSIONS.FINANCE_VIEW);
   const canSeeSplit = canViewFinance || canManageGroups;
   const canViewTeachers = hasPermission(PERMISSIONS.TEACHERS_VIEW);
   const canViewAssistants = hasPermission(PERMISSIONS.ASSISTANTS_VIEW);
   const [editOpen, setEditOpen] = React.useState(false);
+  const [deleteOpen, setDeleteOpen] = React.useState(false);
 
   const { data: group, isLoading } = useQuery<GroupDetailData>({
     queryKey: ['group-detail', id],
@@ -78,6 +82,16 @@ export function GroupDetailsPage() {
               <Button variant="outline" onClick={() => setEditOpen(true)}>
                 <Edit3 className="h-4 w-4" />
                 تعديل الإعدادات والسياسة المالية
+              </Button>
+            )}
+            {canDeleteGroups && (
+              <Button
+                variant="outline"
+                className="gap-1.5 border-rose-500/40 text-rose-600 hover:bg-rose-500/10"
+                onClick={() => setDeleteOpen(true)}
+              >
+                <Trash2 className="h-4 w-4" />
+                حذف / إلغاء المجموعة
               </Button>
             )}
             <Button variant="ghost" onClick={() => navigate('/groups')}>
@@ -228,6 +242,12 @@ export function GroupDetailsPage() {
       <GroupEnrollmentsSection group={group} />
 
       <GroupFormModal open={editOpen} onOpenChange={setEditOpen} group={group} />
+      <DeleteGroupModal
+        open={deleteOpen}
+        onOpenChange={setDeleteOpen}
+        group={group}
+        onDeleted={() => navigate('/groups')}
+      />
     </div>
   );
 }

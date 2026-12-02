@@ -162,3 +162,28 @@ export class AllocateGroupToClassroomDto {
   @IsBoolean()
   allowOverCapacity?: boolean;
 }
+
+export class AvailableSlotsQueryDto {
+  @IsDateString({}, { message: 'التاريخ مطلوب بصيغة YYYY-MM-DD' })
+  date: string;
+
+  @IsOptional()
+  @Matches(/^([01]\d|2[0-3]):[0-5]\d$/, { message: 'بداية ساعات العمل غير صالحة (HH:MM)' })
+  workStart?: string;
+
+  @IsOptional()
+  @Matches(/^([01]\d|2[0-3]):[0-5]\d$/, { message: 'نهاية ساعات العمل غير صالحة (HH:MM)' })
+  workEnd?: string;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(15)
+  minDurationMinutes?: number;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  minCapacity?: number;
+}

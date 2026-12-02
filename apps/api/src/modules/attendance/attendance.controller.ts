@@ -104,6 +104,7 @@ export class AttendanceController {
     PERMISSIONS.ATTENDANCE_VIEW,
     PERMISSIONS.ATTENDANCE_RECORD,
     PERMISSIONS.SESSIONS_VIEW,
+    PERMISSIONS.STUDENTS_VIEW,
   )
   async lookupStudentByQr(
     @Query() query: QrLookupQueryDto,

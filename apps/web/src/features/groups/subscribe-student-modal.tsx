@@ -1,8 +1,8 @@
 import * as React from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Button, DatePicker, Input, Modal, Textarea, useToast } from '@/design-system';
+import { Button, Input, Modal, MonthPicker, Textarea, useToast } from '@/design-system';
 import { apiClient, extractErrorMessage } from '@/lib/api-client';
-import { formatCurrency, getTodayIsoDate } from '@/lib/formatters';
+import { formatCurrency, formatYearMonthAr, getCurrentYearMonth } from '@/lib/formatters';
 import {
   LookupStudentOption,
   StudentMultiSelectList,
@@ -30,7 +30,7 @@ export function SubscribeStudentModal({
   const { notify } = useToast();
 
   const [selectedStudentIds, setSelectedStudentIds] = React.useState<string[]>([]);
-  const [startDate, setStartDate] = React.useState(getTodayIsoDate());
+  const [startYearMonth, setStartYearMonth] = React.useState(getCurrentYearMonth());
   const [agreedMonthlyPrice, setAgreedMonthlyPrice] = React.useState(String(group.monthlyPrice));
   const [agreedSessionsCount, setAgreedSessionsCount] = React.useState(
     String(group.monthlySessionsCount),
@@ -40,7 +40,7 @@ export function SubscribeStudentModal({
   React.useEffect(() => {
     if (open) {
       setSelectedStudentIds([]);
-      setStartDate(getTodayIsoDate());
+      setStartYearMonth(getCurrentYearMonth());
       setAgreedMonthlyPrice(String(group.monthlyPrice));
       setAgreedSessionsCount(String(group.monthlySessionsCount));
       setNotes('');
@@ -82,7 +82,7 @@ export function SubscribeStudentModal({
       (
         await apiClient.post<BulkSubscribeResponse>(`/groups/${group.id}/enrollments/bulk`, {
           studentIds: selectedStudentIds,
-          startDate,
+          startDate: `${startYearMonth}-01`,
           agreedMonthlyPrice: Number(agreedMonthlyPrice),
           agreedSessionsCount: Number(agreedSessionsCount),
           agreedSessionPrice: Number(computedSessionPrice.toFixed(2)),
@@ -143,10 +143,11 @@ export function SubscribeStudentModal({
         />
 
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-          <DatePicker
-            label="تاريخ بدء الاشتراك"
-            value={startDate}
-            onChange={setStartDate}
+          <MonthPicker
+            label="بداية الاشتراك من شهر"
+            value={startYearMonth}
+            onChange={setStartYearMonth}
+            className="w-full"
           />
           <Input
             label="الاشتراك الشهري المتفق عليه"
@@ -165,6 +166,12 @@ export function SubscribeStudentModal({
             value={agreedSessionsCount}
             onChange={(e) => setAgreedSessionsCount(e.target.value)}
           />
+        </div>
+
+        <div className="rounded-lg border border-blue-500/30 bg-blue-500/10 p-3 text-xs font-medium text-blue-900 dark:text-blue-200">
+          سيبدأ احتساب الاشتراك تلقائياً من{' '}
+          <strong>{formatYearMonthAr(startYearMonth)}</strong> وكل شهر يليه، بدون أي مستحقات على
+          الشهور السابقة له.
         </div>
 
         <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-3 text-xs font-bold text-emerald-700 dark:text-emerald-300">

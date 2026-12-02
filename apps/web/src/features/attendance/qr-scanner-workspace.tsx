@@ -1,8 +1,10 @@
 import * as React from 'react';
+import { useNavigate } from 'react-router-dom';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   AlertTriangle,
   CheckCircle2,
+  ExternalLink,
   FileDown,
   QrCode,
   Radio,
@@ -56,13 +58,17 @@ interface RecentScanEntry {
   note: string;
 }
 
+const QR_AUTO_OPEN_PROFILE_KEY = 'edu_qr_auto_open_profile';
+
 export function QrScannerWorkspace() {
+  const navigate = useNavigate();
   const { hasPermission } = useAuth();
   const { notify } = useToast();
   const queryClient = useQueryClient();
 
   const canRecordAttendance = hasPermission(PERMISSIONS.ATTENDANCE_RECORD);
   const canCollectPayment = hasPermission(PERMISSIONS.FINANCE_COLLECT_PAYMENT);
+  const canViewStudents = hasPermission(PERMISSIONS.STUDENTS_VIEW);
   const canManageAlarmSounds =
     canRecordAttendance ||
     hasPermission(PERMISSIONS.SESSIONS_MANAGE) ||
@@ -81,6 +87,26 @@ export function QrScannerWorkspace() {
 
   const soundEnabled = alarmPrefs.enabled;
   const [autoCheckIn, setAutoCheckIn] = React.useState(false);
+  const [autoOpenProfile, setAutoOpenProfile] = React.useState<boolean>(() => {
+    try {
+      return sessionStorage.getItem(QR_AUTO_OPEN_PROFILE_KEY) === '1';
+    } catch {
+      return false;
+    }
+  });
+
+  const toggleAutoOpenProfile = React.useCallback(() => {
+    setAutoOpenProfile((prev) => {
+      const next = !prev;
+      try {
+        sessionStorage.setItem(QR_AUTO_OPEN_PROFILE_KEY, next ? '1' : '0');
+      } catch {}
+      if (next) {
+        setAutoCheckIn(false);
+      }
+      return next;
+    });
+  }, []);
   const [statusDialogOpen, setStatusDialogOpen] = React.useState(false);
   const [qrPdfModalOpen, setQrPdfModalOpen] = React.useState(false);
   const [verifiedByTestCode, setVerifiedByTestCode] = React.useState(false);
@@ -186,6 +212,15 @@ export function QrScannerWorkspace() {
     onSuccess: (data) => {
       setLookupError(null);
       setLookupData(data);
+
+      if (autoOpenProfile && canViewStudents) {
+        if (soundEnabled) {
+          playQrSuccessBeep();
+        }
+        setScanInput('');
+        navigate(`/students/${data.student.id}`);
+        return;
+      }
 
       if (data.paymentGate.isBlocked) {
         if (soundEnabled) {
@@ -396,10 +431,36 @@ export function QrScannerWorkspace() {
               إعدادات الصوت
             </button>
 
+            {canViewStudents && (
+              <button
+                type="button"
+                onClick={toggleAutoOpenProfile}
+                className={`inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-xl border px-3 text-xs font-bold transition-colors ${
+                  autoOpenProfile
+                    ? 'border-blue-600 bg-blue-600 text-white shadow-sm'
+                    : 'border-border bg-background text-muted-foreground hover:bg-muted'
+                }`}
+              >
+                <ExternalLink className="h-3.5 w-3.5" />
+                عرض ملف الطالب مباشرة: {autoOpenProfile ? 'مفعل' : 'متوقف'}
+              </button>
+            )}
+
             {canRecordAttendance && (
               <button
                 type="button"
-                onClick={() => setAutoCheckIn((v) => !v)}
+                onClick={() =>
+                  setAutoCheckIn((v) => {
+                    const next = !v;
+                    if (next) {
+                      setAutoOpenProfile(false);
+                      try {
+                        sessionStorage.setItem(QR_AUTO_OPEN_PROFILE_KEY, '0');
+                      } catch {}
+                    }
+                    return next;
+                  })
+                }
                 className={`inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-xl border px-3 text-xs font-bold transition-colors ${
                   autoCheckIn
                     ? 'border-primary bg-primary text-primary-foreground shadow-sm'
@@ -413,13 +474,27 @@ export function QrScannerWorkspace() {
           </div>
         </div>
 
+        {autoOpenProfile && canViewStudents && (
+          <div className="mt-3 flex items-center gap-2 rounded-xl border border-blue-500/40 bg-blue-500/10 px-3.5 py-2.5 text-xs font-bold text-blue-800 dark:text-blue-200">
+            <ExternalLink className="h-4 w-4 shrink-0" />
+            <span>
+              وضع عرض ملف الطالب المباشر مفعّل — مرّر كارت أي طالب على جهاز الـ QR لفتح ملفه
+              الكامل فوراً بدون تسجيل حضور أو إطلاق إنذار.
+            </span>
+          </div>
+        )}
+
         <form onSubmit={handleManualSubmit} className="mt-4 flex flex-col gap-2.5 sm:flex-row sm:items-center">
           <div className="relative flex-1">
             <Input
               ref={inputRef}
               value={scanInput}
               onChange={(e) => setScanInput(e.target.value)}
-              placeholder="امسح كارت الطالب بجهاز الـ QR Scanner أو اكتب الكود واضغط Enter..."
+              placeholder={
+                autoOpenProfile
+                  ? 'امسح كارت الطالب بالـ QR Scanner لفتح ملفه الكامل فوراً...'
+                  : 'امسح كارت الطالب بجهاز الـ QR Scanner أو اكتب الكود واضغط Enter...'
+              }
               data-qr-scanner-input="true"
               className="h-11 font-mono text-sm placeholder:font-sans placeholder:text-xs sm:placeholder:text-sm"
               autoFocus
@@ -431,8 +506,8 @@ export function QrScannerWorkspace() {
             isLoading={lookupMutation.isPending}
             className="h-11 gap-2 px-6 font-black"
           >
-            <Search className="h-4 w-4" />
-            كشف وفحص الطالب
+            {autoOpenProfile ? <ExternalLink className="h-4 w-4" /> : <Search className="h-4 w-4" />}
+            {autoOpenProfile ? 'فتح ملف الطالب بالـ QR' : 'كشف وفحص الطالب'}
           </Button>
         </form>
       </Card>

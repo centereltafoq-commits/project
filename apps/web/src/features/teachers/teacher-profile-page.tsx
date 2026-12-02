@@ -47,7 +47,8 @@ export function TeacherProfilePage() {
   const { user, hasPermission } = useAuth();
   const canViewAllTeachers = hasPermission(PERMISSIONS.TEACHERS_VIEW);
   const canManageTeachers = hasPermission(PERMISSIONS.TEACHERS_MANAGE);
-  const canViewFinance = hasPermission(PERMISSIONS.FINANCE_VIEW);
+  const canViewFinance =
+    hasPermission(PERMISSIONS.FINANCE_VIEW) || hasPermission(PERMISSIONS.FINANCE_PAYOUTS);
 
   const [yearMonth, setYearMonth] = React.useState(getCurrentYearMonth());
   const [editOpen, setEditOpen] = React.useState(false);

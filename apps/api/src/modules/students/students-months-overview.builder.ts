@@ -1,4 +1,7 @@
-import { computeStudentMonthlyBreakdown } from './students-finance.calculator';
+import {
+  computeStudentMonthlyBreakdown,
+  StudentGroupMonthlyBreakdown,
+} from './students-finance.calculator';
 import { StudentsProfileRepository } from './students-profile.repository';
 
 export type StudentMonthPaymentStatus = 'PAID' | 'PARTIAL' | 'UNPAID' | 'NO_DUES';
@@ -16,6 +19,7 @@ export interface StudentMonthOverviewItem {
   groupsCount: number;
   paymentsCount: number;
   isClosed: boolean;
+  groups: StudentGroupMonthlyBreakdown[];
 }
 
 const YEAR_MONTH_REGEX = /^\d{4}-(0[1-9]|1[0-2])$/;
@@ -187,6 +191,7 @@ export function buildStudentMonthsOverview(
       groupsCount: computed.breakdown.length,
       paymentsCount,
       isClosed,
+      groups: computed.breakdown,
     };
   });
 }

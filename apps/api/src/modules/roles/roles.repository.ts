@@ -2,6 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import { asc, eq, inArray } from 'drizzle-orm';
 import { DRIZZLE_DB, DrizzleDatabase } from '../../database/database.module';
 import { permissions, rolePermissions, roles } from '../../database/schemas';
+import { PERMISSION_META_MAP } from '../../database/seeds/seed-identity.data';
 
 @Injectable()
 export class RolesRepository {
@@ -33,7 +34,29 @@ export class RolesRepository {
   }
 
   async findAllPermissions() {
-    return this.db.select().from(permissions).orderBy(asc(permissions.module), asc(permissions.code));
+    const existing = await this.db
+      .select()
+      .from(permissions)
+      .orderBy(asc(permissions.module), asc(permissions.code));
+
+    const existingCodes = new Set(existing.map((p) => p.code));
+    const missing = Object.entries(PERMISSION_META_MAP)
+      .filter(([code]) => !existingCodes.has(code))
+      .map(([code, meta]) => ({
+        code,
+        module: meta.module,
+        nameAr: meta.nameAr,
+      }));
+
+    if (missing.length > 0) {
+      await this.db.insert(permissions).values(missing).onConflictDoNothing();
+      return this.db
+        .select()
+        .from(permissions)
+        .orderBy(asc(permissions.module), asc(permissions.code));
+    }
+
+    return existing;
   }
 
   async findById(id: string) {

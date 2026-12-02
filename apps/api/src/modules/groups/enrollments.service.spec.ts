@@ -378,4 +378,56 @@ describe('EnrollmentsService - Monthly Payment & Attendance Summary', () => {
       expect.objectContaining({ action: 'BULK_CREATE_ENROLLMENT', entityId: 'grp-1' }),
     );
   });
+
+  it('transfers a student atomically, logs audit, and recalculates affected months', async () => {
+    const mockSettlement = { recalculateMonth: vi.fn().mockResolvedValue(undefined) };
+    const mockCache = { invalidatePrefix: vi.fn().mockResolvedValue(undefined) };
+    mockEnrollmentsRepo.transferEnrollmentTx = vi.fn().mockResolvedValue({
+      studentId: 'stu-1',
+      sourceEnrollment: { id: 'enr-1', status: 'CANCELLED', endDate: '2026-11-30' },
+      targetEnrollment: { id: 'enr-2', status: 'ACTIVE', startDate: '2026-12-01' },
+      targetGroupName: 'كيمياء 3ث',
+      sourceEndDate: '2026-11-30',
+      targetStartDate: '2026-12-01',
+    });
+
+    const svcWithSettlement = new EnrollmentsService(
+      mockGroupsRepo,
+      mockEnrollmentsRepo,
+      mockAudit,
+      mockSettlement as any,
+      mockCache as any,
+    );
+
+    await expect(
+      svcWithSettlement.transferEnrollment(
+        'grp-1',
+        'enr-1',
+        {
+          targetGroupId: 'grp-1',
+          effectiveYearMonth: '2026-12',
+          billingMode: 'NEXT_MONTH' as any,
+        },
+        ownerActor,
+      ),
+    ).rejects.toThrow(/نفس المجموعة/);
+
+    const result = await svcWithSettlement.transferEnrollment(
+      'grp-1',
+      'enr-1',
+      {
+        targetGroupId: 'grp-2',
+        effectiveYearMonth: '2026-12',
+        billingMode: 'NEXT_MONTH' as any,
+      },
+      ownerActor,
+    );
+
+    expect(result.targetGroupName).toBe('كيمياء 3ث');
+    expect(mockAudit.record).toHaveBeenCalledWith(
+      expect.objectContaining({ action: 'TRANSFER_ENROLLMENT', entityId: 'enr-1' }),
+    );
+    expect(mockSettlement.recalculateMonth).toHaveBeenCalledWith('2026-11');
+    expect(mockSettlement.recalculateMonth).toHaveBeenCalledWith('2026-12');
+  });
 });

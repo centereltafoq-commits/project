@@ -93,6 +93,8 @@ export interface TeacherProfileData {
       grossRevenue: number;
       teacherShare: number;
       centerShare: number;
+      paidOut?: number;
+      remainingBalance?: number;
       revenueSplitMethod: string;
       isLocked: boolean;
     }>;

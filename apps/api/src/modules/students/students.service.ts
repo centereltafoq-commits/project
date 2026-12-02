@@ -123,7 +123,8 @@ export class StudentsService {
     const canViewFinance =
       !actor ||
       actor.roleCode === SystemRole.OWNER ||
-      Boolean(actor.permissions?.includes(PERMISSIONS.FINANCE_VIEW));
+      Boolean(actor.permissions?.includes(PERMISSIONS.FINANCE_VIEW)) ||
+      Boolean(actor.permissions?.includes(PERMISSIONS.FINANCE_COLLECT_PAYMENT));
 
     const computed = computeStudentMonthlyBreakdown(yearMonth, bundle);
     const breakdown = canViewFinance
@@ -158,6 +159,13 @@ export class StudentsService {
           totalPaid: 0,
           remaining: 0,
           paymentsCount: 0,
+          groups: m.groups.map((g) => ({
+            ...g,
+            sessionPrice: 0,
+            totalDue: 0,
+            totalPaid: 0,
+            remaining: 0,
+          })),
         }));
 
     return {

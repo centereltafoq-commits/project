@@ -167,7 +167,8 @@ export function computeStudentMonthlyBreakdown(
   const excusedCount = breakdown.reduce((s, g) => s + g.excusedCount, 0);
   const totalDue = round2(breakdown.reduce((s, g) => s + g.totalDue, 0));
   const totalPaid = round2(breakdown.reduce((s, g) => s + g.totalPaid, 0) + unallocatedMonthPaid);
-  const remaining = round2(Math.max(0, totalDue - totalPaid));
+  const groupsRemainingSum = round2(breakdown.reduce((s, g) => s + g.remaining, 0));
+  const remaining = round2(Math.max(0, groupsRemainingSum - unallocatedMonthPaid));
 
   return {
     breakdown,

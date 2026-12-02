@@ -454,6 +454,101 @@ export class GroupsService {
     return updated;
   }
 
+  async getDeleteCheck(id: string) {
+    const group = await this.repository.findDetailById(id);
+    if (!group) {
+      throw new NotFoundException('المجموعة غير موجودة');
+    }
+    const impact = await this.mutationRepository.getDeleteImpact(id);
+    return {
+      groupId: group.id,
+      groupName: group.name,
+      groupCode: group.groupCode,
+      isActive: group.isActive,
+      ...impact,
+    };
+  }
+
+  async deleteGroup(id: string, actor: AuthenticatedUser) {
+    const existing = await this.repository.findDetailById(id);
+    if (!existing) {
+      throw new NotFoundException('المجموعة غير موجودة');
+    }
+
+    const impact = await this.mutationRepository.getDeleteImpact(id);
+    if (!impact.canHardDelete) {
+      throw new ConflictException(
+        `لا يمكن الحذف النهائي للمجموعة لوجود تاريخ مالي مرتبط بها (${impact.reasons.join('، ')}). يمكنك إلغاء/إيقاف المجموعة بدلاً من ذلك للحفاظ على الحسابات.`,
+      );
+    }
+
+    await this.mutationRepository.hardDeleteGroupTx(id);
+
+    if (this.settlementService) {
+      const now = new Date();
+      const currentYm = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+      await this.settlementService.recalculateMonth(currentYm);
+    }
+
+    try {
+      await Promise.all([
+        this.cache?.invalidatePrefix('dashboard:summary:'),
+        this.cache?.invalidatePrefix('reports:'),
+      ]);
+    } catch {}
+
+    await this.audit.record({
+      actorUserId: actor.id,
+      actorName: actor.fullName,
+      action: 'DELETE_GROUP',
+      entityType: 'GROUP',
+      entityId: id,
+      beforeData: existing,
+    });
+
+    return { deleted: true, groupId: id, groupName: existing.name };
+  }
+
+  async cancelGroup(id: string, actor: AuthenticatedUser) {
+    const existing = await this.repository.findDetailById(id);
+    if (!existing) {
+      throw new NotFoundException('المجموعة غير موجودة');
+    }
+
+    const now = new Date();
+    const todayIso = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    const result = await this.mutationRepository.cancelGroupTx(id, todayIso);
+
+    if (this.settlementService) {
+      const currentYm = todayIso.slice(0, 7);
+      await this.settlementService.recalculateMonth(currentYm);
+    }
+
+    try {
+      await Promise.all([
+        this.cache?.invalidatePrefix('dashboard:summary:'),
+        this.cache?.invalidatePrefix('reports:'),
+      ]);
+    } catch {}
+
+    await this.audit.record({
+      actorUserId: actor.id,
+      actorName: actor.fullName,
+      action: 'CANCEL_GROUP',
+      entityType: 'GROUP',
+      entityId: id,
+      beforeData: existing,
+      afterData: { isActive: false, ...result },
+    });
+
+    return {
+      cancelled: true,
+      groupId: id,
+      groupName: existing.name,
+      ...result,
+    };
+  }
+
   private async generateUniqueGroupCode(): Promise<string> {
     for (let attempt = 0; attempt < 10; attempt++) {
       const rand = Math.floor(1000 + Math.random() * 9000);

@@ -51,6 +51,7 @@ export interface StudentMonthOverviewItem {
   groupsCount: number;
   paymentsCount: number;
   isClosed: boolean;
+  groups?: StudentMonthlyBreakdownItem[];
 }
 
 export interface StudentProfileData {

@@ -303,4 +303,49 @@ describe('calculateStudentMonthlyBilling', () => {
     expect(nov.totalDue).toBe(0);
     expect(nov.remainingBalance).toBe(0);
   });
+
+  it('waives a specifically stopped month (explicitBillingAmount === 0) while keeping active enrollment billed in adjacent months', () => {
+    const janStopped = calculateStudentMonthlyBilling({
+      yearMonth: '2027-01',
+      enrollment: {
+        startDate: '2026-12-01',
+        status: EnrollmentStatus.ACTIVE,
+        agreedMonthlyPrice: 250,
+        agreedSessionsCount: 8,
+        agreedSessionPrice: 31.25,
+      },
+      policy: {
+        fullMonthAbsencePolicy: FullMonthAbsencePolicy.EXEMPT_FULL_ABSENCE,
+        fullAbsenceFixedFee: 0,
+        chargeExcusedAbsence: false,
+      },
+      sessions: [],
+      attendances: [],
+      explicitBillingAmount: 0,
+    });
+
+    const febActive = calculateStudentMonthlyBilling({
+      yearMonth: '2027-02',
+      enrollment: {
+        startDate: '2026-12-01',
+        status: EnrollmentStatus.ACTIVE,
+        agreedMonthlyPrice: 250,
+        agreedSessionsCount: 8,
+        agreedSessionPrice: 31.25,
+      },
+      policy: {
+        fullMonthAbsencePolicy: FullMonthAbsencePolicy.EXEMPT_FULL_ABSENCE,
+        fullAbsenceFixedFee: 0,
+        chargeExcusedAbsence: false,
+      },
+      sessions: [],
+      attendances: [],
+      explicitBillingAmount: null,
+    });
+
+    expect(janStopped.totalDue).toBe(0);
+    expect(janStopped.remainingBalance).toBe(0);
+    expect(febActive.totalDue).toBe(250);
+    expect(febActive.remainingBalance).toBe(250);
+  });
 });

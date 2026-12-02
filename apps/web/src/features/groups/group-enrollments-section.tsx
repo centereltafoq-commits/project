@@ -10,7 +10,6 @@ import {
   Download,
   PauseCircle,
   PlayCircle,
-  RotateCcw,
   Upload,
   UserPlus,
   XCircle,
@@ -41,8 +40,10 @@ import {
   formatYearMonthAr,
   getCurrentYearMonth,
 } from '@/lib/formatters';
-import { ActivateGroupMonthModal } from './activate-group-month-modal';
+import { ActivatePastMonthModal } from './activate-past-month-modal';
+import { EndEnrollmentModal } from './end-enrollment-modal';
 import { SubscribeStudentModal } from './subscribe-student-modal';
+import { TransferStudentModal } from './transfer-student-modal';
 import {
   ENROLLMENT_STATUS_OPTIONS,
   EnrollmentMonthPaymentStatus,
@@ -142,8 +143,10 @@ export function GroupEnrollmentsSection({ group }: { group: GroupDetailData }) {
   const { notify } = useToast();
   const { hasPermission } = useAuth();
   const canManageEnrollments = hasPermission(PERMISSIONS.ENROLLMENTS_MANAGE);
-  const canViewFinance = hasPermission(PERMISSIONS.FINANCE_VIEW);
-  const canActivateMonth =
+  const canViewFinance =
+    hasPermission(PERMISSIONS.FINANCE_VIEW) ||
+    hasPermission(PERMISSIONS.FINANCE_COLLECT_PAYMENT);
+  const canActivatePastMonth =
     canManageEnrollments ||
     hasPermission(PERMISSIONS.FINANCE_COLLECT_PAYMENT) ||
     canViewFinance;
@@ -157,7 +160,10 @@ export function GroupEnrollmentsSection({ group }: { group: GroupDetailData }) {
   const debouncedSearch = useDebounce(search, 300);
   const [statusFilter, setStatusFilter] = React.useState('');
   const [subscribeOpen, setSubscribeOpen] = React.useState(false);
-  const [activateMonthOpen, setActivateMonthOpen] = React.useState(false);
+  const [endingEnrollment, setEndingEnrollment] = React.useState<EnrollmentRow | null>(null);
+  const [transferringEnrollment, setTransferringEnrollment] =
+    React.useState<EnrollmentRow | null>(null);
+  const [activatePastMonthOpen, setActivatePastMonthOpen] = React.useState(false);
   const [excelImportOpen, setExcelImportOpen] = React.useState(false);
   const [transferSourceGroupId, setTransferSourceGroupId] = React.useState('');
   const [isExporting, setIsExporting] = React.useState(false);
@@ -168,21 +174,6 @@ export function GroupEnrollmentsSection({ group }: { group: GroupDetailData }) {
     queryKey: ['groups-lookups'],
     enabled: excelImportOpen && canManageEnrollments,
     queryFn: async () => (await apiClient.get('/groups/lookups')).data,
-  });
-
-  const deactivateMonthMutation = useMutation({
-    mutationFn: async (studentId: string) =>
-      apiClient.delete(`/finance/groups/${group.id}/month-billings`, {
-        params: { yearMonth, studentId },
-      }),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['group-enrollments', group.id] });
-      queryClient.invalidateQueries({ queryKey: ['finance'] });
-      queryClient.invalidateQueries({ queryKey: ['dashboard-summary'] });
-      queryClient.invalidateQueries({ queryKey: ['student-profile'] });
-      notify(`تم إلغاء تفعيل مستحقات ${formatYearMonthAr(yearMonth)} للطالب`, 'success');
-    },
-    onError: (err) => notify(extractErrorMessage(err), 'error'),
   });
 
   const handleExcelImportOpenChange = React.useCallback((nextOpen: boolean) => {
@@ -343,24 +334,18 @@ export function GroupEnrollmentsSection({ group }: { group: GroupDetailData }) {
             className: 'whitespace-nowrap text-left pl-4',
             render: (row: EnrollmentRow) => (
               <div className="flex items-center justify-end gap-1.5" onClick={(e) => e.stopPropagation()}>
-                {canActivateMonth &&
-                  row.monthSummary?.isManualMonthBilling &&
-                  !row.monthSummary.isClosed &&
-                  (row.monthSummary.totalPaid ?? 0) === 0 && (
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      className="h-8 gap-1 px-2 text-xs font-semibold text-rose-600 hover:bg-rose-500/10 hover:text-rose-700"
-                      disabled={deactivateMonthMutation.isPending}
-                      onClick={() => deactivateMonthMutation.mutate(row.studentId)}
-                      title={`إلغاء تفعيل ${formatYearMonthAr(yearMonth)} لهذا الطالب`}
-                    >
-                      <RotateCcw className="h-3.5 w-3.5" />
-                      إلغاء الشهر
-                    </Button>
-                  )}
                 {row.status === EnrollmentStatus.ACTIVE ? (
                   <>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="h-8 gap-1 px-2.5 text-xs font-semibold text-primary hover:bg-primary/10"
+                      onClick={() => setTransferringEnrollment(row)}
+                      title="نقل الطالب إلى مجموعة أخرى مع ضبط الحسابات تلقائياً"
+                    >
+                      <ArrowLeftRight className="h-3.5 w-3.5" />
+                      نقل
+                    </Button>
                     <Button
                       size="sm"
                       variant="outline"
@@ -379,12 +364,7 @@ export function GroupEnrollmentsSection({ group }: { group: GroupDetailData }) {
                       size="sm"
                       variant="danger"
                       className="h-8 gap-1 px-2.5 text-xs font-semibold"
-                      onClick={() =>
-                        statusMutation.mutate({
-                          enrollmentId: row.id,
-                          status: EnrollmentStatus.CANCELLED,
-                        })
-                      }
+                      onClick={() => setEndingEnrollment(row)}
                     >
                       <Ban className="h-3.5 w-3.5" />
                       إنهاء
@@ -455,14 +435,14 @@ export function GroupEnrollmentsSection({ group }: { group: GroupDetailData }) {
             }}
             className="w-44"
           />
-          {canActivateMonth && (
+          {canActivatePastMonth && (
             <Button
               variant="outline"
-              onClick={() => setActivateMonthOpen(true)}
-              className="gap-1.5 border-primary/40 text-primary hover:bg-primary/10"
+              onClick={() => setActivatePastMonthOpen(true)}
+              className="gap-1.5 border-amber-500/50 text-amber-800 hover:bg-amber-500/10 dark:text-amber-300"
             >
               <CalendarPlus className="h-4 w-4" />
-              تفعيل شهر للمجموعة
+              إدراج شهر سابق
             </Button>
           )}
           {canExport && (
@@ -553,15 +533,36 @@ export function GroupEnrollmentsSection({ group }: { group: GroupDetailData }) {
         group={group}
       />
 
-      <ActivateGroupMonthModal
-        open={activateMonthOpen}
-        onOpenChange={setActivateMonthOpen}
+      <EndEnrollmentModal
+        open={Boolean(endingEnrollment)}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen) setEndingEnrollment(null);
+        }}
+        enrollment={endingEnrollment}
+        groupId={group.id}
+        groupName={group.name}
+        defaultYearMonth={yearMonth}
+      />
+
+      <ActivatePastMonthModal
+        open={activatePastMonthOpen}
+        onOpenChange={setActivatePastMonthOpen}
         group={group}
         defaultYearMonth={yearMonth}
         onActivated={(activatedMonth) => {
           setYearMonth(activatedMonth);
           setPage(1);
         }}
+      />
+
+      <TransferStudentModal
+        open={Boolean(transferringEnrollment)}
+        onOpenChange={(open) => {
+          if (!open) setTransferringEnrollment(null);
+        }}
+        sourceGroup={group}
+        enrollment={transferringEnrollment}
+        selectedYearMonth={yearMonth}
       />
 
       <ExcelImportModal

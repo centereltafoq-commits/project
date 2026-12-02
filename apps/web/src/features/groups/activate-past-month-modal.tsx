@@ -1,6 +1,6 @@
 import * as React from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { CalendarPlus, CheckSquare, Search, Square } from 'lucide-react';
+import { AlertTriangle, CalendarPlus, CheckSquare, Search, Square } from 'lucide-react';
 import { EnrollmentStatus, PaginatedResult } from '@edu-center/shared';
 import { Button, Modal, MonthPicker, Textarea, useToast } from '@/design-system';
 import { apiClient, extractErrorMessage } from '@/lib/api-client';
@@ -17,7 +17,7 @@ interface ActivateGroupMonthResponse {
   totalActiveCount: number;
 }
 
-interface ActivateGroupMonthModalProps {
+interface ActivatePastMonthModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   group: GroupDetailData;
@@ -25,13 +25,13 @@ interface ActivateGroupMonthModalProps {
   onActivated: (yearMonth: string) => void;
 }
 
-export function ActivateGroupMonthModal({
+export function ActivatePastMonthModal({
   open,
   onOpenChange,
   group,
   defaultYearMonth,
   onActivated,
-}: ActivateGroupMonthModalProps) {
+}: ActivatePastMonthModalProps) {
   const queryClient = useQueryClient();
   const { notify } = useToast();
 
@@ -40,6 +40,7 @@ export function ActivateGroupMonthModal({
   const [selectedStudentIds, setSelectedStudentIds] = React.useState<string[]>([]);
   const [studentSearch, setStudentSearch] = React.useState('');
   const [notes, setNotes] = React.useState('');
+  const [confirmedWarning, setConfirmedWarning] = React.useState(false);
 
   React.useEffect(() => {
     if (!open) return;
@@ -48,12 +49,13 @@ export function ActivateGroupMonthModal({
     setSelectedStudentIds([]);
     setStudentSearch('');
     setNotes('');
+    setConfirmedWarning(false);
   }, [open, defaultYearMonth]);
 
   const { data: activeEnrollmentsData, isLoading: isLoadingStudents } = useQuery<
     PaginatedResult<EnrollmentRow>
   >({
-    queryKey: ['group-active-enrollments-for-month-activation', group.id],
+    queryKey: ['group-active-enrollments-for-past-month', group.id],
     enabled: open && scope === 'SELECTED',
     queryFn: async () => {
       const res = await apiClient.get(`/groups/${group.id}/enrollments`, {
@@ -106,13 +108,13 @@ export function ActivateGroupMonthModal({
       const monthLabel = formatYearMonthAr(res.yearMonth);
       const parts: string[] = [];
       if (res.activatedCount > 0) {
-        parts.push(`تم تفعيل مستحقات ${monthLabel} لـ ${res.activatedCount} طالب`);
+        parts.push(`تم إدراج مستحقات ${monthLabel} لـ ${res.activatedCount} طالب`);
       }
       if (res.naturallyBilledCount > 0) {
-        parts.push(`تم احتساب ${res.naturallyBilledCount} طالب مسجلين بالفعل في هذا الشهر`);
+        parts.push(`${res.naturallyBilledCount} طالب مسجلين بالفعل في هذا الشهر`);
       }
       if (res.skippedExistingCount > 0) {
-        parts.push(`تم تخطي ${res.skippedExistingCount} طالب لديهم مستحقات مفعّلة مسبقاً`);
+        parts.push(`تخطي ${res.skippedExistingCount} طالب لديهم مستحقات مسبقة`);
       }
 
       notify(
@@ -128,6 +130,7 @@ export function ActivateGroupMonthModal({
   });
 
   const canSubmit =
+    confirmedWarning &&
     Boolean(targetYearMonth) &&
     (scope === 'ALL' || selectedStudentIds.length > 0) &&
     !activateMutation.isPending;
@@ -137,8 +140,8 @@ export function ActivateGroupMonthModal({
       open={open}
       onOpenChange={onOpenChange}
       size="lg"
-      title={`تفعيل / إضافة شهر للمجموعة: ${group.name}`}
-      description="افتح مستحقات أي شهر سابق (مثل شهر 10) أو شهر قادم لطلاب المجموعة بنفس سعر الاشتراك الشهري المتفق عليه"
+      title={`إدراج شهر سابق للمجموعة: ${group.name}`}
+      description="إجراء مالي حساس لإدراج طلاب المجموعة في شهر سابق على تاريخ تسجيلهم (مثل شهر 11 لطلاب مسجلين من شهر 12)"
     >
       <form
         onSubmit={(e) => {
@@ -148,24 +151,45 @@ export function ActivateGroupMonthModal({
         }}
         className="space-y-4"
       >
-        <div className="rounded-xl border border-blue-500/30 bg-blue-500/10 p-3.5 text-xs leading-relaxed text-blue-900 dark:text-blue-200">
-          سيتم تطبيق <strong>الاشتراك الشهري المتفق عليه</strong> لكل طالب في{' '}
-          <strong>{formatYearMonthAr(targetYearMonth)}</strong> فقط، مع احتساب{' '}
-          <strong>نسبة المدرس وحصة السنتر</strong> لهذا الشهر تلقائياً دون التأثير على أي شهور أخرى
-          أو تعديل تواريخ الاشتراك الأصلية.
+        <div
+          role="alert"
+          className="rounded-xl border-2 border-amber-500/60 bg-amber-500/10 p-3.5 text-xs leading-relaxed text-amber-950 dark:text-amber-200 space-y-2"
+        >
+          <div className="flex items-center gap-2 font-black text-amber-800 dark:text-amber-300">
+            <AlertTriangle className="h-4 w-4 shrink-0" />
+            <span>تحذير هام قبل التنفيذ — يرجى القراءة بعناية:</span>
+          </div>
+          <ul className="list-disc pr-5 space-y-1 font-medium">
+            <li>
+              المجموعات تعمل <strong>تلقائياً</strong> في الشهور الطبيعية ولا تحتاج لهذا الإجراء في
+              الشغل اليومي العادي.
+            </li>
+            <li>
+              هذا الإجراء يُنزل <strong>قيمة الاشتراك الشهري المتفق عليه</strong> كمستحقات على
+              الطلاب المحددين في{' '}
+              <strong>{formatYearMonthAr(targetYearMonth)}</strong> فقط (حتى لو كان تاريخ اشتراكهم
+              في شهر أحدث مثل شهر 12) دون تغيير تاريخ اشتراكهم الأصلي أو التأثير على أي شهور أخرى.
+            </li>
+            <li>
+              ستزيد فوراً <strong>مستحقات الطلاب</strong> و<strong>حصة المدرس</strong> و
+              <strong>مستحقات السنتر</strong> وتقارير المتأخرات الخاصة بهذا الشهر تلقائياً.
+            </li>
+            <li>
+              يُمنع التنفيذ على أي شهر <strong>مغلق مالياً</strong>، ولا يمكن التراجع عن أي طالب
+              بعد أن يدفع أي مبلغ في هذا الشهر.
+            </li>
+          </ul>
         </div>
 
         <MonthPicker
-          label="الشهر المطلوب تفعيله (قديم أو جديد)"
+          label="الشهر المراد إدراجه"
           value={targetYearMonth}
           onChange={setTargetYearMonth}
           className="w-full"
         />
 
         <div className="space-y-2">
-          <label className="block text-sm font-semibold text-foreground">
-            نطاق الطلاب
-          </label>
+          <label className="block text-sm font-semibold text-foreground">نطاق الطلاب</label>
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
             <button
               type="button"
@@ -178,7 +202,7 @@ export function ActivateGroupMonthModal({
             >
               <div className="text-sm">كل الطلاب النشطين في المجموعة</div>
               <div className="text-[11px] opacity-80">
-                تفعيل سريع لجميع طلاب المجموعة بضغطة واحدة
+                تطبيق على كل طلاب المجموعة وتخطي من لديه مستحق بالفعل
               </div>
             </button>
             <button
@@ -190,9 +214,9 @@ export function ActivateGroupMonthModal({
                   : 'border-border bg-card text-foreground hover:bg-accent/40'
               }`}
             >
-              <div className="text-sm">اختيار طلاب محددين</div>
+              <div className="text-sm">اختيار طلاب محددين فقط</div>
               <div className="text-[11px] opacity-80">
-                تحديد طلاب معينين فقط من داخل المجموعة
+                الأكثر أماناً إذا كان الإدراج يخص طلاباً بعينهم
               </div>
             </button>
           </div>
@@ -231,7 +255,7 @@ export function ActivateGroupMonthModal({
               </div>
             </div>
 
-            <div className="max-h-52 space-y-1 overflow-y-auto pr-1">
+            <div className="max-h-48 space-y-1 overflow-y-auto pr-1">
               {isLoadingStudents ? (
                 <div className="py-6 text-center text-xs text-muted-foreground">
                   جاري تحميل طلاب المجموعة...
@@ -262,9 +286,7 @@ export function ActivateGroupMonthModal({
                         )}
                         <div>
                           <div className="font-bold">{row.studentName}</div>
-                          <div className="text-[11px] text-muted-foreground">
-                            {row.studentCode}
-                          </div>
+                          <div className="text-[11px] text-muted-foreground">{row.studentCode}</div>
                         </div>
                       </div>
                       <span className="font-semibold text-emerald-700 dark:text-emerald-300">
@@ -279,11 +301,25 @@ export function ActivateGroupMonthModal({
         )}
 
         <Textarea
-          label="ملاحظة (اختياري)"
-          placeholder="مثال: تفعيل مستحقات شهر أكتوبر لطلاب المجموعة"
+          label="سبب الإدراج (اختياري)"
+          placeholder="مثال: إدراج متأخرات شهر نوفمبر للطلاب الذين تم تسجيلهم في ديسمبر"
           value={notes}
           onChange={(e) => setNotes(e.target.value)}
         />
+
+        <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-border bg-muted/30 p-3 text-xs font-bold text-foreground">
+          <input
+            type="checkbox"
+            checked={confirmedWarning}
+            onChange={(e) => setConfirmedWarning(e.target.checked)}
+            className="mt-0.5 h-4 w-4 rounded border-input accent-amber-600"
+          />
+          <span>
+            أفهم تأثير هذا الإجراء وأؤكد إدراج مستحقات{' '}
+            <strong>{formatYearMonthAr(targetYearMonth)}</strong> على الطلاب المحددين وتحديث
+            حسابات المدرس والسنتر لهذا الشهر.
+          </span>
+        </label>
 
         <div className="flex justify-end gap-2 pt-2">
           <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
@@ -296,7 +332,7 @@ export function ActivateGroupMonthModal({
             className="gap-1.5"
           >
             <CalendarPlus className="h-4 w-4" />
-            تأكيد تفعيل {formatYearMonthAr(targetYearMonth)}
+            تأكيد إدراج {formatYearMonthAr(targetYearMonth)}
           </Button>
         </div>
       </form>

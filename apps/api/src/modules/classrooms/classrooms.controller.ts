@@ -15,6 +15,7 @@ import { RequirePermissions } from '../../common/decorators/permissions.decorato
 import {
   AllocateGroupToClassroomDto,
   AvailableClassroomsQueryDto,
+  AvailableSlotsQueryDto,
   ClassroomQueryDto,
   ClassroomScheduleQueryDto,
   CreateClassroomDto,
@@ -37,6 +38,12 @@ export class ClassroomsController {
   @RequirePermissions(PERMISSIONS.CLASSROOMS_VIEW)
   async findAvailable(@Query() query: AvailableClassroomsQueryDto) {
     return this.classroomsService.findAvailable(query);
+  }
+
+  @Get('available-slots')
+  @RequirePermissions(PERMISSIONS.CLASSROOMS_VIEW)
+  async getDailyAvailableSlots(@Query() query: AvailableSlotsQueryDto) {
+    return this.classroomsService.getDailyAvailableSlots(query);
   }
 
   @Get('unallocated-groups')

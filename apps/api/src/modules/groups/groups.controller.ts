@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   Param,
   ParseUUIDPipe,
@@ -30,6 +31,7 @@ import {
   BulkCreateEnrollmentsDto,
   CreateEnrollmentDto,
   EnrollmentQueryDto,
+  TransferEnrollmentDto,
   UpdateEnrollmentDto,
 } from './dto/enrollment.dto';
 import {
@@ -241,6 +243,41 @@ export class GroupsController {
     @CurrentUser() actor: AuthenticatedUser,
   ) {
     return this.enrollmentsService.subscribeStudent(groupId, dto, actor);
+  }
+
+  @Post(':groupId/enrollments/:enrollmentId/transfer')
+  @RequirePermissions(PERMISSIONS.ENROLLMENTS_MANAGE)
+  async transferEnrollment(
+    @Param('groupId', ParseUUIDPipe) groupId: string,
+    @Param('enrollmentId', ParseUUIDPipe) enrollmentId: string,
+    @Body() dto: TransferEnrollmentDto,
+    @CurrentUser() actor: AuthenticatedUser,
+  ) {
+    return this.enrollmentsService.transferEnrollment(groupId, enrollmentId, dto, actor);
+  }
+
+  @Get(':id/delete-check')
+  @RequirePermissions(PERMISSIONS.GROUPS_DELETE)
+  async getDeleteCheck(@Param('id', ParseUUIDPipe) id: string) {
+    return this.groupsService.getDeleteCheck(id);
+  }
+
+  @Post(':id/cancel')
+  @RequirePermissions(PERMISSIONS.GROUPS_DELETE)
+  async cancelGroup(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() actor: AuthenticatedUser,
+  ) {
+    return this.groupsService.cancelGroup(id, actor);
+  }
+
+  @Delete(':id')
+  @RequirePermissions(PERMISSIONS.GROUPS_DELETE)
+  async deleteGroup(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() actor: AuthenticatedUser,
+  ) {
+    return this.groupsService.deleteGroup(id, actor);
   }
 
   @Get(':id')

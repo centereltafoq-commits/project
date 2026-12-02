@@ -11,6 +11,7 @@ import {
   Receipt,
   TrendingUp,
   UserCheck,
+  UserSearch,
   Users,
   Wallet,
 } from 'lucide-react';
@@ -44,6 +45,7 @@ import {
 } from './finance.types';
 import { CloseMonthModal } from './modals/close-month-modal';
 import { ReceiptPrintModal } from './modals/receipt-print-modal';
+import { StudentFinanceAuditModal } from './modals/student-finance-audit-modal';
 import { AssistantDuesTab } from './tabs/assistant-dues-tab';
 import { DailyLedgerTab } from './tabs/daily-ledger-tab';
 import { ExpensesTab } from './tabs/expenses-tab';
@@ -117,6 +119,8 @@ export function FinancePage() {
   const [selectedDate, setSelectedDate] = React.useState('');
   const [closeConfirmOpen, setCloseConfirmOpen] = React.useState(false);
   const [activeReceipt, setActiveReceipt] = React.useState<PaymentRow | null>(null);
+  const [auditOpen, setAuditOpen] = React.useState(false);
+  const [auditStudentId, setAuditStudentId] = React.useState<string | null>(null);
 
   React.useEffect(() => {
     if (rawMonth && /^\d{4}-(0[1-9]|1[0-2])$/.test(rawMonth) && rawMonth !== yearMonth) {
@@ -212,6 +216,20 @@ export function FinancePage() {
                 <Lock className="h-3 w-3" />
                 مغلق
               </Badge>
+            )}
+
+            {canViewCollections && (
+              <Button
+                variant="primary"
+                onClick={() => {
+                  setAuditStudentId(null);
+                  setAuditOpen(true);
+                }}
+                className="gap-1.5 font-bold"
+              >
+                <UserSearch className="h-4 w-4" />
+                فحص سريع لطالب
+              </Button>
             )}
 
             {canRecalculateMonth && (
@@ -430,6 +448,10 @@ export function FinancePage() {
               isMonthClosed={Boolean(summary?.isMonthClosed)}
               lookups={lookups}
               onShowReceipt={(r) => setActiveReceipt(r)}
+              onInspectStudent={(studentId) => {
+                setAuditStudentId(studentId);
+                setAuditOpen(true);
+              }}
             />
           </TabsContent>
         )}
@@ -495,6 +517,15 @@ export function FinancePage() {
         yearMonth={yearMonth}
         isLoading={closeMonthMutation.isPending}
         onConfirm={() => closeMonthMutation.mutate()}
+      />
+
+      <StudentFinanceAuditModal
+        open={auditOpen}
+        onOpenChange={setAuditOpen}
+        initialStudentId={auditStudentId}
+        currentYearMonth={yearMonth}
+        lookups={lookups}
+        onReceiptCreated={(r) => setActiveReceipt(r)}
       />
     </div>
   );

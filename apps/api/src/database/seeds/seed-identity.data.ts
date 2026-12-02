@@ -6,7 +6,7 @@ export function seedUuid(prefixHex2: string, index: number): string {
   return `00000000-${safePrefix}00-4000-8000-${tail}`;
 }
 
-const PERMISSION_META_MAP: Record<PermissionCode, { module: string; nameAr: string }> = {
+export const PERMISSION_META_MAP: Record<PermissionCode, { module: string; nameAr: string }> = {
   [PERMISSIONS.DASHBOARD_VIEW]: { module: 'DASHBOARD', nameAr: 'عرض لوحة التحكم التنفيذية' },
 
   [PERMISSIONS.USERS_VIEW]: { module: 'IDENTITY', nameAr: 'عرض حسابات المستخدمين' },
@@ -39,6 +39,10 @@ const PERMISSION_META_MAP: Record<PermissionCode, { module: string; nameAr: stri
   [PERMISSIONS.GROUPS_MANAGE]: {
     module: 'GROUPS',
     nameAr: 'إنشاء وتعديل المجموعات وسياسات توزيع الأرباح مع المدرسين',
+  },
+  [PERMISSIONS.GROUPS_DELETE]: {
+    module: 'GROUPS',
+    nameAr: 'حذف أو إلغاء المجموعات الدراسية',
   },
 
   [PERMISSIONS.ENROLLMENTS_VIEW]: { module: 'ENROLLMENTS', nameAr: 'عرض اشتراكات الطلاب بالمجموعات' },

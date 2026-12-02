@@ -1,9 +1,10 @@
 import * as React from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Calendar, Clock, Layers, Users } from 'lucide-react';
+import { Calendar, CheckCircle2, Clock, Layers, Users } from 'lucide-react';
 import { Badge, Button, DatePicker, Modal } from '@/design-system';
 import { apiClient } from '@/lib/api-client';
 import { ARABIC_DAYS, formatDateAr, formatTimeRangeAr, getTodayIsoDate } from '@/lib/formatters';
+import { computeFreeTimeSlotsClient, formatDurationAr } from './classroom-slots.util';
 import { ClassroomRow, ClassroomScheduleData } from './classrooms.types';
 
 function addDaysIso(isoDate: string, days: number): string {
@@ -209,6 +210,7 @@ export function ClassroomScheduleModal({
                 {/* Days: 6=Saturday, 0=Sunday, 1=Monday, 2=Tuesday, 3=Wednesday, 4=Thursday, 5=Friday */}
                 {[6, 0, 1, 2, 3, 4, 5].map((dayIdx) => {
                   const daySlots = slotsByDay.get(dayIdx) ?? [];
+                  const dayFreeSlots = computeFreeTimeSlotsClient(daySlots, '08:00', '23:00', 30);
                   const isToday = new Date().getDay() === dayIdx;
 
                   return (
@@ -219,7 +221,7 @@ export function ClassroomScheduleModal({
                           ? 'border-primary/50 bg-primary/5'
                           : daySlots.length > 0
                           ? 'border-border bg-card'
-                          : 'border-border/40 bg-muted/10 opacity-70'
+                          : 'border-emerald-500/25 bg-emerald-500/5'
                       }`}
                     >
                       <div className="mb-2 flex items-center justify-between">
@@ -229,33 +231,57 @@ export function ClassroomScheduleModal({
                             <span className="mr-1.5 text-[10px] text-primary font-bold">(اليوم)</span>
                           )}
                         </span>
-                        <Badge variant={daySlots.length > 0 ? 'info' : 'neutral'} className="text-[10px]">
-                          {daySlots.length} مواعيد
+                        <Badge variant={daySlots.length > 0 ? 'info' : 'success'} className="text-[10px]">
+                          {daySlots.length > 0 ? `${daySlots.length} محجوز` : 'فاضية طوال اليوم'}
                         </Badge>
                       </div>
 
                       {daySlots.length === 0 ? (
-                        <p className="text-[11px] text-muted-foreground">القاعة شاغرة طوال اليوم</p>
+                        <p className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
+                          متاحة بالكامل ({formatTimeRangeAr('08:00', '23:00')})
+                        </p>
                       ) : (
-                        <div className="space-y-1.5">
-                          {daySlots.map((slot, sIdx) => (
-                            <div
-                              key={sIdx}
-                              className="rounded-lg border border-border/80 bg-background/80 p-2 text-xs"
-                            >
-                              <div className="flex items-center justify-between">
-                                <span className="font-bold text-foreground truncate max-w-[140px]">
-                                  {slot.groupName}
-                                </span>
-                                <Badge variant="info" className="text-[10px] py-0 px-1">
-                                  {formatTimeRangeAr(slot.startTime, slot.endTime)}
-                                </Badge>
+                        <div className="space-y-2">
+                          <div className="space-y-1.5">
+                            {daySlots.map((slot, sIdx) => (
+                              <div
+                                key={sIdx}
+                                className="rounded-lg border border-border/80 bg-background/80 p-2 text-xs"
+                              >
+                                <div className="flex items-center justify-between gap-1">
+                                  <span className="font-bold text-foreground truncate max-w-[140px]">
+                                    {slot.groupName}
+                                  </span>
+                                  <Badge variant="info" className="text-[10px] py-0 px-1 shrink-0">
+                                    {formatTimeRangeAr(slot.startTime, slot.endTime)}
+                                  </Badge>
+                                </div>
+                                <p className="mt-1 text-[11px] text-muted-foreground truncate">
+                                  {slot.teacherName} • {slot.subject}
+                                </p>
                               </div>
-                              <p className="mt-1 text-[11px] text-muted-foreground truncate">
-                                {slot.teacherName} • {slot.subject}
-                              </p>
+                            ))}
+                          </div>
+
+                          {dayFreeSlots.length > 0 && (
+                            <div className="border-t border-border/60 pt-2">
+                              <span className="mb-1 flex items-center gap-1 text-[10px] font-bold text-emerald-700 dark:text-emerald-400">
+                                <CheckCircle2 className="h-3 w-3" />
+                                المواعيد المتاحة (الفاضية):
+                              </span>
+                              <div className="flex flex-wrap gap-1">
+                                {dayFreeSlots.map((free, fIdx) => (
+                                  <span
+                                    key={fIdx}
+                                    className="inline-flex items-center gap-1 rounded-md border border-emerald-500/30 bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700 dark:text-emerald-300"
+                                    title={formatDurationAr(free.durationMinutes)}
+                                  >
+                                    {formatTimeRangeAr(free.startTime, free.endTime)}
+                                  </span>
+                                ))}
+                              </div>
                             </div>
-                          ))}
+                          )}
                         </div>
                       )}
                     </div>

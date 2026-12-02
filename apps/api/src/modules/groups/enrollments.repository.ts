@@ -626,6 +626,211 @@ export class EnrollmentsRepository {
     }
   }
 
+  async transferEnrollmentTx(params: {
+    enrollmentId: string;
+    sourceGroupId: string;
+    targetGroupId: string;
+    effectiveYearMonth: string;
+    billingMode: 'NEXT_MONTH' | 'CURRENT_MONTH_WAIVE_OLD' | 'CURRENT_MONTH_WAIVE_NEW';
+    notes?: string;
+    actorUserId: string;
+  }) {
+    const [effYear, effMonth] = params.effectiveYearMonth.split('-').map(Number);
+    const prevDate = new Date(effYear!, effMonth! - 1, 0);
+    const prevMonthLastDay = `${prevDate.getFullYear()}-${String(prevDate.getMonth() + 1).padStart(2, '0')}-${String(prevDate.getDate()).padStart(2, '0')}`;
+    const currLastDayNum = new Date(effYear!, effMonth!, 0).getDate();
+    const currMonthLastDay = `${params.effectiveYearMonth}-${String(currLastDayNum).padStart(2, '0')}`;
+    const currMonthFirstDay = `${params.effectiveYearMonth}-01`;
+
+    try {
+      return await this.db.transaction(async (tx) => {
+        const [sourceEnr] = await tx
+          .select()
+          .from(enrollments)
+          .where(eq(enrollments.id, params.enrollmentId))
+          .for('update')
+          .limit(1);
+
+        if (!sourceEnr || sourceEnr.groupId !== params.sourceGroupId) {
+          throw new NotFoundException('الاشتراك غير موجود في هذه المجموعة');
+        }
+        if (sourceEnr.status !== EnrollmentStatus.ACTIVE) {
+          throw new BadRequestException('لا يمكن نقل اشتراك غير نشط');
+        }
+
+        const [targetGroup] = await tx
+          .select({
+            id: groups.id,
+            name: groups.name,
+            isActive: groups.isActive,
+            maxStudents: groups.maxStudents,
+            monthlyPrice: groups.monthlyPrice,
+            monthlySessionsCount: groups.monthlySessionsCount,
+            calculatedSessionPrice: groups.calculatedSessionPrice,
+          })
+          .from(groups)
+          .where(eq(groups.id, params.targetGroupId))
+          .for('update')
+          .limit(1);
+
+        if (!targetGroup) {
+          throw new NotFoundException('المجموعة الجديدة غير موجودة');
+        }
+        if (!targetGroup.isActive) {
+          throw new BadRequestException('لا يمكن النقل إلى مجموعة متوقفة');
+        }
+
+        const [alreadyInTarget] = await tx
+          .select({ id: enrollments.id })
+          .from(enrollments)
+          .where(
+            and(
+              eq(enrollments.studentId, sourceEnr.studentId),
+              eq(enrollments.groupId, params.targetGroupId),
+              eq(enrollments.status, EnrollmentStatus.ACTIVE),
+            ),
+          )
+          .limit(1);
+
+        if (alreadyInTarget) {
+          throw new ConflictException('الطالب مسجل بالفعل ونشط في المجموعة الجديدة');
+        }
+
+        const [{ activeCount }] = await tx
+          .select({ activeCount: count() })
+          .from(enrollments)
+          .where(
+            and(
+              eq(enrollments.groupId, params.targetGroupId),
+              eq(enrollments.status, EnrollmentStatus.ACTIVE),
+            ),
+          );
+
+        if (Number(activeCount) >= targetGroup.maxStudents) {
+          throw new BadRequestException(
+            `المجموعة الجديدة (${targetGroup.name}) مكتملة السعة (${activeCount}/${targetGroup.maxStudents})`,
+          );
+        }
+
+        if (params.billingMode === 'CURRENT_MONTH_WAIVE_OLD') {
+          const [existingPaidRec] = await tx
+            .select({ totalPaid: studentMonthlyRecords.totalPaid })
+            .from(studentMonthlyRecords)
+            .where(
+              and(
+                eq(studentMonthlyRecords.studentId, sourceEnr.studentId),
+                eq(studentMonthlyRecords.groupId, params.sourceGroupId),
+                eq(studentMonthlyRecords.yearMonth, params.effectiveYearMonth),
+              ),
+            )
+            .limit(1);
+
+          const paidAmount = Number(existingPaidRec?.totalPaid ?? 0);
+          if (paidAmount > 0.009) {
+            throw new BadRequestException(
+              `الطالب دفع بالفعل مبلغ ${paidAmount} ج.م في المجموعة القديمة عن شهر ${params.effectiveYearMonth}. اختر خيار «الطالب دفع في القديمة بالفعل (إعفاء الجديدة هذا الشهر)» حتى لا تضيع دفعته.`,
+            );
+          }
+        }
+
+        const sourceEndDate =
+          params.billingMode === 'CURRENT_MONTH_WAIVE_NEW'
+            ? currMonthLastDay
+            : prevMonthLastDay;
+
+        const transferNoteSuffix = `تم النقل إلى: ${targetGroup.name} (${params.effectiveYearMonth})${params.notes ? ` — ${params.notes}` : ''}`;
+
+        const [updatedSource] = await tx
+          .update(enrollments)
+          .set({
+            status: EnrollmentStatus.CANCELLED,
+            endDate: sourceEndDate,
+            notes: sourceEnr.notes ? `${sourceEnr.notes}\n${transferNoteSuffix}` : transferNoteSuffix,
+            updatedAt: new Date(),
+          })
+          .where(eq(enrollments.id, sourceEnr.id))
+          .returning();
+
+        const [createdTarget] = await tx
+          .insert(enrollments)
+          .values({
+            studentId: sourceEnr.studentId,
+            groupId: targetGroup.id,
+            startDate: currMonthFirstDay,
+            endDate: null,
+            agreedMonthlyPrice: targetGroup.monthlyPrice,
+            agreedSessionsCount: targetGroup.monthlySessionsCount,
+            agreedSessionPrice: targetGroup.calculatedSessionPrice,
+            status: EnrollmentStatus.ACTIVE,
+            notes: params.notes
+              ? `منقول من مجموعة سابقة — ${params.notes}`
+              : 'منقول من مجموعة سابقة',
+          })
+          .returning();
+
+        if (params.billingMode === 'CURRENT_MONTH_WAIVE_OLD') {
+          await tx
+            .insert(studentMonthBillings)
+            .values({
+              studentId: sourceEnr.studentId,
+              groupId: params.sourceGroupId,
+              yearMonth: params.effectiveYearMonth,
+              amount: '0.00',
+              notes: `إعفاء تلقائي بسبب نقل الطالب إلى ${targetGroup.name}`,
+              createdByUserId: params.actorUserId,
+            })
+            .onConflictDoUpdate({
+              target: [
+                studentMonthBillings.studentId,
+                studentMonthBillings.groupId,
+                studentMonthBillings.yearMonth,
+              ],
+              set: {
+                amount: '0.00',
+                notes: `إعفاء تلقائي بسبب نقل الطالب إلى ${targetGroup.name}`,
+                createdByUserId: params.actorUserId,
+              },
+            });
+        } else if (params.billingMode === 'CURRENT_MONTH_WAIVE_NEW') {
+          await tx
+            .insert(studentMonthBillings)
+            .values({
+              studentId: sourceEnr.studentId,
+              groupId: targetGroup.id,
+              yearMonth: params.effectiveYearMonth,
+              amount: '0.00',
+              notes: 'إعفاء تلقائي في المجموعة الجديدة لأن الطالب سدد الشهر في المجموعة القديمة',
+              createdByUserId: params.actorUserId,
+            })
+            .onConflictDoUpdate({
+              target: [
+                studentMonthBillings.studentId,
+                studentMonthBillings.groupId,
+                studentMonthBillings.yearMonth,
+              ],
+              set: {
+                amount: '0.00',
+                notes: 'إعفاء تلقائي في المجموعة الجديدة لأن الطالب سدد الشهر في المجموعة القديمة',
+                createdByUserId: params.actorUserId,
+              },
+            });
+        }
+
+        return {
+          studentId: sourceEnr.studentId,
+          sourceEnrollment: updatedSource,
+          targetEnrollment: createdTarget,
+          targetGroupName: targetGroup.name,
+          sourceEndDate,
+          targetStartDate: currMonthFirstDay,
+        };
+      });
+    } catch (error) {
+      this.rethrowActiveEnrollmentConflict(error);
+      throw error;
+    }
+  }
+
   private async assertStudentCanBeActivated(
     tx: Parameters<Parameters<DrizzleDatabase['transaction']>[0]>[0],
     groupId: string,
