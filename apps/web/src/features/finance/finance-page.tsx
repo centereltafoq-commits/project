@@ -145,6 +145,20 @@ export function FinancePage() {
   };
 
   const handleDateChange = (nextDate: string) => {
+    if (nextDate && /^\d{4}-\d{2}-\d{2}$/.test(nextDate)) {
+      const nextYm = nextDate.slice(0, 7);
+      if (nextYm !== yearMonth) {
+        setYearMonth(nextYm);
+        setSearchParams(
+          (prev) => {
+            const next = new URLSearchParams(prev);
+            next.set('yearMonth', nextYm);
+            return next;
+          },
+          { replace: true },
+        );
+      }
+    }
     setSelectedDate(nextDate);
   };
 

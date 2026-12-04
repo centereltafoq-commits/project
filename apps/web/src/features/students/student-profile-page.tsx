@@ -12,6 +12,7 @@ import {
   QrCode,
   Trash2,
   UserCheck,
+  UserPlus,
   Wallet,
 } from 'lucide-react';
 import {
@@ -38,6 +39,7 @@ import { useAuth } from '@/features/auth/auth-context';
 import { useCenterSettings } from '@/features/settings/center-settings-context';
 import { printStudentQrCard } from '@/lib/print-service';
 import { DeleteStudentModal } from './delete-student-modal';
+import { EnrollStudentInGroupsModal } from './components/enroll-student-in-groups-modal';
 import { StudentFormModal } from './student-form-modal';
 import { StudentMonthsExplorer } from './components/student-months-explorer';
 import {
@@ -66,12 +68,14 @@ export function StudentProfilePage() {
   const { settings } = useCenterSettings();
   const canUpdate = hasPermission(PERMISSIONS.STUDENTS_UPDATE);
   const canDelete = hasPermission(PERMISSIONS.STUDENTS_ARCHIVE);
+  const canManageEnrollments = hasPermission(PERMISSIONS.ENROLLMENTS_MANAGE);
   const canCollectPayment = hasPermission(PERMISSIONS.FINANCE_COLLECT_PAYMENT);
   const canViewFinance = hasPermission(PERMISSIONS.FINANCE_VIEW) || canCollectPayment;
 
   const [yearMonth, setYearMonth] = React.useState(getCurrentYearMonth());
   const [editOpen, setEditOpen] = React.useState(false);
   const [deleteOpen, setDeleteOpen] = React.useState(false);
+  const [enrollGroupsOpen, setEnrollGroupsOpen] = React.useState(false);
   const [collectOpen, setCollectOpen] = React.useState(false);
   const [collectTarget, setCollectTarget] = React.useState<PresetStudentPaymentTarget | null>(null);
   const [activeReceipt, setActiveReceipt] = React.useState<PaymentRow | null>(null);
@@ -120,6 +124,16 @@ export function StudentProfilePage() {
               value={yearMonth}
               onChange={setYearMonth}
             />
+            {canManageEnrollments && student.status === 'ACTIVE' && (
+              <Button
+                variant="primary"
+                onClick={() => setEnrollGroupsOpen(true)}
+                className="gap-1.5"
+              >
+                <UserPlus className="h-4 w-4" />
+                ربط بمجموعات
+              </Button>
+            )}
             <Button
               variant="outline"
               onClick={() =>
@@ -280,6 +294,19 @@ export function StudentProfilePage() {
           />
         </TabsContent>
         <TabsContent value="enrollments">
+          {canManageEnrollments && student.status === 'ACTIVE' && (
+            <div className="mb-3 flex justify-end">
+              <Button
+                size="sm"
+                variant="primary"
+                onClick={() => setEnrollGroupsOpen(true)}
+                className="gap-1.5"
+              >
+                <UserPlus className="h-4 w-4" />
+                ربط الطالب بمجموعات إضافية
+              </Button>
+            </div>
+          )}
           <StudentEnrollmentsTab data={data} />
         </TabsContent>
         <TabsContent value="attendance">
@@ -299,6 +326,13 @@ export function StudentProfilePage() {
         onOpenChange={setDeleteOpen}
         student={student}
         onDeleted={() => navigate('/students')}
+      />
+
+      <EnrollStudentInGroupsModal
+        open={enrollGroupsOpen}
+        onOpenChange={setEnrollGroupsOpen}
+        student={student}
+        existingEnrollments={data.enrollments}
       />
 
       <CollectPaymentModal

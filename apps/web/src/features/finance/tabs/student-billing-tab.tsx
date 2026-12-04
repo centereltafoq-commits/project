@@ -1,6 +1,6 @@
 import * as React from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Banknote, Lock, Plus, RotateCcw, UserSearch } from 'lucide-react';
+import { Banknote, Lock, RotateCcw, UserSearch } from 'lucide-react';
 import { DEFAULT_PAGE_SIZE, PaginatedResult, PERMISSIONS } from '@edu-center/shared';
 import {
   Badge,
@@ -290,8 +290,8 @@ export function StudentBillingTab({
                 setCollectOpen(true);
               }}
             >
-              <Plus className="h-4 w-4" />
-              تسجيل دفعة / إيصال
+              <Banknote className="h-4 w-4" />
+              تحصيل مستحقات طالب
             </Button>
           ) : null
         }

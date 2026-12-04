@@ -11,7 +11,7 @@ import {
 } from '@/design-system';
 import { useDebounce } from '@/hooks/use-debounce';
 import { apiClient } from '@/lib/api-client';
-import { formatCurrency, formatDateAr, formatDateTimeAr } from '@/lib/formatters';
+import { formatCurrency, formatDateAr, formatTimeAr } from '@/lib/formatters';
 import {
   PAYMENT_METHOD_LABELS,
   PAYMENT_METHOD_OPTIONS,
@@ -129,7 +129,14 @@ export function PaymentsHistoryTab({
       key: 'date',
       header: 'تاريخ ووقت السداد',
       className: 'whitespace-nowrap text-xs text-muted-foreground',
-      render: (r) => formatDateTimeAr(r.paymentDate),
+      render: (r) => (
+        <div>
+          <div className="font-medium text-foreground">{formatDateAr(r.paymentDate)}</div>
+          {r.createdAt && (
+            <div className="text-[11px] text-muted-foreground">{formatTimeAr(r.createdAt)}</div>
+          )}
+        </div>
+      ),
     },
     {
       key: 'receiver',

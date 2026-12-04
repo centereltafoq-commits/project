@@ -1,8 +1,9 @@
 import * as React from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Lock } from 'lucide-react';
+import { Calendar, CheckCircle2, Loader2, Lock } from 'lucide-react';
 import { GroupRevenueSplitMethod, PaymentMethod } from '@edu-center/shared';
 import {
+  Badge,
   Button,
   DatePicker,
   Input,
@@ -51,6 +52,29 @@ interface GroupPolicyPreviewSource {
   teacherSharePerStudent?: string | number | null;
   centerSharePerStudent?: string | number | null;
   teacherPercentage?: string | number | null;
+}
+
+interface StudentDuesPreviewResponse {
+  yearMonth: string;
+  monthTotals: {
+    totalDue: number;
+    totalPaid: number;
+    remaining: number;
+  };
+  monthlyBreakdown: Array<{
+    groupId: string;
+    groupName: string;
+    totalDue: number;
+    totalPaid: number;
+    remaining: number;
+  }>;
+  monthsOverview?: Array<{
+    yearMonth: string;
+    paymentStatus: string;
+    totalDue: number;
+    totalPaid: number;
+    remaining: number;
+  }>;
 }
 
 function round2(v: number): number {
@@ -144,13 +168,50 @@ export function CollectPaymentModal({
     setNotes('');
   }, [open, presetRecord, presetStudent, yearMonth]);
 
-  const effectiveRemainingBalance =
-    presetRecord?.remainingBalance ?? presetStudent?.remainingBalance;
+  const { data: liveDues, isFetching: isFetchingDues } = useQuery<StudentDuesPreviewResponse | null>({
+    queryKey: ['student-payment-dues-preview', studentId, targetYearMonth],
+    enabled: open && Boolean(studentId) && Boolean(targetYearMonth),
+    staleTime: 15_000,
+    queryFn: async () => {
+      try {
+        const res = await apiClient.get<StudentDuesPreviewResponse>(
+          `/students/${studentId}/profile`,
+          { params: { yearMonth: targetYearMonth } },
+        );
+        return res.data ?? null;
+      } catch {
+        return null;
+      }
+    },
+  });
+
+  const effectiveGroupId = groupId || presetRecord?.groupId || presetStudent?.groupId || '';
+
+  const liveGroupDue = React.useMemo(() => {
+    if (!liveDues?.monthlyBreakdown) return null;
+    if (!effectiveGroupId) return null;
+    return liveDues.monthlyBreakdown.find((g) => g.groupId === effectiveGroupId) ?? null;
+  }, [liveDues?.monthlyBreakdown, effectiveGroupId]);
+
+  const unpaidMonthsList = React.useMemo(
+    () =>
+      (liveDues?.monthsOverview ?? [])
+        .filter((m) => Number(m.remaining || 0) > 0.009)
+        .sort((a, b) => a.yearMonth.localeCompare(b.yearMonth)),
+    [liveDues?.monthsOverview],
+  );
+
+  const isSameInitialMonth = targetYearMonth === (presetRecord?.yearMonth || yearMonth);
+  const effectiveRemainingBalance = liveDues
+    ? liveGroupDue
+      ? liveGroupDue.remaining
+      : liveDues.monthTotals.remaining
+    : isSameInitialMonth
+      ? (presetRecord?.remainingBalance ?? presetStudent?.remainingBalance)
+      : undefined;
 
   const isCrossMonthPayment =
     Boolean(paymentDate) && targetYearMonth !== paymentDate.slice(0, 7);
-
-  const effectiveGroupId = groupId || presetRecord?.groupId || presetStudent?.groupId || '';
   const groupFromLookups = React.useMemo(
     () => (lookups?.groups ?? []).find((g) => g.id === effectiveGroupId) ?? null,
     [lookups?.groups, effectiveGroupId],
@@ -201,6 +262,7 @@ export function CollectPaymentModal({
       queryClient.invalidateQueries({ queryKey: ['finance'] });
       queryClient.invalidateQueries({ queryKey: ['dashboard-summary'] });
       queryClient.invalidateQueries({ queryKey: ['student-profile'] });
+      queryClient.invalidateQueries({ queryKey: ['student-payment-dues-preview'] });
       queryClient.invalidateQueries({ queryKey: ['report-data'] });
       onOpenChange(false);
       notify('تم تحصيل الدفعة وإصدار الإيصال بنجاح', 'success');
@@ -242,10 +304,16 @@ export function CollectPaymentModal({
             </div>
             <div className="text-xs text-muted-foreground">
               المجموعة: <strong>{presetRecord.groupName}</strong> — الشهر:{' '}
-              <strong>{formatYearMonthAr(targetYearMonth)}</strong> — المتبقي الحالي:{' '}
-              <strong className="text-rose-600 dark:text-rose-400">
-                {formatCurrency(presetRecord.remainingBalance)}
-              </strong>
+              <strong>{formatYearMonthAr(targetYearMonth)}</strong>
+              {effectiveRemainingBalance !== undefined ? (
+                <>
+                  {' '}
+                  — المتبقي الحالي:{' '}
+                  <strong className="text-rose-600 dark:text-rose-400">
+                    {formatCurrency(effectiveRemainingBalance)}
+                  </strong>
+                </>
+              ) : null}
             </div>
           </div>
         ) : presetStudent ? (
@@ -260,12 +328,12 @@ export function CollectPaymentModal({
                 </>
               ) : null}
               الشهر المستحق: <strong>{formatYearMonthAr(targetYearMonth)}</strong>
-              {presetStudent.remainingBalance !== undefined ? (
+              {effectiveRemainingBalance !== undefined ? (
                 <>
                   {' '}
                   — المتبقي الحالي:{' '}
                   <strong className="text-rose-600 dark:text-rose-400">
-                    {formatCurrency(presetStudent.remainingBalance)}
+                    {formatCurrency(effectiveRemainingBalance)}
                   </strong>
                 </>
               ) : null}
@@ -306,8 +374,9 @@ export function CollectPaymentModal({
           <MonthPicker
             label="الشهر المستحق السداد عنه"
             value={targetYearMonth}
-            disabled={Boolean(presetRecord)}
-            onChange={setTargetYearMonth}
+            onChange={(nextMonth) => {
+              setTargetYearMonth(nextMonth);
+            }}
             className="w-full"
           />
           <DatePicker
@@ -316,6 +385,156 @@ export function CollectPaymentModal({
             onChange={setPaymentDate}
           />
         </div>
+
+        {studentId && (
+          <div className="rounded-xl border border-primary/25 bg-primary/[0.04] p-3.5 space-y-2.5 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 font-extrabold text-foreground">
+                <Calendar className="h-3.5 w-3.5 text-primary" />
+                <span>مستحقات الطالب عن شهر {formatYearMonthAr(targetYearMonth)}</span>
+              </div>
+              {isFetchingDues ? (
+                <span className="inline-flex items-center gap-1 text-[11px] text-muted-foreground">
+                  <Loader2 className="h-3 w-3 animate-spin" />
+                  جاري التحديث...
+                </span>
+              ) : liveDues ? (
+                liveDues.monthTotals.remaining > 0.009 ? (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setAmount(
+                        String(
+                          liveGroupDue && liveGroupDue.remaining > 0
+                            ? liveGroupDue.remaining
+                            : liveDues.monthTotals.remaining,
+                        ),
+                      )
+                    }
+                    className="rounded-md bg-primary px-2 py-0.5 text-[11px] font-bold text-primary-foreground hover:bg-primary/90"
+                  >
+                    تعبئة المتبقي (
+                    {formatCurrency(
+                      liveGroupDue && liveGroupDue.remaining > 0
+                        ? liveGroupDue.remaining
+                        : liveDues.monthTotals.remaining,
+                    )}
+                    )
+                  </button>
+                ) : (
+                  <Badge variant="success" className="gap-1 text-[10px]">
+                    <CheckCircle2 className="h-3 w-3" />
+                    الشهر مسدد بالكامل
+                  </Badge>
+                )
+              ) : null}
+            </div>
+
+            {liveDues && (
+              <>
+                <div className="grid grid-cols-3 gap-2">
+                  <div className="rounded-lg border border-border/70 bg-card px-2.5 py-1.5">
+                    <span className="block text-[10px] text-muted-foreground">المستحق</span>
+                    <strong className="font-extrabold text-foreground tabular-nums">
+                      {formatCurrency(liveDues.monthTotals.totalDue)}
+                    </strong>
+                  </div>
+                  <div className="rounded-lg border border-border/70 bg-card px-2.5 py-1.5">
+                    <span className="block text-[10px] text-muted-foreground">المدفوع</span>
+                    <strong className="font-extrabold text-emerald-600 dark:text-emerald-400 tabular-nums">
+                      {formatCurrency(liveDues.monthTotals.totalPaid)}
+                    </strong>
+                  </div>
+                  <div className="rounded-lg border border-border/70 bg-card px-2.5 py-1.5">
+                    <span className="block text-[10px] text-muted-foreground">المتبقي</span>
+                    <strong
+                      className={`font-extrabold tabular-nums ${
+                        liveDues.monthTotals.remaining > 0.009
+                          ? 'text-rose-600 dark:text-rose-400'
+                          : 'text-emerald-600 dark:text-emerald-400'
+                      }`}
+                    >
+                      {formatCurrency(liveDues.monthTotals.remaining)}
+                    </strong>
+                  </div>
+                </div>
+
+                {liveDues.monthlyBreakdown.length > 0 && (
+                  <div className="space-y-1">
+                    <span className="text-[11px] font-semibold text-muted-foreground">
+                      تفاصيل المجموعات في هذا الشهر (اضغط لاختيار مجموعة وتعبئة المتبقي):
+                    </span>
+                    <div className="flex flex-wrap gap-1.5">
+                      {liveDues.monthlyBreakdown.map((grp) => {
+                        const isSelected = effectiveGroupId === grp.groupId;
+                        return (
+                          <button
+                            key={grp.groupId}
+                            type="button"
+                            onClick={() => {
+                              setGroupId(grp.groupId);
+                              if (grp.remaining > 0) {
+                                setAmount(String(grp.remaining));
+                              }
+                            }}
+                            className={`rounded-lg border px-2 py-1 text-[11px] font-bold transition-colors ${
+                              isSelected
+                                ? 'border-primary bg-primary/15 text-primary'
+                                : 'border-border bg-card text-foreground hover:border-primary/40'
+                            }`}
+                          >
+                            {grp.groupName}:{' '}
+                            <span
+                              className={
+                                grp.remaining > 0.009
+                                  ? 'text-rose-600 dark:text-rose-400'
+                                  : 'text-emerald-600 dark:text-emerald-400'
+                              }
+                            >
+                              {grp.remaining > 0.009
+                                ? `متبقي ${formatCurrency(grp.remaining)}`
+                                : 'خالص'}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {unpaidMonthsList.length > 0 && (
+                  <div className="space-y-1 border-t border-border/60 pt-2">
+                    <span className="text-[11px] font-semibold text-muted-foreground">
+                      شهور عليها متأخرات (اضغط لاختيار الشهر):
+                    </span>
+                    <div className="flex flex-wrap gap-1.5">
+                      {unpaidMonthsList.map((m) => {
+                        const active = m.yearMonth === targetYearMonth;
+                        return (
+                          <button
+                            key={m.yearMonth}
+                            type="button"
+                            onClick={() => {
+                              setTargetYearMonth(m.yearMonth);
+                              setAmount(String(m.remaining));
+                            }}
+                            className={`rounded-md border px-2 py-0.5 text-[11px] font-bold transition-colors ${
+                              active
+                                ? 'border-rose-500 bg-rose-600 text-white'
+                                : 'border-rose-500/35 bg-rose-500/10 text-rose-700 hover:bg-rose-500/20 dark:text-rose-300'
+                            }`}
+                          >
+                            {formatYearMonthAr(m.yearMonth)} ({formatCurrency(m.remaining)})
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+        )}
 
         {isCrossMonthPayment && (
           <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-3.5 py-2.5 text-xs font-semibold leading-relaxed text-amber-800 dark:text-amber-300">

@@ -3,7 +3,7 @@ import { RotateCcw } from 'lucide-react';
 import { Button, Card, DatePicker, MonthPicker, Select } from '@/design-system';
 import { useAuth } from '@/features/auth/auth-context';
 import { cn } from '@/lib/cn';
-import { formatDateAr, formatYearMonthAr, getTodayIsoDate } from '@/lib/formatters';
+import { formatDateAr, getTodayIsoDate } from '@/lib/formatters';
 import {
   ALL_REPORTS_DEFINITIONS,
   ReportDefinition,
@@ -55,34 +55,27 @@ export function ReportsToolbar({
 
   const permittedReports = React.useMemo(
     () =>
-      ALL_REPORTS_DEFINITIONS.filter(
-        (rep) => !rep.requiredPermission || hasPermission(rep.requiredPermission as any),
-      ),
+      ALL_REPORTS_DEFINITIONS.filter((rep) => {
+        if (rep.requiredAnyPermissions?.length) {
+          return rep.requiredAnyPermissions.some((perm) => hasPermission(perm as any));
+        }
+        return !rep.requiredPermission || hasPermission(rep.requiredPermission as any);
+      }),
     [hasPermission],
   );
 
   return (
     <div className="space-y-4">
-      {/* ترويسة الطباعة الرسمية (@media print) */}
-      <div className="hidden border-b-2 border-black pb-4 print:block">
-        <div className="flex items-start justify-between">
-          <div>
-            <p className="text-xs font-bold">نظام إدارة السنتر التعليمي — التقرير الرسمي</p>
-            <h1 className="mt-1 text-xl font-extrabold">{activeDefinition.fullTitle}</h1>
-          </div>
-          <div className="text-left text-xs">
-            <p>تاريخ الطباعة: {formatDateAr(new Date())}</p>
-            <p>الشهر المالي: {formatYearMonthAr(yearMonth)}</p>
-          </div>
-        </div>
-        <div className="mt-2 flex flex-wrap gap-4 text-xs">
+      {/* ملخص الفلاتر النشطة عند الطباعة */}
+      {(date || selectedGroupLabel || selectedTeacherLabel || selectedStudentLabel || search) && (
+        <div className="hidden flex-wrap gap-4 border-b border-gray-300 pb-2 text-xs text-gray-700 print:flex">
           {date && <span>اليوم المحدد: {formatDateAr(date)}</span>}
           {selectedGroupLabel && <span>المجموعة: {selectedGroupLabel}</span>}
           {selectedTeacherLabel && <span>المدرس: {selectedTeacherLabel}</span>}
           {selectedStudentLabel && <span>الطالب: {selectedStudentLabel}</span>}
           {search && <span>بحث نصي: &quot;{search}&quot;</span>}
         </div>
-      </div>
+      )}
 
       {/* شريط اختيار التقارير المصرح بها */}
       <Card className="p-3 no-print">
@@ -132,8 +125,7 @@ export function ReportsToolbar({
                 <button
                   type="button"
                   onClick={() => {
-                    const today = getTodayIsoDate();
-                    onDateChange(date === today ? '' : today);
+                    onDateChange(date ? '' : getTodayIsoDate());
                   }}
                   className="text-[11px] font-bold text-primary hover:underline"
                 >

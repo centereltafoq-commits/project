@@ -335,13 +335,13 @@ export function QrScannerWorkspace() {
   return (
     <div className="space-y-5">
       {/* شريط المسح الذكي وخيارات الريسبشن */}
-      <Card className="border-primary/30 bg-gradient-to-l from-primary/[0.04] via-card to-card p-5">
-        <div className="flex flex-col gap-3.5 xl:flex-row xl:items-center xl:justify-between">
-          <div className="flex min-w-0 items-start gap-3">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary text-primary-foreground shadow-sm">
+      <Card className="border-primary/30 bg-gradient-to-l from-primary/[0.04] via-card to-card p-5 space-y-4">
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+          <div className="flex min-w-0 flex-1 items-start gap-3">
+            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-primary text-primary-foreground shadow-sm">
               <QrCode className="h-5 w-5" />
             </div>
-            <div className="min-w-0 space-y-1">
+            <div className="min-w-0 flex-1 space-y-1">
               <div className="flex flex-wrap items-center gap-2">
                 <h2 className="text-base font-black text-foreground">
                   بوابة الريسبشن الذكية — مسح QR الحضور
@@ -375,13 +375,13 @@ export function QrScannerWorkspace() {
                   )}
                 </button>
               </div>
-              <p className="text-xs text-muted-foreground">
+              <p className="text-xs leading-relaxed text-muted-foreground">
                 مرّر كارت الطالب لعرض حالة السداد فوراً وإطلاق إنذار مع قفل الحضور عند وجود متأخرات.
               </p>
             </div>
           </div>
 
-          <div className="flex shrink-0 flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2 lg:shrink-0">
             <button
               type="button"
               onClick={() => setQrPdfModalOpen(true)}
@@ -403,79 +403,85 @@ export function QrScannerWorkspace() {
               <Usb className="h-3.5 w-3.5" />
               فحص وربط السكانر
             </button>
-
-            <button
-              type="button"
-              onClick={() =>
-                updateAlarmPrefs({
-                  ...alarmPrefs,
-                  enabled: !alarmPrefs.enabled,
-                })
-              }
-              className={`inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-xl border px-3 text-xs font-bold transition-colors ${
-                soundEnabled
-                  ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
-                  : 'border-border bg-muted text-muted-foreground'
-              }`}
-            >
-              {soundEnabled ? <Volume2 className="h-3.5 w-3.5" /> : <VolumeX className="h-3.5 w-3.5" />}
-              {soundEnabled ? `الإنذار مفعل (${alarmPrefs.volumePercent}%)` : 'الإنذار مكتوم'}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setAlarmSettingsOpen(true)}
-              className="inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 text-xs font-bold text-amber-800 transition-colors hover:bg-amber-500/15 dark:text-amber-300"
-            >
-              <SlidersHorizontal className="h-3.5 w-3.5" />
-              إعدادات الصوت
-            </button>
-
-            {canViewStudents && (
-              <button
-                type="button"
-                onClick={toggleAutoOpenProfile}
-                className={`inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-xl border px-3 text-xs font-bold transition-colors ${
-                  autoOpenProfile
-                    ? 'border-blue-600 bg-blue-600 text-white shadow-sm'
-                    : 'border-border bg-background text-muted-foreground hover:bg-muted'
-                }`}
-              >
-                <ExternalLink className="h-3.5 w-3.5" />
-                عرض ملف الطالب مباشرة: {autoOpenProfile ? 'مفعل' : 'متوقف'}
-              </button>
-            )}
-
-            {canRecordAttendance && (
-              <button
-                type="button"
-                onClick={() =>
-                  setAutoCheckIn((v) => {
-                    const next = !v;
-                    if (next) {
-                      setAutoOpenProfile(false);
-                      try {
-                        sessionStorage.setItem(QR_AUTO_OPEN_PROFILE_KEY, '0');
-                      } catch {}
-                    }
-                    return next;
-                  })
-                }
-                className={`inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-xl border px-3 text-xs font-bold transition-colors ${
-                  autoCheckIn
-                    ? 'border-primary bg-primary text-primary-foreground shadow-sm'
-                    : 'border-border bg-background text-muted-foreground hover:bg-muted'
-                }`}
-              >
-                <Zap className="h-3.5 w-3.5" />
-                تحضير تلقائي: {autoCheckIn ? 'مفعل' : 'متوقف'}
-              </button>
-            )}
           </div>
         </div>
 
+        <div className="flex flex-wrap items-center gap-2 rounded-xl border border-border/70 bg-muted/30 p-2.5">
+          <button
+            type="button"
+            onClick={() =>
+              updateAlarmPrefs({
+                ...alarmPrefs,
+                enabled: !alarmPrefs.enabled,
+              })
+            }
+            className={`inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-lg border px-3 text-xs font-bold transition-colors ${
+              soundEnabled
+                ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+                : 'border-border bg-background text-muted-foreground hover:bg-muted'
+            }`}
+          >
+            {soundEnabled ? <Volume2 className="h-3.5 w-3.5" /> : <VolumeX className="h-3.5 w-3.5" />}
+            {soundEnabled ? `الإنذار مفعل (${alarmPrefs.volumePercent}%)` : 'الإنذار مكتوم'}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setAlarmSettingsOpen(true)}
+            className="inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 text-xs font-bold text-amber-800 transition-colors hover:bg-amber-500/15 dark:text-amber-300"
+          >
+            <SlidersHorizontal className="h-3.5 w-3.5" />
+            إعدادات الصوت
+          </button>
+
+          {(canViewStudents || canRecordAttendance) && (
+            <span className="hidden h-5 w-px bg-border sm:inline-block" aria-hidden="true" />
+          )}
+
+          {canViewStudents && (
+            <button
+              type="button"
+              onClick={toggleAutoOpenProfile}
+              className={`inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-lg border px-3 text-xs font-bold transition-colors ${
+                autoOpenProfile
+                  ? 'border-blue-600 bg-blue-600 text-white shadow-sm'
+                  : 'border-border bg-background text-muted-foreground hover:bg-muted'
+              }`}
+            >
+              <ExternalLink className="h-3.5 w-3.5" />
+              عرض ملف الطالب مباشرة: {autoOpenProfile ? 'مفعل' : 'متوقف'}
+            </button>
+          )}
+
+          {canRecordAttendance && (
+            <button
+              type="button"
+              onClick={() =>
+                setAutoCheckIn((v) => {
+                  const next = !v;
+                  if (next) {
+                    setAutoOpenProfile(false);
+                    try {
+                      sessionStorage.setItem(QR_AUTO_OPEN_PROFILE_KEY, '0');
+                    } catch {}
+                  }
+                  return next;
+                })
+              }
+              className={`inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-lg border px-3 text-xs font-bold transition-colors ${
+                autoCheckIn
+                  ? 'border-primary bg-primary text-primary-foreground shadow-sm'
+                  : 'border-border bg-background text-muted-foreground hover:bg-muted'
+              }`}
+            >
+              <Zap className="h-3.5 w-3.5" />
+              تحضير تلقائي: {autoCheckIn ? 'مفعل' : 'متوقف'}
+            </button>
+          )}
+        </div>
+
         {autoOpenProfile && canViewStudents && (
-          <div className="mt-3 flex items-center gap-2 rounded-xl border border-blue-500/40 bg-blue-500/10 px-3.5 py-2.5 text-xs font-bold text-blue-800 dark:text-blue-200">
+          <div className="flex items-center gap-2 rounded-xl border border-blue-500/40 bg-blue-500/10 px-3.5 py-2.5 text-xs font-bold text-blue-800 dark:text-blue-200">
             <ExternalLink className="h-4 w-4 shrink-0" />
             <span>
               وضع عرض ملف الطالب المباشر مفعّل — مرّر كارت أي طالب على جهاز الـ QR لفتح ملفه
@@ -484,7 +490,7 @@ export function QrScannerWorkspace() {
           </div>
         )}
 
-        <form onSubmit={handleManualSubmit} className="mt-4 flex flex-col gap-2.5 sm:flex-row sm:items-center">
+        <form onSubmit={handleManualSubmit} className="flex flex-col gap-2.5 sm:flex-row sm:items-center">
           <div className="relative flex-1">
             <Input
               ref={inputRef}

@@ -26,6 +26,11 @@ import {
   UnifiedCalendarEvent,
 } from './calendar.types';
 import { DailyTimelineView, MonthlyGridView, WeeklyGridView } from './calendar-views';
+import { CenterOccupancyPanel } from './center-occupancy-panel';
+import { computeCenterOccupancy } from './classroom-schedule.helper';
+import { ClassroomScheduleView } from './classroom-schedule-view';
+
+type CalendarDisplayMode = 'sessions' | 'classrooms';
 
 export function CalendarPage() {
   const queryClient = useQueryClient();
@@ -33,6 +38,8 @@ export function CalendarPage() {
   const canViewClassrooms = hasPermission(PERMISSIONS.CLASSROOMS_VIEW);
   const canViewTeachers = hasPermission(PERMISSIONS.TEACHERS_VIEW);
 
+  const [calendarMode, setCalendarMode] =
+    React.useState<CalendarDisplayMode>('sessions');
   const [viewMode, setViewMode] = React.useState<CalendarViewMode>('week');
   const [anchorDate, setAnchorDate] = React.useState<Date>(() => new Date());
   const [teacherId, setTeacherId] = React.useState('');
@@ -83,12 +90,70 @@ export function CalendarPage() {
   }, [queryClient]);
 
   const summary = data?.classroomsSummary;
+  const classroomRooms = React.useMemo(() => {
+    if (summary?.rooms && summary.rooms.length > 0) {
+      return summary.rooms;
+    }
+    return data?.filters.classrooms ?? [];
+  }, [summary?.rooms, data?.filters.classrooms]);
+
+  const showClassroomsToggle = canViewClassrooms || classroomRooms.length > 0;
+
+  const occupancySummary = React.useMemo(
+    () =>
+      computeCenterOccupancy({
+        rooms: classroomRooms,
+        events: data?.events ?? [],
+        classroomFilterId: classroomId || undefined,
+      }),
+    [classroomRooms, data?.events, classroomId],
+  );
+
+  const rangeOccupancyByRoomId = React.useMemo(() => {
+    const map = new Map<string, number>();
+    for (const r of occupancySummary.rooms) {
+      map.set(r.room.id, r.totalOccupiedMinutes);
+    }
+    return map;
+  }, [occupancySummary.rooms]);
 
   return (
     <div className="space-y-5">
       <PageHeader
         title="التقويم الموحد وحالة القاعات الدراسية"
         description="متابعة شاملة وتلقائية لمواعيد المجموعات اليومية، مع تخصيص سريع لقاعة اليوم والساعة وتأكيد حضور المجموعة مباشرة"
+        actions={
+          showClassroomsToggle ? (
+            <div className="inline-flex rounded-xl border border-border bg-muted/50 p-1 shadow-sm">
+              <button
+                type="button"
+                onClick={() => setCalendarMode('sessions')}
+                className={cn(
+                  'inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-extrabold transition-all',
+                  calendarMode === 'sessions'
+                    ? 'bg-primary text-primary-foreground shadow-sm'
+                    : 'text-muted-foreground hover:text-foreground',
+                )}
+              >
+                <CalendarIcon className="h-4 w-4" />
+                تقويم المواعيد والحصص
+              </button>
+              <button
+                type="button"
+                onClick={() => setCalendarMode('classrooms')}
+                className={cn(
+                  'inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-extrabold transition-all',
+                  calendarMode === 'classrooms'
+                    ? 'bg-primary text-primary-foreground shadow-sm'
+                    : 'text-muted-foreground hover:text-foreground',
+                )}
+              >
+                <Building2 className="h-4 w-4" />
+                جدول القاعات (المتاح والمشغول)
+              </button>
+            </div>
+          ) : undefined
+        }
       />
 
       {canViewClassrooms && (
@@ -220,37 +285,87 @@ export function CalendarPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-4 border-t border-border pt-3 text-xs">
-          {(
-            ['NEEDS_CLASSROOM', 'READY_SCHEDULED', 'COMPLETED'] as CalendarSessionVisualState[]
-          ).map((stateKey) => {
-            const st = SESSION_VISUAL_STATE_STYLES[stateKey];
-            return (
-              <div key={stateKey} className="flex items-center gap-1.5">
-                <span className={cn('h-2.5 w-2.5 rounded-full', st.dotClass)} />
-                <span className="font-semibold text-muted-foreground">{st.label}</span>
+          {calendarMode === 'classrooms' ? (
+            <>
+              <div className="flex items-center gap-1.5">
+                <span className="h-2.5 w-2.5 rounded-full bg-emerald-500" />
+                <span className="font-semibold text-muted-foreground">
+                  متاحة / فاضية للحجز
+                </span>
               </div>
-            );
-          })}
-          {canViewClassrooms && (
-            <div className="flex items-center gap-1.5">
-              <span
-                className={cn(
-                  'h-2.5 w-2.5 rounded-full',
-                  EVENT_CATEGORY_STYLES.CLASSROOM_MAINTENANCE.dotClass,
-                )}
-              />
-              <span className="font-semibold text-muted-foreground">
-                {EVENT_CATEGORY_STYLES.CLASSROOM_MAINTENANCE.label}
-              </span>
-            </div>
+              <div className="flex items-center gap-1.5">
+                <span className="h-2.5 w-2.5 rounded-full bg-blue-500" />
+                <span className="font-semibold text-muted-foreground">
+                  مشغولة بحصة مجدولة
+                </span>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <span className="h-2.5 w-2.5 rounded-full bg-emerald-700" />
+                <span className="font-semibold text-muted-foreground">
+                  حصة مكتملة (تم الحضور)
+                </span>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <span className="h-2.5 w-2.5 rounded-full bg-rose-500" />
+                <span className="font-semibold text-muted-foreground">
+                  صيانة / غير متاحة
+                </span>
+              </div>
+            </>
+          ) : (
+            <>
+              {(
+                ['NEEDS_CLASSROOM', 'READY_SCHEDULED', 'COMPLETED'] as CalendarSessionVisualState[]
+              ).map((stateKey) => {
+                const st = SESSION_VISUAL_STATE_STYLES[stateKey];
+                return (
+                  <div key={stateKey} className="flex items-center gap-1.5">
+                    <span className={cn('h-2.5 w-2.5 rounded-full', st.dotClass)} />
+                    <span className="font-semibold text-muted-foreground">{st.label}</span>
+                  </div>
+                );
+              })}
+              {canViewClassrooms && (
+                <div className="flex items-center gap-1.5">
+                  <span
+                    className={cn(
+                      'h-2.5 w-2.5 rounded-full',
+                      EVENT_CATEGORY_STYLES.CLASSROOM_MAINTENANCE.dotClass,
+                    )}
+                  />
+                  <span className="font-semibold text-muted-foreground">
+                    {EVENT_CATEGORY_STYLES.CLASSROOM_MAINTENANCE.label}
+                  </span>
+                </div>
+              )}
+            </>
           )}
         </div>
       </Card>
+
+      {showClassroomsToggle && !isLoading && (
+        <CenterOccupancyPanel
+          summary={occupancySummary}
+          viewMode={viewMode}
+          rangeLabel={rangeInfo.label}
+        />
+      )}
 
       {isLoading ? (
         <Card className="p-14 text-center text-sm text-muted-foreground">
           جاري تحميل أحداث التقويم الموحد...
         </Card>
+      ) : calendarMode === 'classrooms' ? (
+        <ClassroomScheduleView
+          rooms={classroomRooms}
+          days={rangeInfo.days}
+          anchorDate={anchorDate}
+          eventsByDate={eventsByDate}
+          classroomFilterId={classroomId}
+          viewMode={viewMode}
+          rangeOccupancyByRoomId={rangeOccupancyByRoomId}
+          onSelectEvent={setSelectedEvent}
+        />
       ) : viewMode === 'day' ? (
         <DailyTimelineView
           days={rangeInfo.days}
