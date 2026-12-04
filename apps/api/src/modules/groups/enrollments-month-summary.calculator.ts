@@ -50,6 +50,9 @@ export interface EnrollmentMonthBillingInput {
   agreedMonthlyPrice: string;
   agreedSessionsCount: number;
   agreedSessionPrice: string;
+  groupMonthlyPrice?: string | null;
+  groupMonthlySessionsCount?: number | null;
+  groupCalculatedSessionPrice?: string | null;
 }
 
 export function getDefaultYearMonth(): string {
@@ -115,15 +118,22 @@ export function buildEnrollmentMonthSummary(
   const studentAttendances = bundle.attendanceRows.filter((a) => a.studentId === row.studentId);
   const explicitAmount = bundle.explicitBillingsByStudent?.get(row.studentId) ?? null;
 
+  const liveGroupMonthlyPrice = Number(row.groupMonthlyPrice || 0);
+  const liveGroupSessionsCount = Number(row.groupMonthlySessionsCount || 0);
+  const liveGroupSessionPrice = Number(row.groupCalculatedSessionPrice || 0);
+
   const billing = calculateStudentMonthlyBilling({
     yearMonth,
     enrollment: {
       startDate: row.startDate,
       endDate: row.endDate,
       status: row.status,
-      agreedMonthlyPrice: Number(row.agreedMonthlyPrice || 0),
-      agreedSessionsCount: Number(row.agreedSessionsCount || 0),
-      agreedSessionPrice: Number(row.agreedSessionPrice || 0),
+      agreedMonthlyPrice:
+        liveGroupMonthlyPrice > 0 ? liveGroupMonthlyPrice : Number(row.agreedMonthlyPrice || 0),
+      agreedSessionsCount:
+        liveGroupSessionsCount > 0 ? liveGroupSessionsCount : Number(row.agreedSessionsCount || 0),
+      agreedSessionPrice:
+        liveGroupSessionPrice > 0 ? liveGroupSessionPrice : Number(row.agreedSessionPrice || 0),
     },
     policy,
     sessions: executedSessions,

@@ -65,6 +65,9 @@ export class EnrollmentsRepository {
           agreedMonthlyPrice: enrollments.agreedMonthlyPrice,
           agreedSessionsCount: enrollments.agreedSessionsCount,
           agreedSessionPrice: enrollments.agreedSessionPrice,
+          groupMonthlyPrice: groups.monthlyPrice,
+          groupMonthlySessionsCount: groups.monthlySessionsCount,
+          groupCalculatedSessionPrice: groups.calculatedSessionPrice,
           status: enrollments.status,
           notes: enrollments.notes,
           createdAt: enrollments.createdAt,
@@ -72,6 +75,7 @@ export class EnrollmentsRepository {
         })
         .from(enrollments)
         .innerJoin(students, eq(enrollments.studentId, students.id))
+        .innerJoin(groups, eq(enrollments.groupId, groups.id))
         .where(whereClause)
         .orderBy(desc(enrollments.createdAt))
         .limit(limit)

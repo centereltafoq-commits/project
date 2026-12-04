@@ -127,7 +127,10 @@ function computePaymentSplitPreview(
   }
 
   const teacherAmount = Math.min(amount, round2((amount * teacherShare) / denominator));
-  const centerAmount = round2(Math.max(0, amount - teacherAmount));
+  const centerAmount =
+    centerShare <= 0 || Math.abs(sharesSum - denominator) < 0.01
+      ? round2(Math.max(0, amount - teacherAmount))
+      : round2((amount * centerShare) / denominator);
   return { teacherAmount, centerAmount, isPerSession: false };
 }
 
@@ -201,13 +204,27 @@ export function CollectPaymentModal({
     },
   });
 
-  const effectiveGroupId = groupId || presetRecord?.groupId || presetStudent?.groupId || '';
+  const initialMonth = presetRecord?.yearMonth || yearMonth;
+  const isSameInitialMonth = targetYearMonth === initialMonth;
+  const effectiveGroupId =
+    groupId || (!liveDues && isSameInitialMonth ? (presetRecord?.groupId || presetStudent?.groupId || '') : '');
+
+  const handleSelectMonth = React.useCallback((nextMonth: string) => {
+    setTargetYearMonth(nextMonth);
+    setGroupId('');
+    setAmount('');
+  }, []);
 
   const liveGroupDue = React.useMemo(() => {
     if (!liveDues?.monthlyBreakdown) return null;
     if (!effectiveGroupId) return null;
     return liveDues.monthlyBreakdown.find((g) => g.groupId === effectiveGroupId) ?? null;
   }, [liveDues?.monthlyBreakdown, effectiveGroupId]);
+
+  const unpaidGroupsInMonth = React.useMemo(
+    () => (liveDues?.monthlyBreakdown ?? []).filter((g) => g.remaining > 0.009),
+    [liveDues?.monthlyBreakdown],
+  );
 
   const unpaidMonthsList = React.useMemo(
     () =>
@@ -217,7 +234,51 @@ export function CollectPaymentModal({
     [liveDues?.monthsOverview],
   );
 
-  const isSameInitialMonth = targetYearMonth === (presetRecord?.yearMonth || yearMonth);
+  // When month or student changes and liveDues finishes loading, sync group & amount cleanly per group (never sum multiple groups)
+  React.useEffect(() => {
+    if (!open || !liveDues || liveDues.yearMonth !== targetYearMonth) return;
+
+    if (unpaidGroupsInMonth.length === 0) {
+      if (groupId && !liveDues.monthlyBreakdown.some((g) => g.groupId === groupId)) {
+        setGroupId('');
+      }
+      setAmount('');
+      return;
+    }
+
+    if (unpaidGroupsInMonth.length === 1) {
+      const onlyGrp = unpaidGroupsInMonth[0]!;
+      if (groupId !== onlyGrp.groupId) {
+        setGroupId(onlyGrp.groupId);
+      }
+      setAmount(String(onlyGrp.remaining));
+      return;
+    }
+
+    const activeGrpId = groupId || (isSameInitialMonth ? (presetRecord?.groupId || presetStudent?.groupId || '') : '');
+    const matched = activeGrpId
+      ? unpaidGroupsInMonth.find((g) => g.groupId === activeGrpId)
+      : undefined;
+
+    if (matched) {
+      if (groupId !== matched.groupId) {
+        setGroupId(matched.groupId);
+      }
+      setAmount(String(matched.remaining));
+    } else if (unpaidGroupsInMonth.length > 1) {
+      setGroupId('');
+      setAmount('');
+    }
+  }, [
+    open,
+    liveDues,
+    targetYearMonth,
+    isSameInitialMonth,
+    unpaidGroupsInMonth,
+    presetRecord?.groupId,
+    presetStudent?.groupId,
+  ]);
+
   const effectiveRemainingBalance = liveDues
     ? liveGroupDue
       ? liveGroupDue.remaining
@@ -261,6 +322,7 @@ export function CollectPaymentModal({
   const collectMutation = useMutation({
     mutationFn: async () => {
       const numericAmount = Number(amount);
+      const targetGroupId = effectiveGroupId || undefined;
       const payload = {
         studentId,
         yearMonth: targetYearMonth,
@@ -269,7 +331,7 @@ export function CollectPaymentModal({
         paymentMethod,
         receiptNumber: receiptNumber.trim() || undefined,
         notes: notes.trim() || undefined,
-        allocations: groupId ? [{ groupId, amount: numericAmount }] : undefined,
+        allocations: targetGroupId ? [{ groupId: targetGroupId, amount: numericAmount }] : undefined,
       };
       const res = await apiClient.post<PaymentRow>('/finance/payments', payload);
       return res.data;
@@ -298,13 +360,17 @@ export function CollectPaymentModal({
         onSubmit={(e) => {
           e.preventDefault();
           const numericAmount = Number(amount);
+          if (unpaidGroupsInMonth.length > 0 && !effectiveGroupId) {
+            notify('يرجى اختيار المجموعة المراد تسجيل السداد لها أولاً', 'error');
+            return;
+          }
           if (
             effectiveRemainingBalance !== undefined &&
             effectiveRemainingBalance > 0 &&
             numericAmount > effectiveRemainingBalance
           ) {
             notify(
-              `المبلغ المدفوع لا يمكن أن يتجاوز الرصيد المتبقي على الطالب (${effectiveRemainingBalance} ج.م)`,
+              `المبلغ المدفوع لا يمكن أن يتجاوز الرصيد المتبقي (${effectiveRemainingBalance} ج.م)`,
               'error',
             );
             return;
@@ -364,25 +430,31 @@ export function CollectPaymentModal({
               searchPlaceholder="ابحث باسم الطالب أو كود الطالب..."
               placeholder="اختر الطالب..."
               value={studentId}
-              onChange={(e) => setStudentId(e.target.value)}
+              onChange={(e) => {
+                setStudentId(e.target.value);
+                setGroupId('');
+                setAmount('');
+              }}
               options={(lookups?.students ?? []).map((s) => ({
                 value: s.id,
                 label: `${s.fullName} (${s.code})`,
               }))}
             />
-            <Select
-              label="تخصيص لمجموعة محددة (اختياري)"
-              searchable
-              clearable
-              searchPlaceholder="ابحث باسم المجموعة أو الكود..."
-              placeholder="توزيع تلقائي على مستحقات الطالب غير المسددة"
-              value={groupId}
-              onChange={(e) => setGroupId(e.target.value)}
-              options={(lookups?.groups ?? []).map((g) => ({
-                value: g.id,
-                label: `${g.name} (${g.code})`,
-              }))}
-            />
+            {(!liveDues || liveDues.monthlyBreakdown.length === 0) && (
+              <Select
+                label="المجموعة المسدّد لها"
+                searchable
+                clearable
+                searchPlaceholder="ابحث باسم المجموعة أو الكود..."
+                placeholder="اختر المجموعة..."
+                value={groupId}
+                onChange={(e) => setGroupId(e.target.value)}
+                options={(lookups?.groups ?? []).map((g) => ({
+                  value: g.id,
+                  label: `${g.name} (${g.code})`,
+                }))}
+              />
+            )}
           </>
         )}
 
@@ -390,9 +462,7 @@ export function CollectPaymentModal({
           <MonthPicker
             label="الشهر المستحق السداد عنه"
             value={targetYearMonth}
-            onChange={(nextMonth) => {
-              setTargetYearMonth(nextMonth);
-            }}
+            onChange={handleSelectMonth}
             className="w-full"
           />
           <DatePicker
@@ -415,34 +485,24 @@ export function CollectPaymentModal({
                   جاري التحديث...
                 </span>
               ) : liveDues ? (
-                liveDues.monthTotals.remaining > 0.009 ? (
+                liveGroupDue && liveGroupDue.remaining > 0.009 ? (
                   <button
                     type="button"
-                    onClick={() =>
-                      setAmount(
-                        String(
-                          liveGroupDue && liveGroupDue.remaining > 0
-                            ? liveGroupDue.remaining
-                            : liveDues.monthTotals.remaining,
-                        ),
-                      )
-                    }
+                    onClick={() => setAmount(String(liveGroupDue.remaining))}
                     className="rounded-md bg-primary px-2 py-0.5 text-[11px] font-bold text-primary-foreground hover:bg-primary/90"
                   >
-                    تعبئة المتبقي (
-                    {formatCurrency(
-                      liveGroupDue && liveGroupDue.remaining > 0
-                        ? liveGroupDue.remaining
-                        : liveDues.monthTotals.remaining,
-                    )}
-                    )
+                    تعبئة متبقي المجموعة ({formatCurrency(liveGroupDue.remaining)})
                   </button>
-                ) : (
+                ) : unpaidGroupsInMonth.length > 1 && !effectiveGroupId ? (
+                  <Badge variant="warning" className="text-[10px]">
+                    اختر المجموعة بالأسفل للسداد
+                  </Badge>
+                ) : liveDues.monthTotals.remaining <= 0.009 ? (
                   <Badge variant="success" className="gap-1 text-[10px]">
                     <CheckCircle2 className="h-3 w-3" />
                     الشهر مسدد بالكامل
                   </Badge>
-                )
+                ) : null
               ) : null}
             </div>
 
@@ -476,9 +536,9 @@ export function CollectPaymentModal({
                 </div>
 
                 {liveDues.monthlyBreakdown.length > 0 && (
-                  <div className="space-y-1">
-                    <span className="text-[11px] font-semibold text-muted-foreground">
-                      تفاصيل المجموعات في هذا الشهر (اضغط لاختيار مجموعة وتعبئة المتبقي):
+                  <div className="space-y-1.5">
+                    <span className="block text-[11px] font-bold text-foreground">
+                      اختر المجموعة المراد تسجيل السداد لها في {formatYearMonthAr(targetYearMonth)}:
                     </span>
                     <div className="flex flex-wrap gap-1.5">
                       {liveDues.monthlyBreakdown.map((grp) => {
@@ -491,11 +551,13 @@ export function CollectPaymentModal({
                               setGroupId(grp.groupId);
                               if (grp.remaining > 0) {
                                 setAmount(String(grp.remaining));
+                              } else {
+                                setAmount('');
                               }
                             }}
-                            className={`rounded-lg border px-2 py-1 text-[11px] font-bold transition-colors ${
+                            className={`rounded-lg border px-2.5 py-1 text-[11px] font-bold transition-colors ${
                               isSelected
-                                ? 'border-primary bg-primary/15 text-primary'
+                                ? 'border-primary bg-primary/15 text-primary ring-1 ring-primary/30'
                                 : 'border-border bg-card text-foreground hover:border-primary/40'
                             }`}
                           >
@@ -515,13 +577,18 @@ export function CollectPaymentModal({
                         );
                       })}
                     </div>
+                    {unpaidGroupsInMonth.length > 1 && !effectiveGroupId && (
+                      <p className="text-[11px] font-semibold text-amber-700 dark:text-amber-300">
+                        اضغط على المجموعة المطلوب تحصيلها ليُربط الإيصال بها في قاعدة البيانات.
+                      </p>
+                    )}
                   </div>
                 )}
 
                 {unpaidMonthsList.length > 0 && (
                   <div className="space-y-1 border-t border-border/60 pt-2">
                     <span className="text-[11px] font-semibold text-muted-foreground">
-                      شهور عليها متأخرات (اضغط لاختيار الشهر):
+                      شهور عليها متأخرات (اضغط لاختيار الشهر ثم اختر المجموعة):
                     </span>
                     <div className="flex flex-wrap gap-1.5">
                       {unpaidMonthsList.map((m) => {
@@ -530,10 +597,7 @@ export function CollectPaymentModal({
                           <button
                             key={m.yearMonth}
                             type="button"
-                            onClick={() => {
-                              setTargetYearMonth(m.yearMonth);
-                              setAmount(String(m.remaining));
-                            }}
+                            onClick={() => handleSelectMonth(m.yearMonth)}
                             className={`rounded-md border px-2 py-0.5 text-[11px] font-bold transition-colors ${
                               active
                                 ? 'border-rose-500 bg-rose-600 text-white'

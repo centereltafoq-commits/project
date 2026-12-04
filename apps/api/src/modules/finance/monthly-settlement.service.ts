@@ -51,7 +51,7 @@ export class MonthlySettlementService {
     };
   }
 
-  private async ensureOpenMonthSynced(yearMonth?: string): Promise<void> {
+  async ensureOpenMonthSynced(yearMonth?: string): Promise<void> {
     if (!yearMonth || !/^\d{4}-(0[1-9]|1[0-2])$/.test(yearMonth)) return;
     const syncKey = `finance:auto-synced:${yearMonth}`;
     try {
@@ -157,7 +157,12 @@ export class MonthlySettlementService {
       });
     }
 
-    if (result.recalculated) await this.invalidateFinanceCaches();
+    if (result.recalculated) {
+      await this.invalidateFinanceCaches();
+      try {
+        await this.cache?.set(`finance:auto-synced:${yearMonth}`, true, 60);
+      } catch {}
+    }
     return result.summary;
   }
 
@@ -246,6 +251,7 @@ export class MonthlySettlementService {
       await Promise.all([
         this.cache.invalidatePrefix('dashboard:summary:'),
         this.cache.invalidatePrefix('reports:'),
+        this.cache.invalidatePrefix('finance:auto-synced:'),
       ]);
     } catch {}
   }

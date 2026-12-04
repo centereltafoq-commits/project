@@ -57,8 +57,12 @@ export class MonthBillingsRepository {
         agreedMonthlyPrice: enrollments.agreedMonthlyPrice,
         agreedSessionsCount: enrollments.agreedSessionsCount,
         agreedSessionPrice: enrollments.agreedSessionPrice,
+        groupMonthlyPrice: groups.monthlyPrice,
+        groupMonthlySessionsCount: groups.monthlySessionsCount,
+        groupCalculatedSessionPrice: groups.calculatedSessionPrice,
       })
       .from(enrollments)
+      .innerJoin(groups, eq(enrollments.groupId, groups.id))
       .where(
         and(
           inArray(enrollments.groupId, groupIds),
@@ -102,8 +106,12 @@ export class MonthBillingsRepository {
         agreedMonthlyPrice: enrollments.agreedMonthlyPrice,
         agreedSessionsCount: enrollments.agreedSessionsCount,
         agreedSessionPrice: enrollments.agreedSessionPrice,
+        groupMonthlyPrice: groups.monthlyPrice,
+        groupMonthlySessionsCount: groups.monthlySessionsCount,
+        groupCalculatedSessionPrice: groups.calculatedSessionPrice,
       })
       .from(enrollments)
+      .innerJoin(groups, eq(enrollments.groupId, groups.id))
       .where(and(...conditions));
   }
 

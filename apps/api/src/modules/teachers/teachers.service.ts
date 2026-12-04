@@ -11,6 +11,7 @@ import { CacheService } from '../../common/cache/cache.module';
 import { AuthenticatedUser } from '../../common/decorators/current-user.decorator';
 import { createPaginatedResult } from '../../common/utils/pagination.util';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
+import { MonthlySettlementService } from '../finance/monthly-settlement.service';
 import {
   CreateTeacherDto,
   TeacherQueryDto,
@@ -32,6 +33,7 @@ export class TeachersService {
     private readonly profileRepository: TeachersProfileRepository,
     private readonly audit: AuditLogsService,
     @Optional() private readonly cache?: CacheService,
+    @Optional() private readonly settlementService?: MonthlySettlementService,
   ) {}
 
   async list(query: TeacherQueryDto) {
@@ -166,6 +168,9 @@ export class TeachersService {
     }
 
     const yearMonth = requestedYearMonth || this.getCurrentYearMonth();
+    if (this.settlementService?.ensureOpenMonthSynced) {
+      await this.settlementService.ensureOpenMonthSynced(yearMonth);
+    }
     const bundle = await this.profileRepository.fetchProfileBundle(id, yearMonth);
     const hasFinanceView =
       Boolean(actor?.permissions?.includes(PERMISSIONS.FINANCE_VIEW)) ||

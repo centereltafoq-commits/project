@@ -1,8 +1,9 @@
-import { BadRequestException, ForbiddenException, Injectable } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable, Optional } from '@nestjs/common';
 import { PERMISSIONS, SystemRole } from '@edu-center/shared';
 import { CacheService } from '../../common/cache/cache.module';
 import { AuthenticatedUser } from '../../common/decorators/current-user.decorator';
 import { normalizePagination } from '../../common/utils/pagination.util';
+import { MonthlySettlementService } from '../finance/monthly-settlement.service';
 import { REPORT_TYPES, ReportQueryDto, ReportType } from './dto/report-query.dto';
 import { AcademicReportsRepository } from './repositories/academic-reports.repository';
 import { CashflowReportsRepository } from './repositories/cashflow-reports.repository';
@@ -29,6 +30,7 @@ export class ReportsService {
     private readonly cashflowRepo: CashflowReportsRepository,
     private readonly financialSummaryRepo: FinancialSummaryRepository,
     private readonly cache: CacheService,
+    @Optional() private readonly settlementService?: MonthlySettlementService,
   ) {}
 
   async getFilterOptions(actor?: AuthenticatedUser): Promise<ReportFilterOptionsResponse> {
@@ -89,6 +91,18 @@ export class ReportsService {
     const yearMonth =
       query.yearMonth ||
       (query.date ? query.date.slice(0, 7) : this.getCurrentYearMonth());
+
+    const financialReportsNeedingSync = new Set<ReportType>([
+      'student-statement',
+      'groups-revenue',
+      'teacher-statement',
+      'assistant-statement',
+      'financial-summary',
+    ]);
+    if (financialReportsNeedingSync.has(reportType) && this.settlementService?.ensureOpenMonthSynced) {
+      await this.settlementService.ensureOpenMonthSynced(yearMonth);
+    }
+
     const baseResult = await this.dispatchReportQuery(reportType, query, yearMonth, pg);
 
     return {

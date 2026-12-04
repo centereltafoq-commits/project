@@ -115,15 +115,24 @@ export function computeStudentMonthlyBreakdown(
       stored ? Number(stored.totalPaid || 0) : 0,
     );
 
+    const liveGroupMonthlyPrice = Number((enr as { groupMonthlyPrice?: string | number | null }).groupMonthlyPrice || 0);
+    const liveGroupSessionsCount = Number((enr as { groupMonthlySessionsCount?: number | null }).groupMonthlySessionsCount || 0);
+    const liveGroupSessionPrice = Number((enr as { groupCalculatedSessionPrice?: string | number | null }).groupCalculatedSessionPrice || 0);
+
     const calc = calculateStudentMonthlyBilling({
       yearMonth,
       enrollment: {
         startDate: enr.startDate,
         endDate: enr.endDate,
         status: enr.status,
-        agreedMonthlyPrice: Number(enr.agreedMonthlyPrice || 0),
-        agreedSessionsCount: Number(enr.agreedSessionsCount || 0),
-        agreedSessionPrice: Number(enr.agreedSessionPrice || 0),
+        agreedMonthlyPrice:
+          liveGroupMonthlyPrice > 0 ? liveGroupMonthlyPrice : Number(enr.agreedMonthlyPrice || 0),
+        agreedSessionsCount:
+          liveGroupSessionsCount > 0
+            ? liveGroupSessionsCount
+            : Number(enr.agreedSessionsCount || 0),
+        agreedSessionPrice:
+          liveGroupSessionPrice > 0 ? liveGroupSessionPrice : Number(enr.agreedSessionPrice || 0),
       },
       policy: {
         fullMonthAbsencePolicy:

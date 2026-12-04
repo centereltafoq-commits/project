@@ -3,6 +3,7 @@ import { PERMISSIONS, SystemRole } from '@edu-center/shared';
 import { CacheService } from '../../common/cache/cache.module';
 import { AuthenticatedUser } from '../../common/decorators/current-user.decorator';
 import { AttendanceService } from '../attendance/attendance.service';
+import { MonthlySettlementService } from '../finance/monthly-settlement.service';
 import { DashboardRepository } from './dashboard.repository';
 import { DashboardSummaryResponse } from './dashboard.types';
 
@@ -14,6 +15,7 @@ export class DashboardService {
     private readonly dashboardRepo: DashboardRepository,
     private readonly cache: CacheService,
     @Optional() private readonly attendanceService?: AttendanceService,
+    @Optional() private readonly settlementService?: MonthlySettlementService,
   ) {}
 
   async getSummary(yearMonth?: string, actor?: AuthenticatedUser): Promise<DashboardSummaryResponse> {
@@ -28,6 +30,9 @@ export class DashboardService {
     if (!summary) {
       if (this.attendanceService?.ensureMonthSessionsForActiveGroups) {
         await this.attendanceService.ensureMonthSessionsForActiveGroups(effectiveMonth);
+      }
+      if (this.settlementService?.ensureOpenMonthSynced) {
+        await this.settlementService.ensureOpenMonthSynced(effectiveMonth);
       }
       summary = await this.dashboardRepo.fetchExecutiveSummary(
         effectiveMonth,

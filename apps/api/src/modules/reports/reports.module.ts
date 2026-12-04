@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { FinanceModule } from '../finance/finance.module';
 import { ReportsController } from './reports.controller';
 import { ReportsService } from './reports.service';
 import { AcademicReportsRepository } from './repositories/academic-reports.repository';
@@ -9,6 +10,7 @@ import { OperationsReportsRepository } from './repositories/operations-reports.r
 import { StaffStatementsRepository } from './repositories/staff-statements.repository';
 
 @Module({
+  imports: [FinanceModule],
   controllers: [ReportsController],
   providers: [
     AcademicReportsRepository,

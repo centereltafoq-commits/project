@@ -148,4 +148,36 @@ describe('MonthBillingsService', () => {
       service.activateGroupMonth('missing-grp', { yearMonth: '2026-10' }, actor),
     ).rejects.toThrow(NotFoundException);
   });
+
+  it('prefers live groupMonthlyPrice over stale agreedMonthlyPrice when activating a month', async () => {
+    repo.findGroup.mockResolvedValue({ id: 'grp-1', name: 'مجموعة 3 ثانوي', isActive: true });
+    repo.findActiveEnrollmentsForGroup.mockResolvedValue([
+      {
+        id: 'enr-1',
+        studentId: 'stu-1',
+        groupId: 'grp-1',
+        startDate: '2026-12-01',
+        endDate: null,
+        agreedMonthlyPrice: '150.00',
+        agreedSessionsCount: 4,
+        agreedSessionPrice: '37.50',
+        groupMonthlyPrice: '270.00',
+        groupMonthlySessionsCount: 4,
+        groupCalculatedSessionPrice: '67.50',
+      },
+    ]);
+    repo.findExistingBillings.mockResolvedValue([]);
+    repo.insertBillings.mockImplementation(async (rows: any[]) => rows);
+
+    await service.activateGroupMonth('grp-1', { yearMonth: '2026-10' }, actor);
+
+    expect(repo.insertBillings).toHaveBeenCalledWith([
+      expect.objectContaining({
+        studentId: 'stu-1',
+        groupId: 'grp-1',
+        yearMonth: '2026-10',
+        amount: '270.00',
+      }),
+    ]);
+  });
 });
