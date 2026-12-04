@@ -16,6 +16,7 @@ import {
   assistantMonthlyRecords,
   assistants,
   groups,
+  studentMonthlyRecords,
   teacherDues,
   teacherMonthlyRecords,
   teacherPayouts,
@@ -199,28 +200,44 @@ export class StaffRecordsRepository {
 
     const groupIds = [...new Set(rows.map((r) => r.groupId))];
     const months = [...new Set(rows.map((r) => r.yearMonth))];
-    const payoutAggRows =
+    const [payoutAggRows, expectedAggRows] =
       groupIds.length > 0 && months.length > 0
-        ? await this.db
-            .select({
-              teacherId: teacherPayouts.teacherId,
-              groupId: teacherPayouts.groupId,
-              yearMonth: teacherPayouts.yearMonth,
-              paidSum: sql<string>`COALESCE(SUM(${teacherPayouts.amount}), 0)`,
-            })
-            .from(teacherPayouts)
-            .where(
-              and(
-                inArray(teacherPayouts.groupId, groupIds),
-                inArray(teacherPayouts.yearMonth, months),
+        ? await Promise.all([
+            this.db
+              .select({
+                teacherId: teacherPayouts.teacherId,
+                groupId: teacherPayouts.groupId,
+                yearMonth: teacherPayouts.yearMonth,
+                paidSum: sql<string>`COALESCE(SUM(${teacherPayouts.amount}), 0)`,
+              })
+              .from(teacherPayouts)
+              .where(
+                and(
+                  inArray(teacherPayouts.groupId, groupIds),
+                  inArray(teacherPayouts.yearMonth, months),
+                ),
+              )
+              .groupBy(
+                teacherPayouts.teacherId,
+                teacherPayouts.groupId,
+                teacherPayouts.yearMonth,
               ),
-            )
-            .groupBy(
-              teacherPayouts.teacherId,
-              teacherPayouts.groupId,
-              teacherPayouts.yearMonth,
-            )
-        : [];
+            this.db
+              .select({
+                groupId: studentMonthlyRecords.groupId,
+                yearMonth: studentMonthlyRecords.yearMonth,
+                dueSum: sql<string>`COALESCE(SUM(${studentMonthlyRecords.totalDue}), 0)`,
+              })
+              .from(studentMonthlyRecords)
+              .where(
+                and(
+                  inArray(studentMonthlyRecords.groupId, groupIds),
+                  inArray(studentMonthlyRecords.yearMonth, months),
+                ),
+              )
+              .groupBy(studentMonthlyRecords.groupId, studentMonthlyRecords.yearMonth),
+          ])
+        : [[], []];
 
     const paidMap = new Map<string, number>();
     for (const p of payoutAggRows) {
@@ -229,12 +246,19 @@ export class StaffRecordsRepository {
       }
     }
 
+    const expectedMap = new Map<string, number>();
+    for (const e of expectedAggRows) {
+      expectedMap.set(`${e.groupId}:${e.yearMonth}`, parseMoney(e.dueSum));
+    }
+
     const mapped = rows.map((r) => {
       const teacherAmount = parseMoney(r.teacherAmount);
       const totalPaidOut = paidMap.get(`${r.teacherId}:${r.groupId}:${r.yearMonth}`) ?? 0;
       const remainingBalance = roundMoney(Math.max(0, teacherAmount - totalPaidOut));
+      const expectedGroupRevenue = expectedMap.get(`${r.groupId}:${r.yearMonth}`) ?? 0;
       return {
         ...r,
+        expectedGroupRevenue,
         grossGroupRevenue: parseMoney(r.grossGroupRevenue),
         teacherAmount,
         centerAmount: parseMoney(r.centerAmount),

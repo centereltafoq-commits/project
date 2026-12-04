@@ -104,6 +104,22 @@ function computePaymentSplitPreview(
   const centerShare = Math.max(0, Number(policy.centerSharePerStudent ?? 0));
   const monthlyPrice = Math.max(0, Number(policy.monthlyPrice ?? 0));
   const sharesSum = round2(teacherShare + centerShare);
+
+  if (method === GroupRevenueSplitMethod.FIXED_PER_STUDENT) {
+    if (sharesSum > 0 && amount >= sharesSum - 0.01) {
+      const teacherAmount = Math.min(amount, round2(teacherShare));
+      const centerAmount = round2(Math.max(0, amount - teacherAmount));
+      return { teacherAmount, centerAmount, isPerSession: false };
+    }
+    const base = sharesSum > 0 ? sharesSum : monthlyPrice;
+    if (base <= 0) {
+      return { teacherAmount: 0, centerAmount: amount, isPerSession: false };
+    }
+    const teacherAmount = Math.min(amount, round2((amount * teacherShare) / base));
+    const centerAmount = round2(Math.max(0, amount - teacherAmount));
+    return { teacherAmount, centerAmount, isPerSession: false };
+  }
+
   const denominator = monthlyPrice > 0 ? monthlyPrice : sharesSum;
 
   if (denominator <= 0) {
@@ -566,6 +582,21 @@ export function CollectPaymentModal({
 
         {splitPreview && (
           <div className="rounded-xl border border-border bg-muted/30 p-3 space-y-2.5">
+            {(groupFromLookups?.name || liveGroupDue?.groupName || presetRecord?.groupName) && (
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-bold text-foreground">
+                <span>
+                  توزيع المجموعة:{' '}
+                  <strong className="text-primary">
+                    {groupFromLookups?.name || liveGroupDue?.groupName || presetRecord?.groupName}
+                  </strong>
+                </span>
+                {activeGroupPolicy?.monthlyPrice && Number(activeGroupPolicy.monthlyPrice) > 0 && (
+                  <span className="text-[11px] font-semibold text-muted-foreground">
+                    اشتراك الشهر: {formatCurrency(Number(activeGroupPolicy.monthlyPrice))}
+                  </span>
+                )}
+              </div>
+            )}
             {splitPreview.isPerSession ? (
               <div className="text-xs font-semibold text-foreground">
                 توزيع المجموعة بنظام <strong>مبلغ ثابت لكل حصة</strong> (يُحسب نصيب المدرس والسنتر

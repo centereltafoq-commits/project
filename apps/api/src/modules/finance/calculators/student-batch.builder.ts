@@ -23,6 +23,7 @@ export function buildStudentSettlementBatch(
   snap: MonthlySettlementSnapshot,
 ): StudentBatchBuildResult {
   const policyByGroup = new Map(snap.allPolicies.map((p) => [p.groupId, p]));
+  const groupById = new Map(snap.allGroups.map((g) => [g.id, g]));
   const sessionIdsWithAttendance = new Set(
     snap.sessionAttendances.map((a) => a.sessionId),
   );
@@ -100,10 +101,24 @@ export function buildStudentSettlementBatch(
   for (const [key, enr] of uniqueEnrollments) {
     const existing = existingStudentMap.get(key);
     const policy = policyByGroup.get(enr.groupId);
+    const group = groupById.get(enr.groupId);
     const currentPaid = Math.max(
       paidByStudentGroup.get(key) ?? 0,
       existing ? parseMoney(existing.totalPaid) : 0,
     );
+
+    const effectiveMonthlyPrice =
+      group && parseMoney(group.monthlyPrice) > 0
+        ? parseMoney(group.monthlyPrice)
+        : parseMoney(enr.agreedMonthlyPrice);
+    const effectiveSessionsCount =
+      group && group.monthlySessionsCount > 0
+        ? group.monthlySessionsCount
+        : enr.agreedSessionsCount;
+    const effectiveSessionPrice =
+      group && parseMoney(group.calculatedSessionPrice) > 0
+        ? parseMoney(group.calculatedSessionPrice)
+        : parseMoney(enr.agreedSessionPrice);
 
     const calc = calculateStudentMonthlyBilling({
       yearMonth,
@@ -111,9 +126,9 @@ export function buildStudentSettlementBatch(
         startDate: enr.startDate,
         endDate: enr.endDate,
         status: enr.status,
-        agreedMonthlyPrice: parseMoney(enr.agreedMonthlyPrice),
-        agreedSessionsCount: enr.agreedSessionsCount,
-        agreedSessionPrice: parseMoney(enr.agreedSessionPrice),
+        agreedMonthlyPrice: effectiveMonthlyPrice,
+        agreedSessionsCount: effectiveSessionsCount,
+        agreedSessionPrice: effectiveSessionPrice,
       },
       policy: {
         fullMonthAbsencePolicy:

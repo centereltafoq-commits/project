@@ -163,6 +163,7 @@ export interface TeacherGroupDueRow {
   yearMonth: string;
   executedSessionsCount: number;
   studentsCount: number;
+  expectedGroupRevenue?: number;
   grossGroupRevenue: number;
   teacherAmount: number;
   centerAmount: number;

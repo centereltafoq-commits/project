@@ -102,9 +102,15 @@ export function TeacherDuesTab({
         ),
       },
       {
+        key: 'expectedRevenue',
+        header: 'إيراد المجموعة (المفروض)',
+        className: 'whitespace-nowrap font-semibold text-xs text-muted-foreground',
+        render: (r) => formatCurrency(r.expectedGroupRevenue ?? 0),
+      },
+      {
         key: 'grossRevenue',
-        header: 'المحصّل الفعلي',
-        className: 'whitespace-nowrap font-semibold text-xs text-foreground',
+        header: 'المحصّل الفعلي (الخزينة)',
+        className: 'whitespace-nowrap font-bold text-xs text-foreground',
         render: (r) => formatCurrency(r.grossGroupRevenue),
       },
       {

@@ -232,6 +232,8 @@ export function GroupFormModal({ open, onOpenChange, group }: GroupFormModalProp
       queryClient.invalidateQueries({ queryKey: ['classroom-allocated-groups'] });
       queryClient.invalidateQueries({ queryKey: ['dashboard-summary'] });
       queryClient.invalidateQueries({ queryKey: ['finance'] });
+      queryClient.invalidateQueries({ queryKey: ['group-policy-preview'] });
+      queryClient.invalidateQueries({ queryKey: ['student-payment-dues-preview'] });
       queryClient.invalidateQueries({ queryKey: ['student-profile'] });
       queryClient.invalidateQueries({ queryKey: ['teacher-profile'] });
       queryClient.invalidateQueries({ queryKey: ['assistant-profile'] });

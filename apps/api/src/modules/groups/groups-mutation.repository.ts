@@ -146,6 +146,32 @@ export class GroupsMutationRepository {
           .where(eq(groups.id, id));
       }
 
+      if (
+        groupUpdates.monthlyPrice !== undefined ||
+        groupUpdates.monthlySessionsCount !== undefined ||
+        groupUpdates.calculatedSessionPrice !== undefined
+      ) {
+        const enrollmentPriceUpdates: Record<string, unknown> = { updatedAt: new Date() };
+        if (groupUpdates.monthlyPrice !== undefined) {
+          enrollmentPriceUpdates.agreedMonthlyPrice = groupUpdates.monthlyPrice;
+        }
+        if (groupUpdates.monthlySessionsCount !== undefined) {
+          enrollmentPriceUpdates.agreedSessionsCount = groupUpdates.monthlySessionsCount;
+        }
+        if (groupUpdates.calculatedSessionPrice !== undefined) {
+          enrollmentPriceUpdates.agreedSessionPrice = groupUpdates.calculatedSessionPrice;
+        }
+        await tx
+          .update(enrollments)
+          .set(enrollmentPriceUpdates)
+          .where(
+            and(
+              eq(enrollments.groupId, id),
+              eq(enrollments.status, EnrollmentStatus.ACTIVE),
+            ),
+          );
+      }
+
       if (policy) {
         const policyValues = {
           revenueSplitMethod: policy.revenueSplitMethod,
