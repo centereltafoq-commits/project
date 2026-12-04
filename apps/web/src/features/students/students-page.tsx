@@ -159,16 +159,16 @@ export function StudentsPage() {
     {
       key: 'actions',
       header: 'إجراءات',
-      className: 'whitespace-nowrap text-left pl-4',
+      className: 'whitespace-nowrap text-left pl-3',
       render: (row) => (
         <div
-          className="flex items-center justify-end gap-1.5"
+          className="flex items-center justify-end gap-1"
           onClick={(e) => e.stopPropagation()}
         >
           <Button
             size="sm"
             variant="primary"
-            className="h-8 gap-1.5 px-3 text-xs font-bold"
+            className="h-8 gap-1 px-2.5 text-xs font-bold"
             onClick={() => navigate(`/students/${row.id}`)}
           >
             <GraduationCap className="h-3.5 w-3.5" />
@@ -177,7 +177,7 @@ export function StudentsPage() {
           <Button
             size="sm"
             variant="outline"
-            className="h-8 gap-1 px-2.5 text-xs font-bold"
+            className="h-8 gap-1 px-2 text-xs font-bold"
             title="بطاقة سريعة"
             onClick={() => {
               setQuickViewStudent(row);
@@ -185,12 +185,12 @@ export function StudentsPage() {
             }}
           >
             <Eye className="h-3.5 w-3.5 text-primary" />
-            سريع
+            <span className="hidden 2xl:inline">سريع</span>
           </Button>
           <Button
             size="sm"
             variant="outline"
-            className="h-8 gap-1 px-2.5 text-xs font-bold"
+            className="h-8 gap-1 px-2 text-xs font-bold"
             title="طباعة كارت QR"
             onClick={() =>
               printStudentQrCard({
@@ -206,32 +206,33 @@ export function StudentsPage() {
             }
           >
             <QrCode className="h-3.5 w-3.5 text-emerald-600" />
-            QR
+            <span className="hidden xl:inline">QR</span>
           </Button>
           {canUpdate && (
             <Button
               size="sm"
               variant="ghost"
-              className="h-8 gap-1 px-2.5 text-xs text-muted-foreground hover:text-foreground"
+              className="h-8 gap-1 px-2 text-xs text-muted-foreground hover:text-foreground"
+              title="تعديل بيانات الطالب"
               onClick={() => {
                 setEditingStudent(row);
                 setModalOpen(true);
               }}
             >
               <Edit3 className="h-3.5 w-3.5" />
-              تعديل
+              <span className="hidden 2xl:inline">تعديل</span>
             </Button>
           )}
           {canDelete && (
             <Button
               size="sm"
               variant="ghost"
-              className="h-8 gap-1 px-2.5 text-xs text-rose-600 hover:bg-rose-500/10 hover:text-rose-700"
+              className="h-8 gap-1 px-2 text-xs text-rose-600 hover:bg-rose-500/10 hover:text-rose-700"
               title="حذف الطالب نهائياً من النظام"
               onClick={() => setDeletingStudent(row)}
             >
               <Trash2 className="h-3.5 w-3.5" />
-              حذف
+              <span className="hidden 2xl:inline">حذف</span>
             </Button>
           )}
         </div>

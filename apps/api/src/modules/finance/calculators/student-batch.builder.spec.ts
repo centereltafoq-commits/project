@@ -86,7 +86,7 @@ describe('buildStudentSettlementBatch — automatic monthly billing & exit rules
       remainingBalance: '100.00',
       isClosed: false,
     });
-    expect(batch.groupRevenueMap.get('grp-1')).toBe(100);
+    expect(batch.groupRevenueMap.get('grp-1') ?? 0).toBe(0);
     expect(batch.groupEnrolledStudentsMap.get('grp-1')).toBe(1);
   });
 
@@ -404,6 +404,10 @@ describe('buildStudentSettlementBatch — automatic monthly billing & exit rules
           createdByUserId: 'usr-1',
           createdAt: new Date(),
         },
+      ],
+      allocationsAgg: [
+        { studentId: 'stu-oct-1', groupId: 'grp-oct', paidSum: '200.00' },
+        { studentId: 'stu-oct-2', groupId: 'grp-oct', paidSum: '200.00' },
       ],
     });
 

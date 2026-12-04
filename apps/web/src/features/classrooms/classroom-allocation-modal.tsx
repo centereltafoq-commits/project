@@ -2,13 +2,16 @@ import * as React from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   AlertTriangle,
+  ArrowRight,
   Building2,
   Calendar,
   CheckCircle,
   Clock,
   Plus,
+  Search,
   Trash2,
   Users,
+  X,
   XCircle,
 } from 'lucide-react';
 import {
@@ -49,6 +52,14 @@ interface UnallocatedGroup {
   }>;
 }
 
+interface DraftSlot {
+  dayOfWeek: number;
+  startTime: string;
+  endTime: string;
+}
+
+type ModalViewMode = 'list' | 'assign' | 'edit';
+
 export function ClassroomAllocationModal({
   open,
   onOpenChange,
@@ -57,23 +68,25 @@ export function ClassroomAllocationModal({
   const queryClient = useQueryClient();
   const { notify } = useToast();
 
+  const [viewMode, setViewMode] = React.useState<ModalViewMode>('list');
+  const [listSearch, setListSearch] = React.useState('');
   const [selectedGroupId, setSelectedGroupId] = React.useState<string>('');
-  const [draftSlots, setDraftSlots] = React.useState<
-    Array<{ dayOfWeek: number; startTime: string; endTime: string }>
-  >([]);
+  const [draftSlots, setDraftSlots] = React.useState<DraftSlot[]>([]);
   const [updateUpcoming, setUpdateUpcoming] = React.useState<boolean>(true);
   const [allowOverCapacity, setAllowOverCapacity] = React.useState<boolean>(false);
   const [includeAll, setIncludeAll] = React.useState<boolean>(false);
 
   React.useEffect(() => {
     if (!open) {
+      setViewMode('list');
+      setListSearch('');
       setSelectedGroupId('');
       setDraftSlots([]);
       setAllowOverCapacity(false);
+      setIncludeAll(false);
     }
   }, [open, classroom?.id]);
 
-  // Fetch groups allocated to this classroom
   const {
     data: allocatedData,
     isLoading: isAllocatedLoading,
@@ -84,12 +97,9 @@ export function ClassroomAllocationModal({
       (await apiClient.get(`/classrooms/${classroom!.id}/allocated-groups`)).data,
   });
 
-  // Fetch groups needing allocation (or all active groups if includeAll is true)
-  const {
-    data: unallocatedGroups,
-  } = useQuery<UnallocatedGroup[]>({
+  const { data: unallocatedGroups } = useQuery<UnallocatedGroup[]>({
     queryKey: ['classroom-unallocated-groups', includeAll],
-    enabled: Boolean(open),
+    enabled: Boolean(open && viewMode === 'assign'),
     queryFn: async () =>
       (
         await apiClient.get('/classrooms/unallocated-groups', {
@@ -99,16 +109,29 @@ export function ClassroomAllocationModal({
   });
 
   const allocatedGroups = allocatedData?.groups ?? [];
+
+  const filteredAllocatedGroups = React.useMemo(() => {
+    const q = listSearch.trim().toLowerCase();
+    if (!q) return allocatedGroups;
+    return allocatedGroups.filter(
+      (g) =>
+        g.name.toLowerCase().includes(q) ||
+        g.groupCode.toLowerCase().includes(q) ||
+        g.teacherName.toLowerCase().includes(q) ||
+        g.subject.toLowerCase().includes(q),
+    );
+  }, [allocatedGroups, listSearch]);
+
   const selectedGroup = React.useMemo(() => {
-    const fromUnallocated = (unallocatedGroups ?? []).find((g) => g.id === selectedGroupId);
-    if (fromUnallocated) return fromUnallocated;
     const fromAllocated = allocatedGroups.find((g) => g.id === selectedGroupId);
-    if (!fromAllocated) return undefined;
-    return {
-      ...fromAllocated,
-      defaultClassroomId: classroom?.id ?? null,
-      defaultClassroomName: classroom?.name ?? null,
-    } as UnallocatedGroup;
+    if (fromAllocated) {
+      return {
+        ...fromAllocated,
+        defaultClassroomId: classroom?.id ?? null,
+        defaultClassroomName: classroom?.name ?? null,
+      } as UnallocatedGroup;
+    }
+    return (unallocatedGroups ?? []).find((g) => g.id === selectedGroupId);
   }, [unallocatedGroups, allocatedGroups, selectedGroupId, classroom]);
 
   React.useEffect(() => {
@@ -128,7 +151,6 @@ export function ClassroomAllocationModal({
     );
   }, [selectedGroup?.id, classroom?.id]);
 
-  // Check for validation errors & conflicts between draftSlots and current classroom schedule
   const conflictWarnings = React.useMemo(() => {
     if (!selectedGroup || !classroom) return [];
     const warnings: string[] = [];
@@ -174,7 +196,6 @@ export function ClassroomAllocationModal({
     return warnings;
   }, [selectedGroup, classroom, allocatedGroups, draftSlots]);
 
-  // Check for capacity warning
   const isOverCapacity = React.useMemo(() => {
     if (!selectedGroup || !classroom) return false;
     return (
@@ -183,7 +204,20 @@ export function ClassroomAllocationModal({
     );
   }, [selectedGroup, classroom]);
 
-  // Allocation mutation
+  const invalidateAll = React.useCallback(() => {
+    queryClient.invalidateQueries({ queryKey: ['classroom-allocated-groups'] });
+    queryClient.invalidateQueries({ queryKey: ['classroom-unallocated-groups'] });
+    queryClient.invalidateQueries({ queryKey: ['classroom-schedule'] });
+    queryClient.invalidateQueries({ queryKey: ['classrooms'] });
+    queryClient.invalidateQueries({ queryKey: ['classrooms-available'] });
+    queryClient.invalidateQueries({ queryKey: ['groups'] });
+    queryClient.invalidateQueries({ queryKey: ['group-detail'] });
+    queryClient.invalidateQueries({ queryKey: ['groups-lookups'] });
+    queryClient.invalidateQueries({ queryKey: ['attendance-sessions'] });
+    queryClient.invalidateQueries({ queryKey: ['dashboard-summary'] });
+    queryClient.invalidateQueries({ queryKey: ['calendar-events'] });
+  }, [queryClient]);
+
   const allocateMutation = useMutation({
     mutationFn: async () => {
       if (!classroom || !selectedGroup) return;
@@ -212,49 +246,28 @@ export function ClassroomAllocationModal({
       });
     },
     onSuccess: () => {
-      notify('تم تسكين المجموعة وتنظيم مواعيدها في القاعة بنجاح', 'success');
+      notify('تم حفظ التسكين والمواعيد في القاعة بنجاح', 'success');
       setSelectedGroupId('');
       setDraftSlots([]);
-      queryClient.invalidateQueries({ queryKey: ['classroom-allocated-groups'] });
-      queryClient.invalidateQueries({ queryKey: ['classroom-unallocated-groups'] });
-      queryClient.invalidateQueries({ queryKey: ['classroom-schedule'] });
-      queryClient.invalidateQueries({ queryKey: ['classrooms'] });
-      queryClient.invalidateQueries({ queryKey: ['classrooms-available'] });
-      queryClient.invalidateQueries({ queryKey: ['groups'] });
-      queryClient.invalidateQueries({ queryKey: ['group-detail'] });
-      queryClient.invalidateQueries({ queryKey: ['attendance-sessions'] });
-      queryClient.invalidateQueries({ queryKey: ['groups-lookups'] });
-      queryClient.invalidateQueries({ queryKey: ['dashboard-summary'] });
-      queryClient.invalidateQueries({ queryKey: ['calendar-events'] });
+      setViewMode('list');
+      invalidateAll();
     },
     onError: (err) => notify(extractErrorMessage(err), 'error'),
   });
 
-  // Release mutation
   const releaseMutation = useMutation({
     mutationFn: async (groupId: string) => {
-      if (!classroom) {
-        throw new Error('لم يتم تحديد القاعة');
-      }
+      if (!classroom) throw new Error('لم يتم تحديد القاعة');
       return apiClient.delete(`/classrooms/${classroom.id}/allocate-group/${groupId}`);
     },
     onSuccess: (_data, releasedGroupId) => {
-      notify('تم تحرير القاعة وإلغاء تسكين المجموعة بنجاح', 'success');
+      notify('تم إخراج المجموعة وتحرير القاعة بنجاح', 'success');
       if (selectedGroupId === releasedGroupId) {
         setSelectedGroupId('');
         setDraftSlots([]);
+        setViewMode('list');
       }
-      queryClient.invalidateQueries({ queryKey: ['classroom-allocated-groups'] });
-      queryClient.invalidateQueries({ queryKey: ['classroom-unallocated-groups'] });
-      queryClient.invalidateQueries({ queryKey: ['classroom-schedule'] });
-      queryClient.invalidateQueries({ queryKey: ['classrooms'] });
-      queryClient.invalidateQueries({ queryKey: ['classrooms-available'] });
-      queryClient.invalidateQueries({ queryKey: ['groups'] });
-      queryClient.invalidateQueries({ queryKey: ['group-detail'] });
-      queryClient.invalidateQueries({ queryKey: ['groups-lookups'] });
-      queryClient.invalidateQueries({ queryKey: ['attendance-sessions'] });
-      queryClient.invalidateQueries({ queryKey: ['dashboard-summary'] });
-      queryClient.invalidateQueries({ queryKey: ['calendar-events'] });
+      invalidateAll();
     },
     onError: (err) => notify(extractErrorMessage(err), 'error'),
   });
@@ -266,356 +279,509 @@ export function ClassroomAllocationModal({
       open={open}
       onOpenChange={onOpenChange}
       size="xl"
-      title={`تسكين وتنظيم المجموعات: ${classroom.name} (قاعة #${classroom.roomNumber})`}
-      description="إدارة تسكين المجموعات الدراسية، فحص التعارض الزمني، ومراقبة سعة القاعة"
+      title={`تسكين القاعة: ${classroom.name} (#${classroom.roomNumber})`}
+      description={`السعة القصوى: ${classroom.maxCapacity} طالب • ${allocatedGroups.length} مجموعة مسكنة`}
     >
-      <div className="space-y-6">
-        {/* Room Header Info */}
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-muted/20 p-3.5">
-          <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-primary/10 text-primary">
-              <Building2 className="h-5 w-5" />
-            </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="font-extrabold text-foreground">{classroom.name}</span>
-                <span className="font-mono text-xs text-muted-foreground">#{classroom.roomNumber}</span>
+      <div className="space-y-4">
+        {/* Top Bar: Mode Switcher or Back Button */}
+        {viewMode === 'edit' ? (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-primary/30 bg-primary/5 px-3.5 py-2.5">
+            <div className="flex items-center gap-2.5">
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="h-8 gap-1 px-2.5 text-xs font-bold"
+                onClick={() => {
+                  setViewMode('list');
+                  setSelectedGroupId('');
+                  setDraftSlots([]);
+                }}
+              >
+                <ArrowRight className="h-3.5 w-3.5" />
+                رجوع للقائمة
+              </Button>
+              <div>
+                <div className="text-xs font-extrabold text-foreground">
+                  تعديل مواعيد: {selectedGroup?.name}
+                </div>
+                <div className="text-[11px] text-muted-foreground">
+                  المدرس: {selectedGroup?.teacherName} • الطلاب: {selectedGroup?.enrolledCount} /{' '}
+                  {classroom.maxCapacity}
+                </div>
               </div>
-              <p className="text-xs text-muted-foreground">
-                السعة القصوى: <strong className="text-foreground">{classroom.maxCapacity} طالب</strong> • المقاعد: {classroom.seatsCount}
-              </p>
+            </div>
+            <Badge variant="info">{selectedGroup?.groupCode}</Badge>
+          </div>
+        ) : (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-muted/30 p-2">
+            <div className="inline-flex rounded-lg bg-background p-1 shadow-xs border border-border/60">
+              <button
+                type="button"
+                onClick={() => {
+                  setViewMode('list');
+                  setSelectedGroupId('');
+                  setDraftSlots([]);
+                }}
+                className={`inline-flex items-center gap-1.5 rounded-md px-3.5 py-1.5 text-xs font-bold transition-all ${
+                  viewMode === 'list'
+                    ? 'bg-primary text-primary-foreground shadow-xs'
+                    : 'text-muted-foreground hover:text-foreground'
+                }`}
+              >
+                <Users className="h-3.5 w-3.5" />
+                المجموعات بالقاعة ({allocatedGroups.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setViewMode('assign');
+                  setSelectedGroupId('');
+                  setDraftSlots([]);
+                  setAllowOverCapacity(false);
+                }}
+                className={`inline-flex items-center gap-1.5 rounded-md px-3.5 py-1.5 text-xs font-bold transition-all ${
+                  viewMode === 'assign'
+                    ? 'bg-primary text-primary-foreground shadow-xs'
+                    : 'text-muted-foreground hover:text-foreground'
+                }`}
+              >
+                <Plus className="h-3.5 w-3.5" />
+                تسكين مجموعة جديدة
+              </button>
+            </div>
+
+            <div className="flex items-center gap-2 px-1 text-xs text-muted-foreground">
+              <Building2 className="h-3.5 w-3.5 text-primary" />
+              <span>
+                سعة القاعة: <strong className="text-foreground">{classroom.maxCapacity}</strong> طالب
+              </span>
             </div>
           </div>
-          <div className="flex items-center gap-2">
-            <Badge variant="neutral">
-              المجموعات المسكنة: {allocatedGroups.length}
-            </Badge>
-          </div>
-        </div>
+        )}
 
-        {/* Section 1: Currently Allocated Groups */}
-        <div className="space-y-3">
-          <h4 className="flex items-center gap-1.5 text-sm font-bold text-foreground">
-            <Users className="h-4 w-4 text-primary" />
-            المجموعات المسكنة بالقاعة ({allocatedGroups.length})
-          </h4>
-
-          {isAllocatedLoading ? (
-            <div className="h-28 animate-pulse rounded-xl bg-muted/40" />
-          ) : allocatedGroups.length === 0 ? (
-            <div className="rounded-xl border border-dashed border-border p-6 text-center text-xs text-muted-foreground">
-              لا توجد مجموعات مسكنة في هذه القاعة حالياً. يمكنك تسكين مجموعة جديدة بالأسفل.
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 gap-3">
-              {allocatedGroups.map((group) => {
-                const slots = group.slotsForThisRoom?.length
-                  ? group.slotsForThisRoom
-                  : group.scheduleSlots;
-                const capacityRatio = Math.round(
-                  (group.enrolledCount / classroom.maxCapacity) * 100,
-                );
-
-                return (
-                  <div
-                    key={group.id}
-                    className="flex flex-col justify-between gap-3 rounded-xl border border-border bg-card p-4 transition-all hover:border-primary/40 sm:flex-row sm:items-center"
-                  >
-                    <div className="space-y-1.5">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-bold text-foreground">{group.name}</span>
-                        <span className="rounded bg-muted px-2 py-0.5 font-mono text-[11px] text-muted-foreground">
-                          {group.groupCode}
-                        </span>
-                        <Badge variant="neutral" className="text-[11px]">
-                          {group.subject} - {group.gradeLevel}
-                        </Badge>
-                      </div>
-
-                      <div className="flex flex-wrap items-center gap-4 text-xs text-muted-foreground">
-                        <span>المدرس: <strong className="text-foreground">{group.teacherName}</strong></span>
-                        <span className="flex items-center gap-1">
-                          الطلاب المسجلين:
-                          <strong
-                            className={
-                              group.enrolledCount > classroom.maxCapacity
-                                ? 'text-destructive font-bold'
-                                : 'text-foreground'
-                            }
-                          >
-                            {group.enrolledCount} / {classroom.maxCapacity}
-                          </strong>
-                          {group.enrolledCount > classroom.maxCapacity && (
-                            <Badge variant="danger" className="text-[10px] py-0 px-1">
-                              تجاوز السعة
-                            </Badge>
-                          )}
-                        </span>
-                      </div>
-
-                      {/* Schedule slots */}
-                      <div className="flex flex-wrap items-center gap-1.5 pt-1">
-                        {slots.length === 0 ? (
-                          <span className="text-xs text-muted-foreground">لم تحدد مواعيد أسبوعية</span>
-                        ) : (
-                          slots.map((s, idx) => (
-                            <span
-                              key={idx}
-                              className="inline-flex items-center gap-1 rounded-md bg-primary/10 px-2 py-0.5 text-xs font-semibold text-primary"
-                            >
-                              <Calendar className="h-3 w-3" />
-                              {ARABIC_DAYS[s.dayOfWeek]}: {formatTimeRangeAr(s.startTime, s.endTime)}
-                            </span>
-                          ))
-                        )}
-                      </div>
-                    </div>
-
-                    <div className="flex items-center justify-end gap-1.5">
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        className="gap-1 text-xs"
-                        onClick={() => {
-                          setIncludeAll(true);
-                          setSelectedGroupId(group.id);
-                          setAllowOverCapacity(group.enrolledCount > classroom.maxCapacity);
-                        }}
-                      >
-                        <Clock className="h-3.5 w-3.5 text-primary" />
-                        تنظيم المواعيد
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="danger"
-                        className="gap-1 text-xs"
-                        isLoading={releaseMutation.isPending}
-                        onClick={async () => {
-                          const confirmed = await confirmAction({
-                            title: 'تحرير القاعة وإلغاء التسكين',
-                            text: `هل أنت متأكد من تحرير القاعة وإلغاء تسكين المجموعة "${group.name}"؟`,
-                            isDestructive: true,
-                            confirmButtonText: 'نعم، تحرير القاعة',
-                          });
-                          if (confirmed) {
-                            releaseMutation.mutate(group.id);
-                          }
-                        }}
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                        تحرير القاعة
-                      </Button>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </div>
-
-        {/* Section 2: Allocate a New Group to this Classroom */}
-        <div className="rounded-xl border border-border bg-muted/10 p-4 space-y-4">
-          <h4 className="flex items-center gap-1.5 text-sm font-bold text-foreground">
-            <Plus className="h-4 w-4 text-primary" />
-            تسكين وتنظيم مجموعة جديدة في هذه القاعة
-          </h4>
-
+        {/* VIEW 1: Allocated Groups List */}
+        {viewMode === 'list' && (
           <div className="space-y-3">
-            <div className="flex items-center justify-between">
-              <label className="text-xs font-semibold text-foreground">
-                اختر المجموعة لتسكينها في هذه القاعة:
-              </label>
-              <label className="flex items-center gap-1.5 cursor-pointer text-xs text-muted-foreground hover:text-foreground">
+            {allocatedGroups.length > 0 && (
+              <div className="relative">
+                <Search className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
                 <input
-                  type="checkbox"
-                  checked={includeAll}
-                  onChange={(e) => {
-                    setIncludeAll(e.target.checked);
-                    setSelectedGroupId('');
-                  }}
-                  className="rounded border-border text-primary focus:ring-primary"
+                  type="text"
+                  value={listSearch}
+                  onChange={(e) => setListSearch(e.target.value)}
+                  placeholder="ابحث بسرعة باسم المجموعة أو المدرس أو الكود..."
+                  className="h-9 w-full rounded-lg border border-input bg-card pr-9 pl-8 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring"
                 />
-                عرض جميع المجموعات (لإعادة التسكين والنقل بين القاعات)
-              </label>
-            </div>
-
-            <Select
-              searchable
-              searchPlaceholder="ابحث باسم المجموعة أو الكود أو المدرس..."
-              placeholder="اختر المجموعة المراد تنظيمها في القاعة..."
-              value={selectedGroupId}
-              onChange={(e) => {
-                setSelectedGroupId(e.target.value);
-                setAllowOverCapacity(false);
-              }}
-              options={(unallocatedGroups ?? []).map((g) => ({
-                value: g.id,
-                label: `${g.name} (${g.groupCode}) — ${g.teacherName} [${g.enrolledCount} طالب]${
-                  g.defaultClassroomName
-                    ? ` — [مسكنة حالياً في: ${g.defaultClassroomName}]`
-                    : ' — [غير مسكنة]'
-                }`,
-              }))}
-            />
-
-            {selectedGroup && (
-              <div className="rounded-lg border border-border/70 bg-card p-3.5 space-y-3 text-xs">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="font-bold text-foreground">
-                    تنظيم المواعيد الأسبوعية للمجموعة ({selectedGroup.name}) داخل هذه القاعة:
-                  </span>
-                  <div className="flex items-center gap-3">
-                    <span className="text-muted-foreground">
-                      الطلاب المسجلين: <strong className="text-foreground">{selectedGroup.enrolledCount}</strong> • الحد الأقصى: {selectedGroup.maxStudents}
-                    </span>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      className="h-7 gap-1 px-2.5 text-xs"
-                      onClick={() =>
-                        setDraftSlots((prev) => [
-                          ...prev,
-                          { dayOfWeek: 6, startTime: '16:00', endTime: '18:00' },
-                        ])
-                      }
-                    >
-                      <Plus className="h-3 w-3" />
-                      إضافة موعد بالقاعة
-                    </Button>
-                  </div>
-                </div>
-
-                {draftSlots.length === 0 ? (
-                  <div className="rounded-lg border border-dashed border-border bg-muted/20 p-3 text-center text-muted-foreground">
-                    لم يتم تحديد مواعيد أسبوعية لهذه المجموعة في القاعة بعد — اضغط «إضافة موعد بالقاعة» لتحديد اليوم والوقت.
-                  </div>
-                ) : (
-                  <div className="space-y-2">
-                    {draftSlots.map((slot, idx) => (
-                      <div
-                        key={idx}
-                        className="grid grid-cols-1 items-end gap-2 rounded-lg border border-border bg-muted/20 p-2.5 sm:grid-cols-4"
-                      >
-                        <Select
-                          searchable
-                          label="اليوم"
-                          value={String(slot.dayOfWeek)}
-                          onChange={(e) =>
-                            setDraftSlots((prev) =>
-                              prev.map((s, i) =>
-                                i === idx ? { ...s, dayOfWeek: Number(e.target.value) } : s,
-                              ),
-                            )
-                          }
-                          options={ARABIC_DAYS.map((d, di) => ({ value: String(di), label: d }))}
-                        />
-                        <Input
-                          label="من الساعة"
-                          type="time"
-                          value={slot.startTime}
-                          onChange={(e) =>
-                            setDraftSlots((prev) =>
-                              prev.map((s, i) =>
-                                i === idx ? { ...s, startTime: e.target.value } : s,
-                              ),
-                            )
-                          }
-                        />
-                        <Input
-                          label="إلى الساعة"
-                          type="time"
-                          value={slot.endTime}
-                          onChange={(e) =>
-                            setDraftSlots((prev) =>
-                              prev.map((s, i) =>
-                                i === idx ? { ...s, endTime: e.target.value } : s,
-                              ),
-                            )
-                          }
-                        />
-                        <Button
-                          type="button"
-                          variant="danger"
-                          size="sm"
-                          className="h-10"
-                          onClick={() =>
-                            setDraftSlots((prev) => prev.filter((_, i) => i !== idx))
-                          }
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                          حذف الموعد
-                        </Button>
-                      </div>
-                    ))}
-                  </div>
+                {listSearch && (
+                  <button
+                    type="button"
+                    onClick={() => setListSearch('')}
+                    className="absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
                 )}
-
-                {/* Conflict Warnings */}
-                {conflictWarnings.length > 0 && (
-                  <div className="rounded-md border border-destructive/30 bg-destructive/10 p-2.5 text-destructive space-y-1">
-                    <div className="flex items-center gap-1.5 font-bold">
-                      <XCircle className="h-4 w-4" />
-                      تعارض زمني مباشر في جدول القاعة:
-                    </div>
-                    {conflictWarnings.map((w, idx) => (
-                      <p key={idx} className="mr-5 text-xs">{w}</p>
-                    ))}
-                  </div>
-                )}
-
-                {/* Capacity Warning */}
-                {isOverCapacity && (
-                  <div className="rounded-md border border-amber-500/30 bg-amber-500/10 p-2.5 text-amber-700 dark:text-amber-400 space-y-2">
-                    <div className="flex items-center gap-1.5 font-bold">
-                      <AlertTriangle className="h-4 w-4" />
-                      تحذير السعة: عدد طلاب المجموعة ({selectedGroup.enrolledCount} مسجل / {selectedGroup.maxStudents} أقصى) يتجاوز سعة القاعة ({classroom.maxCapacity} مقعد).
-                    </div>
-                    <label className="flex items-center gap-2 cursor-pointer font-medium text-foreground">
-                      <input
-                        type="checkbox"
-                        checked={allowOverCapacity}
-                        onChange={(e) => setAllowOverCapacity(e.target.checked)}
-                        className="rounded border-border text-primary focus:ring-primary"
-                      />
-                      موافقة الإدارة على تجاوز السعة وتسكين المجموعة رغم ذلك
-                    </label>
-                  </div>
-                )}
-
-                <div className="pt-1">
-                  <label className="flex items-center gap-2 text-muted-foreground cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={updateUpcoming}
-                      onChange={(e) => setUpdateUpcoming(e.target.checked)}
-                      className="rounded border-border text-primary focus:ring-primary"
-                    />
-                    تحديث القاعة تلقائياً في جميع الحصص الدراسية القادمة لهذه المجموعة
-                  </label>
-                </div>
               </div>
             )}
 
-            <div className="flex justify-end pt-2">
-              <Button
-                type="button"
-                disabled={
-                  !selectedGroupId ||
-                  conflictWarnings.length > 0 ||
-                  (isOverCapacity && !allowOverCapacity)
-                }
-                isLoading={allocateMutation.isPending}
-                onClick={() => allocateMutation.mutate()}
-                className="gap-1.5"
-              >
-                <CheckCircle className="h-4 w-4" />
-                تأكيد تسكين المجموعة في القاعة
-              </Button>
-            </div>
+            {isAllocatedLoading ? (
+              <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
+                {Array.from({ length: 4 }).map((_, i) => (
+                  <div key={i} className="h-28 animate-pulse rounded-xl bg-muted/40" />
+                ))}
+              </div>
+            ) : allocatedGroups.length === 0 ? (
+              <div className="rounded-xl border border-dashed border-border p-8 text-center space-y-3">
+                <p className="text-sm font-semibold text-muted-foreground">
+                  لا توجد مجموعات مسكنة في هذه القاعة حالياً
+                </p>
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={() => setViewMode('assign')}
+                  className="gap-1.5"
+                >
+                  <Plus className="h-4 w-4" />
+                  تسكين أول مجموعة بالقاعة
+                </Button>
+              </div>
+            ) : filteredAllocatedGroups.length === 0 ? (
+              <div className="rounded-xl border border-dashed border-border p-6 text-center text-xs text-muted-foreground">
+                لا توجد مجموعة مطابقة للبحث «{listSearch}»
+              </div>
+            ) : (
+              <div className="grid max-h-[440px] grid-cols-1 gap-2.5 overflow-y-auto pl-1 md:grid-cols-2">
+                {filteredAllocatedGroups.map((group) => {
+                  const slots = group.slotsForThisRoom?.length
+                    ? group.slotsForThisRoom
+                    : group.scheduleSlots;
+                  const overCap = group.enrolledCount > classroom.maxCapacity;
+
+                  return (
+                    <div
+                      key={group.id}
+                      className="flex flex-col justify-between gap-2.5 rounded-xl border border-border bg-card p-3.5 transition-all hover:border-primary/40 hover:shadow-xs"
+                    >
+                      <div className="space-y-1.5">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <h5 className="truncate text-xs font-extrabold text-foreground" title={group.name}>
+                              {group.name}
+                            </h5>
+                            <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
+                              <span className="font-mono font-bold text-primary">{group.groupCode}</span>
+                              <span>•</span>
+                              <span>أ/ {group.teacherName}</span>
+                            </div>
+                          </div>
+                          <Badge
+                            variant={overCap ? 'danger' : 'neutral'}
+                            className="shrink-0 text-[10px]"
+                          >
+                            {group.enrolledCount} / {classroom.maxCapacity} طالب
+                          </Badge>
+                        </div>
+
+                        <div className="flex flex-wrap gap-1 pt-0.5">
+                          {slots.length === 0 ? (
+                            <span className="text-[11px] text-amber-600 dark:text-amber-400">
+                              بدون مواعيد محددة
+                            </span>
+                          ) : (
+                            slots.map((s, idx) => (
+                              <span
+                                key={idx}
+                                className="inline-flex items-center gap-1 rounded-md bg-primary/10 px-2 py-0.5 text-[11px] font-semibold text-primary"
+                              >
+                                <Calendar className="h-3 w-3" />
+                                {ARABIC_DAYS[s.dayOfWeek]} {formatTimeRangeAr(s.startTime, s.endTime)}
+                              </span>
+                            ))
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="flex items-center justify-end gap-1.5 border-t border-border/60 pt-2">
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="h-7.5 flex-1 gap-1 text-xs font-bold"
+                          onClick={() => {
+                            setSelectedGroupId(group.id);
+                            setAllowOverCapacity(overCap);
+                            setViewMode('edit');
+                          }}
+                        >
+                          <Clock className="h-3.5 w-3.5 text-primary" />
+                          تعديل المواعيد
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          className="h-7.5 gap-1 px-2.5 text-xs text-rose-600 hover:bg-rose-500/10 hover:text-rose-700"
+                          title="إخراج المجموعة وتحرير القاعة"
+                          isLoading={releaseMutation.isPending}
+                          onClick={async () => {
+                            const confirmed = await confirmAction({
+                              title: 'إخراج المجموعة من القاعة',
+                              text: `هل أنت متأكد من إخراج المجموعة "${group.name}" من هذه القاعة؟`,
+                              isDestructive: true,
+                              confirmButtonText: 'نعم، إخراج المجموعة',
+                            });
+                            if (confirmed) {
+                              releaseMutation.mutate(group.id);
+                            }
+                          }}
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                          إخراج
+                        </Button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
-        </div>
+        )}
+
+        {/* VIEW 2: Assign New Group */}
+        {viewMode === 'assign' && (
+          <div className="space-y-4">
+            <div className="rounded-xl border border-border bg-muted/15 p-3.5 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label className="text-xs font-bold text-foreground">
+                  1. اختر المجموعة المراد تسكينها في القاعة:
+                </label>
+                <div className="inline-flex rounded-lg border border-border bg-background p-0.5 text-[11px]">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIncludeAll(false);
+                      setSelectedGroupId('');
+                    }}
+                    className={`rounded-md px-2.5 py-1 font-bold transition-colors ${
+                      !includeAll
+                        ? 'bg-primary text-primary-foreground'
+                        : 'text-muted-foreground hover:text-foreground'
+                    }`}
+                  >
+                    بدون قاعة فقط
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIncludeAll(true);
+                      setSelectedGroupId('');
+                    }}
+                    className={`rounded-md px-2.5 py-1 font-bold transition-colors ${
+                      includeAll
+                        ? 'bg-primary text-primary-foreground'
+                        : 'text-muted-foreground hover:text-foreground'
+                    }`}
+                  >
+                    كل المجموعات (نقل)
+                  </button>
+                </div>
+              </div>
+
+              <Select
+                searchable
+                searchPlaceholder="ابحث باسم المجموعة أو الكود أو المدرس..."
+                placeholder="اختر المجموعة..."
+                value={selectedGroupId}
+                onChange={(e) => {
+                  setSelectedGroupId(e.target.value);
+                  setAllowOverCapacity(false);
+                }}
+                options={(unallocatedGroups ?? []).map((g) => ({
+                  value: g.id,
+                  label: `${g.name} (${g.groupCode}) — أ/ ${g.teacherName} [${g.enrolledCount} طالب]${
+                    g.defaultClassroomName ? ` • حالياً: ${g.defaultClassroomName}` : ''
+                  }`,
+                }))}
+              />
+            </div>
+
+            {selectedGroup && (
+              <ScheduleSlotsEditor
+                selectedGroup={selectedGroup}
+                classroom={classroom}
+                draftSlots={draftSlots}
+                setDraftSlots={setDraftSlots}
+                conflictWarnings={conflictWarnings}
+                isOverCapacity={isOverCapacity}
+                allowOverCapacity={allowOverCapacity}
+                setAllowOverCapacity={setAllowOverCapacity}
+                updateUpcoming={updateUpcoming}
+                setUpdateUpcoming={setUpdateUpcoming}
+                isSubmitting={allocateMutation.isPending}
+                submitLabel="تأكيد تسكين المجموعة في القاعة"
+                onSubmit={() => allocateMutation.mutate()}
+              />
+            )}
+          </div>
+        )}
+
+        {/* VIEW 3: Focused Edit Schedule for Existing Allocated Group */}
+        {viewMode === 'edit' && selectedGroup && (
+          <ScheduleSlotsEditor
+            selectedGroup={selectedGroup}
+            classroom={classroom}
+            draftSlots={draftSlots}
+            setDraftSlots={setDraftSlots}
+            conflictWarnings={conflictWarnings}
+            isOverCapacity={isOverCapacity}
+            allowOverCapacity={allowOverCapacity}
+            setAllowOverCapacity={setAllowOverCapacity}
+            updateUpcoming={updateUpcoming}
+            setUpdateUpcoming={setUpdateUpcoming}
+            isSubmitting={allocateMutation.isPending}
+            submitLabel="حفظ تعديل المواعيد"
+            onSubmit={() => allocateMutation.mutate()}
+          />
+        )}
       </div>
     </Modal>
+  );
+}
+
+interface ScheduleSlotsEditorProps {
+  selectedGroup: UnallocatedGroup;
+  classroom: ClassroomRow;
+  draftSlots: DraftSlot[];
+  setDraftSlots: React.Dispatch<React.SetStateAction<DraftSlot[]>>;
+  conflictWarnings: string[];
+  isOverCapacity: boolean;
+  allowOverCapacity: boolean;
+  setAllowOverCapacity: (v: boolean) => void;
+  updateUpcoming: boolean;
+  setUpdateUpcoming: (v: boolean) => void;
+  isSubmitting: boolean;
+  submitLabel: string;
+  onSubmit: () => void;
+}
+
+function ScheduleSlotsEditor({
+  selectedGroup,
+  classroom,
+  draftSlots,
+  setDraftSlots,
+  conflictWarnings,
+  isOverCapacity,
+  allowOverCapacity,
+  setAllowOverCapacity,
+  updateUpcoming,
+  setUpdateUpcoming,
+  isSubmitting,
+  submitLabel,
+  onSubmit,
+}: ScheduleSlotsEditorProps) {
+  return (
+    <div className="space-y-3 rounded-xl border border-border bg-card p-4 text-xs">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="font-extrabold text-foreground">
+          المواعيد الأسبوعية في القاعة ({draftSlots.length})
+        </span>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          className="h-8 gap-1 px-3 text-xs font-bold"
+          onClick={() =>
+            setDraftSlots((prev) => [
+              ...prev,
+              { dayOfWeek: 6, startTime: '16:00', endTime: '18:00' },
+            ])
+          }
+        >
+          <Plus className="h-3.5 w-3.5 text-primary" />
+          إضافة موعد
+        </Button>
+      </div>
+
+      {draftSlots.length === 0 ? (
+        <div className="rounded-lg border border-dashed border-border bg-muted/20 p-4 text-center text-muted-foreground">
+          لا توجد مواعيد محددة — اضغط «إضافة موعد» لاختيار اليوم والوقت.
+        </div>
+      ) : (
+        <div className="space-y-2">
+          {draftSlots.map((slot, idx) => (
+            <div
+              key={idx}
+              className="grid grid-cols-1 items-end gap-2 rounded-lg border border-border bg-muted/20 p-2.5 sm:grid-cols-[1.2fr_1fr_1fr_auto]"
+            >
+              <Select
+                searchable
+                label="اليوم"
+                value={String(slot.dayOfWeek)}
+                onChange={(e) =>
+                  setDraftSlots((prev) =>
+                    prev.map((s, i) =>
+                      i === idx ? { ...s, dayOfWeek: Number(e.target.value) } : s,
+                    ),
+                  )
+                }
+                options={ARABIC_DAYS.map((d, di) => ({ value: String(di), label: d }))}
+              />
+              <Input
+                label="من الساعة"
+                type="time"
+                value={slot.startTime}
+                onChange={(e) =>
+                  setDraftSlots((prev) =>
+                    prev.map((s, i) =>
+                      i === idx ? { ...s, startTime: e.target.value } : s,
+                    ),
+                  )
+                }
+              />
+              <Input
+                label="إلى الساعة"
+                type="time"
+                value={slot.endTime}
+                onChange={(e) =>
+                  setDraftSlots((prev) =>
+                    prev.map((s, i) =>
+                      i === idx ? { ...s, endTime: e.target.value } : s,
+                    ),
+                  )
+                }
+              />
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="h-10 px-2.5 text-rose-600 hover:bg-rose-500/10 hover:text-rose-700"
+                title="حذف الموعد"
+                onClick={() =>
+                  setDraftSlots((prev) => prev.filter((_, i) => i !== idx))
+                }
+              >
+                <Trash2 className="h-4 w-4" />
+              </Button>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {conflictWarnings.length > 0 && (
+        <div className="rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-destructive space-y-1">
+          <div className="flex items-center gap-1.5 font-bold">
+            <XCircle className="h-4 w-4 shrink-0" />
+            تعارض زمني في جدول القاعة:
+          </div>
+          {conflictWarnings.map((w, idx) => (
+            <p key={idx} className="mr-5 text-xs">
+              {w}
+            </p>
+          ))}
+        </div>
+      )}
+
+      {isOverCapacity && (
+        <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-amber-700 dark:text-amber-400 space-y-2">
+          <div className="flex items-center gap-1.5 font-bold">
+            <AlertTriangle className="h-4 w-4 shrink-0" />
+            عدد طلاب المجموعة ({selectedGroup.enrolledCount} مسجل / {selectedGroup.maxStudents} أقصى) يتجاوز سعة القاعة ({classroom.maxCapacity}).
+          </div>
+          <label className="flex items-center gap-2 cursor-pointer font-medium text-foreground">
+            <input
+              type="checkbox"
+              checked={allowOverCapacity}
+              onChange={(e) => setAllowOverCapacity(e.target.checked)}
+              className="rounded border-border text-primary focus:ring-primary"
+            />
+            الموافقة على تجاوز السعة وتسكين المجموعة رغم ذلك
+          </label>
+        </div>
+      )}
+
+      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-3">
+        <label className="flex items-center gap-2 text-muted-foreground cursor-pointer">
+          <input
+            type="checkbox"
+            checked={updateUpcoming}
+            onChange={(e) => setUpdateUpcoming(e.target.checked)}
+            className="rounded border-border text-primary focus:ring-primary"
+          />
+          تحديث القاعة في جميع الحصص القادمة تلقائياً
+        </label>
+
+        <Button
+          type="button"
+          disabled={
+            conflictWarnings.length > 0 || (isOverCapacity && !allowOverCapacity)
+          }
+          isLoading={isSubmitting}
+          onClick={onSubmit}
+          className="gap-1.5 font-bold"
+        >
+          <CheckCircle className="h-4 w-4" />
+          {submitLabel}
+        </Button>
+      </div>
+    </div>
   );
 }

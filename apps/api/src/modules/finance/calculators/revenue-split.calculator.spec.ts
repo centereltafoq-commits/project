@@ -22,7 +22,7 @@ describe('calculateGroupRevenueSplit', () => {
     expect(result.teacherAmount + result.centerAmount).toBe(126);
   });
 
-  it('splits FIXED_PER_STUDENT by billedStudentsCount (100 teacher / 80 center per student)', () => {
+  it('splits FIXED_PER_STUDENT by billedStudentsCount capped to actual collected cash', () => {
     const result = calculateGroupRevenueSplit({
       policy: {
         revenueSplitMethod: GroupRevenueSplitMethod.FIXED_PER_STUDENT,
@@ -31,13 +31,14 @@ describe('calculateGroupRevenueSplit', () => {
         centerSharePerStudent: 80,
         teacherPercentage: 0,
       },
-      grossGroupRevenue: 2520,
+      grossGroupRevenue: 2700,
       billedStudentsCount: 15,
       executedSessionsCount: 8,
     });
 
     expect(result.teacherAmount).toBe(1500);
     expect(result.centerAmount).toBe(1200);
+    expect(result.teacherAmount + result.centerAmount).toBe(2700);
   });
 
   it('splits CUSTOM_PERCENTAGE cleanly to 2 decimal places without penny drift', () => {

@@ -67,12 +67,11 @@ export function TeacherDuesTab({
     const cols: TableColumn<TeacherGroupDueRow>[] = [
       {
         key: 'group',
-        header: 'المجموعة الدراسية',
-        className: 'whitespace-nowrap',
+        header: 'المجموعة',
         render: (r) => (
-          <div title={r.calculationBreakdown ?? ''}>
-            <div className="font-bold text-foreground text-xs">{r.groupName}</div>
-            <div className="font-mono text-[11px] text-muted-foreground">
+          <div className="max-w-[165px]" title={`${r.groupName} — ${r.calculationBreakdown ?? ''}`}>
+            <div className="truncate font-bold text-foreground text-xs">{r.groupName}</div>
+            <div className="font-mono text-[10px] text-muted-foreground">
               {r.groupCode}
             </div>
           </div>
@@ -81,35 +80,36 @@ export function TeacherDuesTab({
       {
         key: 'teacher',
         header: 'المدرس',
-        className: 'whitespace-nowrap',
         render: (r) => (
-          <div>
-            <div className="font-semibold text-foreground text-xs">{r.teacherName}</div>
-            <div className="font-mono text-[11px] text-muted-foreground">
-              {r.teacherCode} • {r.specialization}
+          <div className="max-w-[135px]" title={`${r.teacherName} (${r.teacherCode}) • ${r.specialization}`}>
+            <div className="truncate font-semibold text-foreground text-xs">{r.teacherName}</div>
+            <div className="truncate text-[10px] text-muted-foreground">
+              <span className="font-mono">{r.teacherCode}</span>
+              {r.specialization ? ` • ${r.specialization}` : ''}
             </div>
           </div>
         ),
       },
       {
         key: 'activity',
-        header: 'الطلاب والحصص',
+        header: 'الطلاب / الحصص',
         className: 'whitespace-nowrap',
         render: (r) => (
-          <span className="text-xs font-medium text-muted-foreground">
-            {r.studentsCount} طالب • {r.executedSessionsCount} حصة
-          </span>
+          <div className="text-[11px] leading-tight text-muted-foreground">
+            <div className="font-semibold text-foreground">{r.studentsCount} طالب</div>
+            <div>{r.executedSessionsCount} حصة</div>
+          </div>
         ),
       },
       {
         key: 'grossRevenue',
-        header: 'إيراد المجموعة',
+        header: 'المحصّل الفعلي',
         className: 'whitespace-nowrap font-semibold text-xs text-foreground',
         render: (r) => formatCurrency(r.grossGroupRevenue),
       },
       {
         key: 'teacherAmount',
-        header: 'حصة المدرس (المستحق)',
+        header: 'حصة المدرس',
         className: 'whitespace-nowrap font-bold text-xs text-primary',
         render: (r) => formatCurrency(r.teacherAmount),
       },
@@ -127,7 +127,7 @@ export function TeacherDuesTab({
       },
       {
         key: 'remaining',
-        header: 'المتبقي للصرف',
+        header: 'المتبقي',
         className: 'whitespace-nowrap',
         render: (r) =>
           r.remainingBalance > 0 ? (
@@ -138,7 +138,7 @@ export function TeacherDuesTab({
       },
       {
         key: 'state',
-        header: 'الإغلاق',
+        header: 'الحالة',
         className: 'whitespace-nowrap',
         render: (r) =>
           r.isLocked ? (
@@ -156,7 +156,7 @@ export function TeacherDuesTab({
       cols.push({
         key: 'actions',
         header: 'إجراءات',
-        className: 'whitespace-nowrap text-left pl-4',
+        className: 'whitespace-nowrap text-left pl-2',
         render: (r) => (
           <div className="flex items-center justify-end" onClick={(e) => e.stopPropagation()}>
             <Button
@@ -175,7 +175,7 @@ export function TeacherDuesTab({
               }}
             >
               <HandCoins className="h-3.5 w-3.5" />
-              صرف دفعة
+              صرف
             </Button>
           </div>
         ),

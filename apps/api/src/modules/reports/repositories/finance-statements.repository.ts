@@ -137,10 +137,10 @@ export class FinanceStatementsRepository {
           teacherName: teachers.fullName,
           studentsCount: sql<number>`COALESCE(${teacherDues.studentsCount}, (
             SELECT COUNT(*)::int FROM student_monthly_records smr
-            WHERE smr.group_id = ${groups.id} AND smr.year_month = ${yearMonth} AND smr.total_due > 0
+            WHERE smr.group_id = ${groups.id} AND smr.year_month = ${yearMonth} AND smr.total_paid > 0
           ))`,
           grossRevenue: sql<string>`COALESCE(${teacherDues.grossGroupRevenue}, (
-            SELECT COALESCE(SUM(smr.total_due), 0) FROM student_monthly_records smr
+            SELECT COALESCE(SUM(smr.total_paid), 0) FROM student_monthly_records smr
             WHERE smr.group_id = ${groups.id} AND smr.year_month = ${yearMonth}
           ))::text`,
           teacherShare: sql<string>`COALESCE(${teacherDues.teacherAmount}, 0)::text`,
@@ -164,7 +164,7 @@ export class FinanceStatementsRepository {
         .select({
           totalCount: sql<number>`COUNT(*)::int`,
           grossSum: sql<string>`COALESCE(SUM(COALESCE(${teacherDues.grossGroupRevenue}, (
-            SELECT COALESCE(SUM(smr.total_due), 0) FROM student_monthly_records smr
+            SELECT COALESCE(SUM(smr.total_paid), 0) FROM student_monthly_records smr
             WHERE smr.group_id = ${groups.id} AND smr.year_month = ${yearMonth}
           ))), 0)::text`,
           teacherSum: sql<string>`COALESCE(SUM(COALESCE(${teacherDues.teacherAmount}, 0)), 0)::text`,
@@ -192,7 +192,7 @@ export class FinanceStatementsRepository {
 
     const summary: ReportSummaryKpi[] = [
       { key: 'groups', label: 'عدد المجموعات', value: Number(kpi?.totalCount ?? 0), tone: 'purple' },
-      { key: 'gross', label: 'إجمالي المستحق', value: Number(kpi?.grossSum ?? 0), format: 'currency', tone: 'primary' },
+      { key: 'gross', label: 'إجمالي المحصّل الفعلي', value: Number(kpi?.grossSum ?? 0), format: 'currency', tone: 'primary' },
       { key: 'teacher', label: 'إجمالي نصيب المدرسين', value: Number(kpi?.teacherSum ?? 0), format: 'currency', tone: 'warning' },
       { key: 'center', label: 'إجمالي نصيب السنتر', value: Number(kpi?.centerSum ?? 0), format: 'currency', tone: 'success' },
     ];

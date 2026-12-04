@@ -1,6 +1,6 @@
 import * as React from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { BarChart3, Download, Printer } from 'lucide-react';
+import { BarChart3, Download, Info, Printer } from 'lucide-react';
 import { DEFAULT_PAGE_SIZE, PERMISSIONS } from '@edu-center/shared';
 import { Button, PageHeader, ServerDataTable, StatCard, useToast } from '@/design-system';
 import { useAuth } from '@/features/auth/auth-context';
@@ -227,6 +227,16 @@ export function ReportsPage() {
           </div>
         }
       />
+
+      {(['financial-summary', 'groups-revenue', 'teacher-statement', 'assistant-statement', 'collections', 'student-statement'] as ReportTypeSlug[]).includes(activeReport) && (
+        <div className="flex items-start gap-2.5 rounded-xl border border-emerald-500/30 bg-emerald-500/[0.06] px-4 py-2.5 text-xs text-emerald-950 dark:text-emerald-200">
+          <Info className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+          <p className="leading-relaxed">
+            <strong className="font-extrabold">ملحوظة محاسبية:</strong> يحتسب النظام إيرادات المجموعات ونصيب المدرسين ومستحقات السنتر على{' '}
+            <strong className="font-extrabold">المحصّل الفعلي فقط (المبالغ التي دخلت الخزينة)</strong> لضمان مطابقة تامة بين صفحة الحسابات والتقارير.
+          </p>
+        </div>
+      )}
 
       <ReportsToolbar
         activeReport={activeReport}

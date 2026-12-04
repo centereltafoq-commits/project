@@ -60,9 +60,16 @@ export function DeleteStudentModal({
     }
   }, [open, student?.id]);
 
-  const { data: check, isLoading } = useQuery<StudentDeleteCheckResponse>({
+  const {
+    data: check,
+    isLoading,
+    isError,
+    error,
+    refetch,
+  } = useQuery<StudentDeleteCheckResponse>({
     queryKey: ['student-delete-check', student?.id],
     enabled: open && Boolean(student?.id),
+    retry: 1,
     queryFn: async () => (await apiClient.get(`/students/${student!.id}/delete-check`)).data,
   });
 
@@ -109,10 +116,30 @@ export function DeleteStudentModal({
       title={`حذف الطالب نهائياً: ${student.fullName}`}
       description={`كود الطالب: ${student.studentCode}`}
     >
-      {isLoading || !check ? (
+      {isLoading ? (
         <div className="flex items-center justify-center gap-2 py-10 text-sm text-muted-foreground">
           <Loader2 className="h-5 w-5 animate-spin text-primary" />
           <span>جاري فحص المستحقات والبيانات المرتبطة بالطالب...</span>
+        </div>
+      ) : isError || !check ? (
+        <div className="space-y-4 py-4">
+          <div
+            role="alert"
+            className="rounded-xl border border-rose-500/40 bg-rose-500/10 p-4 text-sm text-rose-700 dark:text-rose-300"
+          >
+            <p className="font-bold">تعذر فحص مستحقات الطالب حالياً</p>
+            <p className="mt-1 text-xs">
+              {error ? extractErrorMessage(error) : 'تأكد من تشغيل أحدث نسخة من سيرفر الـ API.'}
+            </p>
+          </div>
+          <div className="flex items-center justify-end gap-2">
+            <Button variant="outline" onClick={() => onOpenChange(false)}>
+              إغلاق
+            </Button>
+            <Button variant="primary" onClick={() => refetch()}>
+              إعادة المحاولة
+            </Button>
+          </div>
         </div>
       ) : (
         <div className="space-y-4">

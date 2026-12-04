@@ -147,6 +147,17 @@ export function buildStudentSettlementBatch(
 
     if (isExitedForMonth) {
       // Exited/paused in this month: monthly charge is removed; clear any existing open due row
+      // Still include any actual collected payments in group revenue so cash is accounted for
+      if (calc.totalPaid > 0) {
+        groupRevenueMap.set(
+          enr.groupId,
+          roundMoney((groupRevenueMap.get(enr.groupId) ?? 0) + calc.totalPaid),
+        );
+        groupBilledStudentsMap.set(
+          enr.groupId,
+          (groupBilledStudentsMap.get(enr.groupId) ?? 0) + 1,
+        );
+      }
       if (existing || currentPaid > 0) {
         studentRows.push({
           studentId: enr.studentId,
@@ -180,11 +191,12 @@ export function buildStudentSettlementBatch(
       );
     }
 
-    groupRevenueMap.set(
-      enr.groupId,
-      roundMoney((groupRevenueMap.get(enr.groupId) ?? 0) + calc.totalDue),
-    );
-    if (calc.totalDue > 0 || calc.attendedCount > 0 || calc.eligibleSessions > 0) {
+    // Teacher & center revenue split is based strictly on ACTUAL COLLECTED payments (totalPaid)
+    if (calc.totalPaid > 0) {
+      groupRevenueMap.set(
+        enr.groupId,
+        roundMoney((groupRevenueMap.get(enr.groupId) ?? 0) + calc.totalPaid),
+      );
       groupBilledStudentsMap.set(
         enr.groupId,
         (groupBilledStudentsMap.get(enr.groupId) ?? 0) + 1,
@@ -220,6 +232,16 @@ export function buildStudentSettlementBatch(
       paidByStudentGroup.get(key) ?? 0,
       parseMoney(existing.totalPaid),
     );
+    if (currentPaid > 0) {
+      groupRevenueMap.set(
+        existing.groupId,
+        roundMoney((groupRevenueMap.get(existing.groupId) ?? 0) + currentPaid),
+      );
+      groupBilledStudentsMap.set(
+        existing.groupId,
+        (groupBilledStudentsMap.get(existing.groupId) ?? 0) + 1,
+      );
+    }
     studentRows.push({
       studentId: existing.studentId,
       groupId: existing.groupId,

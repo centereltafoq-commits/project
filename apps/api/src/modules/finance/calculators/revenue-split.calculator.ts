@@ -75,14 +75,11 @@ export function calculateGroupRevenueSplit(
       if (cleanGross <= 0 || billedStudentsCount === 0) {
         teacherAmount = 0;
         centerAmount = 0;
-        calculationBreakdown = `مبلغ ثابت لكل طالب (0 مستحق لغياب الإيراد أو الطلاب المحاسبين)`;
+        calculationBreakdown = `مبلغ ثابت لكل طالب (0 مستحق لغياب التحصيل الفعلي)`;
       } else {
-        teacherAmount = roundMoney(billedStudentsCount * teacherShare);
-        centerAmount =
-          centerShare > 0
-            ? roundMoney(billedStudentsCount * centerShare)
-            : roundMoney(Math.max(0, cleanGross - teacherAmount));
-        calculationBreakdown = `مبلغ ثابت لكل طالب (${billedStudentsCount} طالب × ${teacherShare} ج.م مدرس / ${centerAmount} ج.م سنتر)`;
+        teacherAmount = Math.min(cleanGross, roundMoney(billedStudentsCount * teacherShare));
+        centerAmount = roundMoney(Math.max(0, cleanGross - teacherAmount));
+        calculationBreakdown = `مبلغ ثابت لكل طالب مسدّد (${billedStudentsCount} طالب × ${teacherShare} ج.م مدرس / ${centerAmount} ج.م سنتر من محصّل ${cleanGross} ج.م)`;
       }
       break;
     }

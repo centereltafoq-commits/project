@@ -119,16 +119,16 @@ export class FinancialSummaryRepository {
     }));
 
     const statementRows = [
-      { id: 'rev-gross', sectionAr: 'الإيرادات والتحصيل', lineItemAr: 'إجمالي إيرادات المجموعات (مستحقات الطلاب)', amount: totalRevenue, rowKind: 'INFLOW', notes: 'إجمالي قيمة الحصص والاشتراكات المستحقة عن هذا الشهر' },
-      { id: 'rev-coll', sectionAr: 'الإيرادات والتحصيل', lineItemAr: 'المحصّل لحساب مستحقات هذا الشهر', amount: totalCollected, rowKind: 'INFLOW', notes: 'المبالغ المسددة لصالح فواتير هذا الشهر' },
+      { id: 'rev-gross', sectionAr: 'الإيرادات والتحصيل', lineItemAr: 'إجمالي المستحقات المطلوبة من الطلاب (الفواتير)', amount: totalRevenue, rowKind: 'INFLOW', notes: 'إجمالي قيمة الاشتراكات المسجلة على الطلاب عن هذا الشهر (قبل التحصيل)' },
+      { id: 'rev-coll', sectionAr: 'الإيرادات والتحصيل', lineItemAr: 'المحصّل الفعلي لحساب هذا الشهر (دخل الخزينة)', amount: totalCollected, rowKind: 'INFLOW', notes: 'الأساس المعتمد لاحتساب نصيب المدرسين والسنتر (المبالغ التي دخلت الخزينة فعلياً)' },
       { id: 'rev-cash-window', sectionAr: 'الإيرادات والتحصيل', lineItemAr: 'المحصّل خلال أيام الشهر (لحساب نفس الشهر)', amount: actualMonthCashCollected, rowKind: 'INFLOW', notes: 'دفعات هذا الشهر المسددة ضمن أيامه تقويمياً (دون تداخل شهور أخرى)' },
-      { id: 'rev-rec', sectionAr: 'الإيرادات والتحصيل', lineItemAr: 'متأخرات ومديونيات الطلاب المتبقية', amount: totalReceivables, rowKind: 'SUBTOTAL', notes: 'مستحقات لم تُحصّل بعد' },
-      { id: 'split-tch', sectionAr: 'توزيع أنصبة المجموعات', lineItemAr: 'نصيب المدرسين المستحق', amount: teacherShare, rowKind: 'DEDUCTION', notes: `المنصرف الفعلي للمدرسين: ${teacherPaid} ج.م` },
-      { id: 'split-ctr', sectionAr: 'توزيع أنصبة المجموعات', lineItemAr: 'مستحقات السنتر (نصيب المجموعات)', amount: centerShare, rowKind: 'SUBTOTAL', notes: 'إجمالي نصيب السنتر من اشتراكات الطلاب بالمجموعات' },
+      { id: 'rev-rec', sectionAr: 'الإيرادات والتحصيل', lineItemAr: 'متأخرات ومديونيات الطلاب المتبقية', amount: totalReceivables, rowKind: 'SUBTOTAL', notes: 'مستحقات لم تُحصّل بعد (لا تدخل في نصيب المدرس أو السنتر حتى يتم تحصيلها)' },
+      { id: 'split-tch', sectionAr: 'توزيع أنصبة المجموعات (على المحصّل الفعلي)', lineItemAr: 'نصيب المدرسين المستحق (من المحصّل الفعلي)', amount: teacherShare, rowKind: 'DEDUCTION', notes: `محسوب على المبالغ التي دخلت الخزينة فعلياً — المنصرف الفعلي للمدرسين: ${teacherPaid} ج.م` },
+      { id: 'split-ctr', sectionAr: 'توزيع أنصبة المجموعات (على المحصّل الفعلي)', lineItemAr: 'مستحقات السنتر (من المحصّل الفعلي)', amount: centerShare, rowKind: 'SUBTOTAL', notes: 'نصيب السنتر من المبالغ المحصّلة فعلياً بالمجموعات' },
       { id: 'ast-dues', sectionAr: 'مستحقات المساعدين', lineItemAr: 'إجمالي مستحقات المساعدين', amount: assistantDuesSum, rowKind: 'DEDUCTION', notes: `تُخصم من مستحقات السنتر — المنصرف الفعلي: ${assistantPaid} ج.م` },
       ...expenseRows,
       { id: 'exp-total', sectionAr: 'إجمالي المصروفات', lineItemAr: 'مجموع المصروفات التشغيلية للشهر', amount: totalExpenses, rowKind: 'SUBTOTAL', notes: 'تُخصم من مستحقات السنتر لحساب صافي الربح' },
-      { id: 'net-acc', sectionAr: 'صافي النتيجة', lineItemAr: 'صافي ربح السنتر', amount: netCenterResult, rowKind: 'NET', notes: 'مستحقات السنتر - المصروفات التشغيلية - مستحقات المساعدين' },
+      { id: 'net-acc', sectionAr: 'صافي النتيجة', lineItemAr: 'صافي ربح السنتر', amount: netCenterResult, rowKind: 'NET', notes: 'مستحقات السنتر (من المحصّل الفعلي) - المصروفات التشغيلية - مستحقات المساعدين' },
       { id: 'net-cash', sectionAr: 'صافي النتيجة', lineItemAr: 'صافي التدفق النقدي الفعلي بالخزينة', amount: netCashFlow, rowKind: 'NET', notes: 'التحصيل الفعلي - المنصرف للمدرسين والمساعدين والمصروفات' },
     ];
 

@@ -69,12 +69,12 @@ export function getGroupsRevenueColumns(): TableColumn<Row>[] {
     },
     {
       key: 'studentsCount',
-      header: 'عدد الطلاب',
+      header: 'الطلاب المسددين',
       render: (r) => <Badge variant="info">{Number(r.studentsCount)} طالب</Badge>,
     },
     {
       key: 'grossRevenue',
-      header: 'إجمالي المستحق',
+      header: 'المحصّل الفعلي',
       render: (r) => <span className="font-bold">{formatCurrency(Number(r.grossRevenue))}</span>,
     },
     {

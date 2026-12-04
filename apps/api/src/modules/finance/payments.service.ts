@@ -64,6 +64,9 @@ export class PaymentsService {
       })),
     });
 
+    // إعادة احتساب أنصبة المدرسين والسنتر فوراً بناءً على المحصّل الفعلي بعد تسجيل الدفعة
+    await this.monthlySettlementService.recalculateMonth(dto.yearMonth);
+
     await this.auditLogsService.record({
       actorUserId: actor.id,
       actorName: actor.fullName,

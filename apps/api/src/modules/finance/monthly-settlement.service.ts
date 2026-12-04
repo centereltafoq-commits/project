@@ -51,7 +51,21 @@ export class MonthlySettlementService {
     };
   }
 
+  private async ensureOpenMonthSynced(yearMonth?: string): Promise<void> {
+    if (!yearMonth || !/^\d{4}-(0[1-9]|1[0-2])$/.test(yearMonth)) return;
+    const syncKey = `finance:auto-synced:${yearMonth}`;
+    try {
+      const alreadySynced = await this.cache?.get<boolean>(syncKey);
+      if (alreadySynced) return;
+      await this.recalculateMonth(yearMonth);
+      await this.cache?.set(syncKey, true, 60);
+    } catch {
+      // Non-blocking safeguard so read endpoints never fail
+    }
+  }
+
   async getMonthSummary(yearMonth: string, actor?: AuthenticatedUser) {
+    await this.ensureOpenMonthSynced(yearMonth);
     const summary = await this.overviewRepo.fetchMonthExecutiveSummary(yearMonth);
     if (!actor || actor.roleCode === SystemRole.OWNER) {
       return summary;
@@ -87,24 +101,28 @@ export class MonthlySettlementService {
   }
 
   async listStudentRecords(query: StudentRecordsQueryDto) {
+    await this.ensureOpenMonthSynced(query.yearMonth);
     const { rows, total, page, limit } =
       await this.studentRecordsRepo.findStudentRecordsPaginated(query);
     return createPaginatedResult(rows, total, page, limit);
   }
 
   async listTeacherRecords(query: TeacherRecordsQueryDto) {
+    await this.ensureOpenMonthSynced(query.yearMonth);
     const { rows, total, page, limit } =
       await this.staffRecordsRepo.findTeacherRecordsPaginated(query);
     return createPaginatedResult(rows, total, page, limit);
   }
 
   async listTeacherGroupRecords(query: TeacherRecordsQueryDto) {
+    await this.ensureOpenMonthSynced(query.yearMonth);
     const { rows, total, page, limit } =
       await this.staffRecordsRepo.findTeacherGroupRecordsPaginated(query);
     return createPaginatedResult(rows, total, page, limit);
   }
 
   async listAssistantRecords(query: AssistantRecordsQueryDto) {
+    await this.ensureOpenMonthSynced(query.yearMonth);
     const { rows, total, page, limit } =
       await this.staffRecordsRepo.findAssistantRecordsPaginated(query);
     return createPaginatedResult(rows, total, page, limit);

@@ -116,6 +116,12 @@ export class StudentsController {
     return this.studentsService.getProfile(id, query.yearMonth, actor);
   }
 
+  @Get(':id/delete-check')
+  @RequirePermissions(PERMISSIONS.STUDENTS_ARCHIVE)
+  async getDeleteCheck(@Param('id', ParseUUIDPipe) id: string) {
+    return this.studentsService.getDeleteCheck(id);
+  }
+
   @Get(':id')
   @RequirePermissions(PERMISSIONS.STUDENTS_VIEW)
   async getById(@Param('id', ParseUUIDPipe) id: string) {
@@ -126,12 +132,6 @@ export class StudentsController {
   @RequirePermissions(PERMISSIONS.STUDENTS_CREATE)
   async create(@Body() dto: CreateStudentDto, @CurrentUser() actor: AuthenticatedUser) {
     return this.studentsService.create(dto, actor);
-  }
-
-  @Get(':id/delete-check')
-  @RequirePermissions(PERMISSIONS.STUDENTS_ARCHIVE)
-  async getDeleteCheck(@Param('id', ParseUUIDPipe) id: string) {
-    return this.studentsService.getDeleteCheck(id);
   }
 
   @Delete(':id')

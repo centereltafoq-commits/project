@@ -14,9 +14,7 @@ import {
 import { useDebounce } from '@/hooks/use-debounce';
 import { apiClient } from '@/lib/api-client';
 import { ARABIC_DAYS, formatDateAr, formatTimeRangeAr, getCurrentYearMonth } from '@/lib/formatters';
-import { CompleteGroupSessionButton } from './complete-group-session-button';
 import { AttendanceLookups, SessionRow } from './attendance.types';
-import { QuickGroupAttendanceBar } from './quick-group-attendance-bar';
 import { SessionSheetModal } from './session-sheet-modal';
 
 interface SessionsTabProps {
@@ -106,10 +104,10 @@ export function SessionsTab({ lookups }: SessionsTabProps) {
     {
       key: 'teacher',
       header: 'المدرس / القاعة',
-      className: 'w-[16%] min-w-[115px] px-2.5 truncate',
-      headerClassName: 'w-[16%] min-w-[115px] px-2.5',
+      className: 'px-2.5',
+      headerClassName: 'px-2.5',
       render: (row) => (
-        <div className="truncate">
+        <div className="max-w-[130px] truncate">
           <div className="font-medium text-foreground text-xs truncate" title={row.teacherName}>
             {row.teacherName}
           </div>
@@ -122,8 +120,8 @@ export function SessionsTab({ lookups }: SessionsTabProps) {
     {
       key: 'groupProgress',
       header: 'حصة الاشتراك',
-      className: 'w-[15%] min-w-[118px] whitespace-nowrap text-center px-1.5',
-      headerClassName: 'w-[15%] min-w-[118px] text-center px-1.5',
+      className: 'whitespace-nowrap text-center px-2',
+      headerClassName: 'text-center px-2',
       render: (row) => {
         if (row.status === SessionStatus.CANCELLED) {
           return (
@@ -164,8 +162,8 @@ export function SessionsTab({ lookups }: SessionsTabProps) {
     {
       key: 'attendanceCount',
       header: 'كشف الطلاب',
-      className: 'w-[12%] min-w-[100px] whitespace-nowrap text-center px-1.5',
-      headerClassName: 'w-[12%] min-w-[100px] text-center px-1.5',
+      className: 'whitespace-nowrap text-center px-2',
+      headerClassName: 'text-center px-2',
       render: (row) => {
         const total = Math.max(row.enrolledCount ?? 0, row.recordedCount);
         if (row.recordedCount > 0) {
@@ -185,31 +183,21 @@ export function SessionsTab({ lookups }: SessionsTabProps) {
     {
       key: 'actions',
       header: 'إجراءات',
-      className: 'w-[18%] min-w-[195px] whitespace-nowrap text-left pl-2 pr-1',
-      headerClassName: 'w-[18%] min-w-[195px] text-left pl-2 pr-1',
-      render: (row) => {
-        const canQuickComplete = row.status === SessionStatus.SCHEDULED;
-        return (
-          <div className="flex items-center justify-end gap-1.5" onClick={(e) => e.stopPropagation()}>
-            {canQuickComplete && (
-              <CompleteGroupSessionButton
-                sessionId={row.id}
-                label="تحضير المجموعة"
-                className="h-7.5 px-2.5 text-xs font-bold"
-              />
-            )}
-            <Button
-              size="sm"
-              variant="outline"
-              className="h-7.5 gap-1.5 px-2.5 text-xs font-bold"
-              onClick={() => setActiveSheetSessionId(row.id)}
-            >
-              <ClipboardList className="h-3.5 w-3.5 text-primary" />
-              كشف الحضور
-            </Button>
-          </div>
-        );
-      },
+      className: 'whitespace-nowrap text-left pl-2 pr-1',
+      headerClassName: 'text-left pl-2 pr-1',
+      render: (row) => (
+        <div className="flex items-center justify-end gap-1.5" onClick={(e) => e.stopPropagation()}>
+          <Button
+            size="sm"
+            variant="outline"
+            className="h-7.5 gap-1.5 px-2.5 text-xs font-bold"
+            onClick={() => setActiveSheetSessionId(row.id)}
+          >
+            <ClipboardList className="h-3.5 w-3.5 text-primary" />
+            كشف الحضور
+          </Button>
+        </div>
+      ),
     },
   ];
 
@@ -217,10 +205,7 @@ export function SessionsTab({ lookups }: SessionsTabProps) {
 
   return (
     <div className="space-y-4">
-      <QuickGroupAttendanceBar lookups={lookups} />
-
       <ServerDataTable
-        tableClassName="w-full table-fixed border-collapse text-right text-xs"
         columns={columns}
         data={data?.data ?? []}
         meta={data?.meta}

@@ -61,6 +61,67 @@ export function ServerDataTable<T>({
   const startIdx = totalItems === 0 ? 0 : (currentPage - 1) * currentLimit + 1;
   const endIdx = Math.min(totalItems, currentPage * currentLimit);
 
+  const tableScrollRef = React.useRef<HTMLDivElement | null>(null);
+  const topScrollRef = React.useRef<HTMLDivElement | null>(null);
+  const isSyncingRef = React.useRef(false);
+  const [scrollMetrics, setScrollMetrics] = React.useState({
+    hasOverflow: false,
+    contentWidth: 0,
+  });
+
+  const measureOverflow = React.useCallback(() => {
+    const el = tableScrollRef.current;
+    if (!el) return;
+    const hasOverflow = el.scrollWidth > el.clientWidth + 2;
+    const contentWidth = el.scrollWidth;
+    setScrollMetrics((prev) =>
+      prev.hasOverflow === hasOverflow && prev.contentWidth === contentWidth
+        ? prev
+        : { hasOverflow, contentWidth },
+    );
+  }, []);
+
+  React.useEffect(() => {
+    measureOverflow();
+    const el = tableScrollRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(measureOverflow);
+    observer.observe(el);
+    const tableEl = el.querySelector('table');
+    if (tableEl) observer.observe(tableEl);
+    return () => observer.disconnect();
+  }, [measureOverflow, columns.length, data.length, isLoading]);
+
+  const syncFromTop = React.useCallback(() => {
+    if (isSyncingRef.current) return;
+    const topEl = topScrollRef.current;
+    const tableEl = tableScrollRef.current;
+    if (!topEl || !tableEl) return;
+    isSyncingRef.current = true;
+    tableEl.scrollLeft = topEl.scrollLeft;
+    requestAnimationFrame(() => {
+      isSyncingRef.current = false;
+    });
+  }, []);
+
+  const syncFromTable = React.useCallback(() => {
+    if (isSyncingRef.current) return;
+    const topEl = topScrollRef.current;
+    const tableEl = tableScrollRef.current;
+    if (!topEl || !tableEl) return;
+    isSyncingRef.current = true;
+    topEl.scrollLeft = tableEl.scrollLeft;
+    requestAnimationFrame(() => {
+      isSyncingRef.current = false;
+    });
+  }, []);
+
+  const nudgeHorizontal = React.useCallback((delta: number) => {
+    const tableEl = tableScrollRef.current;
+    if (!tableEl) return;
+    tableEl.scrollBy({ left: delta, behavior: 'smooth' });
+  }, []);
+
   return (
     <Card className="overflow-hidden">
       {(onSearchChange || filters || actions) && (
@@ -93,7 +154,48 @@ export function ServerDataTable<T>({
         </div>
       )}
 
-      <div className="overflow-x-auto">
+      {scrollMetrics.hasOverflow && (
+        <div className="border-b border-border bg-muted/30 px-3 py-1.5 no-print">
+          <div className="mb-1 flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
+            <span className="font-semibold">
+              مرّر الجدول أفقياً لعرض باقي الأعمدة والإجراءات
+            </span>
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() => nudgeHorizontal(260)}
+                className="inline-flex items-center gap-0.5 rounded-md border border-border bg-card px-2 py-0.5 text-[11px] font-bold text-foreground hover:bg-accent"
+                title="التمرير لليمين"
+              >
+                <ChevronRight className="h-3.5 w-3.5" />
+                يمين
+              </button>
+              <button
+                type="button"
+                onClick={() => nudgeHorizontal(-260)}
+                className="inline-flex items-center gap-0.5 rounded-md border border-border bg-card px-2 py-0.5 text-[11px] font-bold text-foreground hover:bg-accent"
+                title="التمرير لليسار"
+              >
+                يسار
+                <ChevronLeft className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          </div>
+          <div
+            ref={topScrollRef}
+            onScroll={syncFromTop}
+            className="overflow-x-auto"
+          >
+            <div style={{ width: scrollMetrics.contentWidth, height: 1 }} />
+          </div>
+        </div>
+      )}
+
+      <div
+        ref={tableScrollRef}
+        onScroll={syncFromTable}
+        className="overflow-x-auto"
+      >
         <table className={cn('w-full min-w-full border-collapse text-right text-xs', tableClassName)}>
           <thead>
             <tr className="border-b border-border bg-muted/40 text-xs font-bold text-muted-foreground">
@@ -101,7 +203,7 @@ export function ServerDataTable<T>({
                 <th
                   key={col.key}
                   className={cn(
-                    'px-3.5 py-3 text-right text-xs font-bold text-muted-foreground whitespace-nowrap',
+                    'px-2.5 py-2.5 text-right text-xs font-bold text-muted-foreground whitespace-nowrap',
                     col.headerClassName,
                   )}
                 >
@@ -115,7 +217,7 @@ export function ServerDataTable<T>({
               Array.from({ length: 6 }).map((_, idx) => (
                 <tr key={idx} className="animate-pulse">
                   {columns.map((col) => (
-                    <td key={col.key} className="px-3.5 py-3 whitespace-nowrap">
+                    <td key={col.key} className="px-2.5 py-2 whitespace-nowrap">
                       <div className="h-4 w-3/4 rounded bg-muted" />
                     </td>
                   ))}
@@ -147,7 +249,7 @@ export function ServerDataTable<T>({
                     <td
                       key={col.key}
                       className={cn(
-                        'px-3.5 py-2.5 align-middle whitespace-nowrap text-xs',
+                        'px-2.5 py-2 align-middle whitespace-nowrap text-xs',
                         col.className,
                       )}
                     >

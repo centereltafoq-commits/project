@@ -4,7 +4,6 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Banknote,
   Building2,
-  Calculator,
   CalendarDays,
   GraduationCap,
   Lock,
@@ -74,11 +73,6 @@ export function FinancePage() {
   const canViewExpenses = canViewFullFinance || hasPermission(PERMISSIONS.FINANCE_EXPENSES);
   const canViewDailyLedger = canViewCollections || canViewPayouts || canViewExpenses;
   const canCloseMonth = hasPermission(PERMISSIONS.FINANCE_CLOSE_MONTH);
-  const canRecalculateMonth =
-    canViewFullFinance ||
-    hasPermission(PERMISSIONS.FINANCE_COLLECT_PAYMENT) ||
-    hasPermission(PERMISSIONS.FINANCE_PAYOUTS) ||
-    canCloseMonth;
 
   const allowedTabs = React.useMemo(() => {
     const list: string[] = [];
@@ -173,23 +167,6 @@ export function FinancePage() {
       (await apiClient.get('/finance/month-summary', { params: { yearMonth } })).data,
   });
 
-  const recalculateMutation = useMutation({
-    mutationFn: async () => apiClient.post('/finance/recalculate-month', { yearMonth }),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['finance'] });
-      queryClient.invalidateQueries({ queryKey: ['dashboard-summary'] });
-      queryClient.invalidateQueries({ queryKey: ['student-profile'] });
-      queryClient.invalidateQueries({ queryKey: ['teacher-profile'] });
-      queryClient.invalidateQueries({ queryKey: ['assistant-profile'] });
-      queryClient.invalidateQueries({ queryKey: ['report-data'] });
-      notify(
-        `تم إعادة احتساب السجلات المفتوحة لشهر ${formatYearMonthAr(yearMonth)} بنجاح`,
-        'success',
-      );
-    },
-    onError: (err) => notify(extractErrorMessage(err), 'error'),
-  });
-
   const closeMonthMutation = useMutation({
     mutationFn: async () => apiClient.post('/finance/close-month', { yearMonth }),
     onSuccess: () => {
@@ -243,19 +220,6 @@ export function FinancePage() {
               >
                 <UserSearch className="h-4 w-4" />
                 فحص سريع لطالب
-              </Button>
-            )}
-
-            {canRecalculateMonth && (
-              <Button
-                variant="outline"
-                disabled={summary?.isMonthClosed}
-                isLoading={recalculateMutation.isPending}
-                onClick={() => recalculateMutation.mutate()}
-                className="gap-1.5"
-              >
-                <Calculator className="h-4 w-4" />
-                إعادة احتساب الشهر
               </Button>
             )}
 
@@ -332,6 +296,15 @@ export function FinancePage() {
         </div>
       </div>
 
+      {/* ملحوظة قاعدة الاحتساب النقدي */}
+      <div className="flex items-start gap-2.5 rounded-xl border border-emerald-500/30 bg-emerald-500/[0.06] px-4 py-2.5 text-xs text-emerald-950 dark:text-emerald-200 no-print">
+        <Wallet className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+        <p className="leading-relaxed">
+          <strong className="font-extrabold">ملحوظة محاسبية:</strong> يتم احتساب إيرادات المجموعات، ونصيب المدرسين، ومستحقات السنتر بناءً على{' '}
+          <strong className="font-extrabold">المبالغ المحصّلة فعلياً فقط (التي دخلت الخزينة)</strong>، وتتحدث كل الأرقام تلقائياً فور تسجيل أي إيصال تحصيل.
+        </p>
+      </div>
+
       <div
         className={`grid grid-cols-1 gap-4 sm:grid-cols-2 no-print ${
           canViewFullFinance
@@ -372,7 +345,7 @@ export function FinancePage() {
           <StatCard
             title="مستحقات السنتر"
             value={formatCurrency(summary?.centerDues ?? summary?.netCenterProfit ?? 0)}
-            subtitle="إجمالي نصيب السنتر من اشتراكات المجموعات"
+            subtitle="نصيب السنتر من المحصّل الفعلي الذي دخل الخزينة"
             icon={Building2}
             tone="primary"
           />

@@ -5,7 +5,6 @@ import {
   Building2,
   CheckCircle2,
   Clock,
-  Pin,
 } from 'lucide-react';
 import { PERMISSIONS } from '@edu-center/shared';
 import { Badge, Button, Input, Modal, Select, useToast } from '@/design-system';
@@ -51,7 +50,6 @@ export function CalendarEventModal({
   const [startTime, setStartTime] = React.useState('16:00');
   const [endTime, setEndTime] = React.useState('18:00');
   const [topic, setTopic] = React.useState('');
-  const [pinToGroupSchedule, setPinToGroupSchedule] = React.useState(false);
   const [errorMsg, setErrorMsg] = React.useState<string | null>(null);
 
   React.useEffect(() => {
@@ -60,7 +58,6 @@ export function CalendarEventModal({
     setStartTime(event.startTime.slice(0, 5));
     setEndTime(event.endTime.slice(0, 5));
     setTopic(event.topic ?? '');
-    setPinToGroupSchedule(false);
     setErrorMsg(null);
   }, [event]);
 
@@ -77,22 +74,17 @@ export function CalendarEventModal({
         endTime,
         classroomId: classroomId || null,
         topic: topic.trim() || null,
-        pinToGroupSchedule,
+        pinToGroupSchedule: false,
         completeGroupAttendance,
         originalSlotStartTime: event.originalSlotStartTime ?? event.startTime,
       });
       return res.data as {
-        groupPinned: boolean;
         attendanceCompleted: boolean;
       };
     },
     onSuccess: (res) => {
-      if (res.attendanceCompleted && res.groupPinned) {
-        notify('تم حفظ القاعة وتثبيتها للمجموعة وتأكيد حضور المجموعة بنجاح');
-      } else if (res.attendanceCompleted) {
+      if (res.attendanceCompleted) {
         notify('تم حفظ القاعة والموعد وتأكيد حضور المجموعة بنجاح');
-      } else if (res.groupPinned) {
-        notify('تم حفظ حصة اليوم وتثبيت القاعة والموعد كجدول ثابت للمجموعة');
       } else {
         notify('تم حفظ قاعة وموعد حصة اليوم بنجاح');
       }
@@ -255,24 +247,6 @@ export function CalendarEventModal({
                 value={topic}
                 onChange={(e) => setTopic(e.target.value)}
               />
-
-              <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-border bg-muted/20 p-3 transition-colors hover:bg-muted/40">
-                <input
-                  type="checkbox"
-                  checked={pinToGroupSchedule}
-                  onChange={(e) => setPinToGroupSchedule(e.target.checked)}
-                  className="mt-0.5 h-4 w-4 rounded border-input accent-primary"
-                />
-                <div className="space-y-0.5">
-                  <div className="flex items-center gap-1.5 text-xs font-bold text-foreground">
-                    <Pin className="h-3.5 w-3.5 text-primary" />
-                    تثبيت هذه القاعة والموعد كجدول ثابت للمجموعة
-                  </div>
-                  <p className="text-[11px] text-muted-foreground">
-                    عند التفعيل، سيتم اعتماد هذه القاعة والتوقيت تلقائياً لنفس هذا اليوم في الأسابيع القادمة.
-                  </p>
-                </div>
-              </label>
 
               <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3">
                 <Button

@@ -88,7 +88,7 @@ export function StudentBillingTab({
         key: 'group',
         header: 'المجموعة',
         render: (r) => (
-          <div className="max-w-[200px]">
+          <div className="max-w-[155px]">
             <div className="font-semibold text-foreground text-xs truncate" title={r.groupName}>
               {r.groupName}
             </div>
@@ -100,14 +100,14 @@ export function StudentBillingTab({
       },
       {
         key: 'attendance',
-        header: 'حصص المجموعة / الحضور',
+        header: 'الحصص / الحضور',
         render: (r) => (
           <div className="text-xs space-y-0.5">
             <span className="font-bold text-foreground">
-              حساب المجموعة: {r.eligibleSessions} حصة
+              {r.eligibleSessions} حصة
             </span>
             <div className="text-[11px] text-muted-foreground">
-              متابعة: حضور {r.presentCount} • غياب {r.absentCount} • إذن {r.excusedCount}
+              حضور {r.presentCount} • غياب {r.absentCount} • إذن {r.excusedCount}
             </div>
           </div>
         ),
@@ -164,33 +164,33 @@ export function StudentBillingTab({
       cols.push({
         key: 'actions',
         header: 'إجراءات',
-        className: 'text-left pl-3',
+        className: 'text-left pl-2',
         render: (r) => (
-          <div className="flex items-center justify-end gap-1.5" onClick={(e) => e.stopPropagation()}>
+          <div className="flex items-center justify-end gap-1" onClick={(e) => e.stopPropagation()}>
             {onInspectStudent && (
               <Button
                 size="sm"
                 variant="outline"
-                className="h-8 gap-1 px-2.5 text-xs font-semibold"
+                className="h-8 gap-1 px-2 text-xs font-semibold"
                 title="فحص سريع لجميع شهور ومجموعات الطالب"
                 onClick={() => onInspectStudent(r.studentId)}
               >
                 <UserSearch className="h-3.5 w-3.5 text-primary" />
-                فحص
+                <span className="hidden 2xl:inline">فحص</span>
               </Button>
             )}
             {canCollect && (
               <Button
                 size="sm"
                 variant={r.remainingBalance > 0 ? 'primary' : 'outline'}
-                className="h-8 gap-1 px-3 text-xs font-semibold"
+                className="h-8 gap-1 px-2.5 text-xs font-semibold"
                 onClick={() => {
                   setSelectedRecord(r);
                   setCollectOpen(true);
                 }}
               >
                 <Banknote className="h-3.5 w-3.5" />
-                {r.isClosed ? 'تحصيل متأخرات' : 'تحصيل'}
+                {r.isClosed ? 'متأخرات' : 'تحصيل'}
               </Button>
             )}
           </div>
