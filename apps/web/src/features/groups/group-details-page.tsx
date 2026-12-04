@@ -29,6 +29,7 @@ import { SPLIT_METHOD_LABELS } from '../teachers/teachers.types';
 import { DeleteGroupModal } from './delete-group-modal';
 import { GroupFormModal } from './group-form-modal';
 import { GroupEnrollmentsSection } from './group-enrollments-section';
+import { GroupRevenueSummaryCard } from './components/group-revenue-summary-card';
 import { FULL_ABSENCE_POLICY_LABELS, GroupDetailData } from './groups.types';
 
 export function GroupDetailsPage() {
@@ -142,6 +143,8 @@ export function GroupDetailsPage() {
           />
         )}
       </div>
+
+      {canSeeSplit && <GroupRevenueSummaryCard group={group} />}
 
       <div className={`grid grid-cols-1 gap-4 ${canSeeSplit ? 'lg:grid-cols-3' : 'lg:grid-cols-2'}`}>
         <Card>

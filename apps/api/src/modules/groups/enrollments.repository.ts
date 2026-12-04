@@ -831,6 +831,94 @@ export class EnrollmentsRepository {
     }
   }
 
+  async getDeleteImpact(studentId: string, groupId: string) {
+    const [[paymentRow], [closedRow], [attendanceRow]] = await Promise.all([
+      this.db
+        .select({ total: count() })
+        .from(paymentAllocations)
+        .innerJoin(payments, eq(paymentAllocations.paymentId, payments.id))
+        .where(
+          and(
+            eq(payments.studentId, studentId),
+            eq(paymentAllocations.groupId, groupId),
+          ),
+        ),
+      this.db
+        .select({ total: count() })
+        .from(studentMonthlyRecords)
+        .where(
+          and(
+            eq(studentMonthlyRecords.studentId, studentId),
+            eq(studentMonthlyRecords.groupId, groupId),
+            eq(studentMonthlyRecords.isClosed, true),
+          ),
+        ),
+      this.db
+        .select({ total: count() })
+        .from(attendance)
+        .innerJoin(sessions, eq(attendance.sessionId, sessions.id))
+        .where(
+          and(
+            eq(attendance.studentId, studentId),
+            eq(sessions.groupId, groupId),
+          ),
+        ),
+    ]);
+
+    const paymentAllocationsCount = Number(paymentRow?.total ?? 0);
+    const closedRecordsCount = Number(closedRow?.total ?? 0);
+    const attendanceCount = Number(attendanceRow?.total ?? 0);
+
+    const reasons: string[] = [];
+    if (paymentAllocationsCount > 0) {
+      reasons.push(`مدفوعات مسجلة (${paymentAllocationsCount})`);
+    }
+    if (closedRecordsCount > 0) {
+      reasons.push(`شهور مالية مغلقة (${closedRecordsCount})`);
+    }
+    if (attendanceCount > 0) {
+      reasons.push(`سجلات حضور (${attendanceCount})`);
+    }
+
+    return {
+      canHardDelete: reasons.length === 0,
+      paymentAllocationsCount,
+      closedRecordsCount,
+      attendanceCount,
+      reasons,
+    };
+  }
+
+  async hardDeleteEnrollmentTx(enrollmentId: string, studentId: string, groupId: string) {
+    return this.db.transaction(async (tx) => {
+      await tx
+        .delete(studentMonthlyRecords)
+        .where(
+          and(
+            eq(studentMonthlyRecords.studentId, studentId),
+            eq(studentMonthlyRecords.groupId, groupId),
+            eq(studentMonthlyRecords.isClosed, false),
+          ),
+        );
+
+      await tx
+        .delete(studentMonthBillings)
+        .where(
+          and(
+            eq(studentMonthBillings.studentId, studentId),
+            eq(studentMonthBillings.groupId, groupId),
+          ),
+        );
+
+      const [deleted] = await tx
+        .delete(enrollments)
+        .where(eq(enrollments.id, enrollmentId))
+        .returning();
+
+      return deleted ?? null;
+    });
+  }
+
   private async assertStudentCanBeActivated(
     tx: Parameters<Parameters<DrizzleDatabase['transaction']>[0]>[0],
     groupId: string,

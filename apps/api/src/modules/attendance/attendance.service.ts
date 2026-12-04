@@ -20,6 +20,7 @@ import { MonthlySettlementService } from '../finance/monthly-settlement.service'
 import { AttendanceRepository } from './attendance.repository';
 import { RecordSessionAttendanceDto } from './dto/attendance-record.dto';
 import {
+  CompleteGroupForDateDto,
   CreateSessionDto,
   GenerateMonthSessionsDto,
   SessionQueryDto,
@@ -33,6 +34,8 @@ import {
 
 @Injectable()
 export class AttendanceService {
+  private readonly inFlightMonthSync = new Map<string, Promise<number>>();
+
   constructor(
     private readonly repository: AttendanceRepository,
     private readonly sheetRepository: SessionSheetRepository,
@@ -71,7 +74,96 @@ export class AttendanceService {
     };
   }
 
+  async ensureMonthSessionsForActiveGroups(yearMonth: string, groupId?: string): Promise<number> {
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(yearMonth)) {
+      return 0;
+    }
+
+    const lockKey = `${yearMonth}|${groupId ?? 'ALL'}`;
+    const existingTask = this.inFlightMonthSync.get(lockKey);
+    if (existingTask) {
+      return existingTask;
+    }
+
+    const task = this.runEnsureMonthSessions(yearMonth, groupId).finally(() => {
+      this.inFlightMonthSync.delete(lockKey);
+    });
+    this.inFlightMonthSync.set(lockKey, task);
+    return task;
+  }
+
+  private async runEnsureMonthSessions(yearMonth: string, groupId?: string): Promise<number> {
+    if (this.settlementService?.isMonthClosed) {
+      const closed = await this.settlementService.isMonthClosed(yearMonth);
+      if (closed) return 0;
+    }
+
+    if (!this.repository.findActiveGroupsWithScheduleSlots || !this.repository.findExistingSessionsKeysInMonth) {
+      return 0;
+    }
+
+    const activeGroups = await this.repository.findActiveGroupsWithScheduleSlots(groupId);
+    const scheduledGroups = activeGroups.filter(
+      (g) => Array.isArray(g.scheduleSlots) && g.scheduleSlots.length > 0,
+    );
+    if (scheduledGroups.length === 0) return 0;
+
+    const groupIds = scheduledGroups.map((g) => g.id);
+    const existing = await this.repository.findExistingSessionsKeysInMonth(yearMonth, groupIds);
+    const existingKeys = new Set(
+      existing.map((s) => `${s.groupId}|${s.sessionDate}|${s.startTime.slice(0, 5)}`),
+    );
+
+    const rowsToInsert: Array<{
+      groupId: string;
+      teacherId: string;
+      classroomId: string | null;
+      sessionDate: string;
+      yearMonth: string;
+      startTime: string;
+      endTime: string;
+      status: SessionStatus;
+    }> = [];
+
+    for (const group of scheduledGroups) {
+      let candidates;
+      try {
+        candidates = buildMonthSessionDates(yearMonth, group.scheduleSlots);
+      } catch {
+        continue;
+      }
+
+      for (const slot of candidates) {
+        const key = `${group.id}|${slot.sessionDate}|${slot.startTime.slice(0, 5)}`;
+        if (existingKeys.has(key)) continue;
+        existingKeys.add(key);
+        rowsToInsert.push({
+          groupId: group.id,
+          teacherId: group.primaryTeacherId,
+          classroomId: slot.classroomId ?? group.defaultClassroomId ?? null,
+          sessionDate: slot.sessionDate,
+          yearMonth: slot.yearMonth,
+          startTime: slot.startTime,
+          endTime: slot.endTime,
+          status: SessionStatus.SCHEDULED,
+        });
+      }
+    }
+
+    if (rowsToInsert.length === 0) return 0;
+
+    const inserted = await this.repository.insertSessionsBatch(rowsToInsert);
+    return inserted.length;
+  }
+
   async listSessions(query: SessionQueryDto) {
+    const targetYearMonth = query.sessionDate
+      ? query.sessionDate.slice(0, 7)
+      : query.yearMonth;
+    if (targetYearMonth) {
+      await this.ensureMonthSessionsForActiveGroups(targetYearMonth, query.groupId);
+    }
+
     const { rows, total, page, limit } = await this.repository.findSessionsPaginated(query);
     return createPaginatedResult(rows, total, page, limit);
   }
@@ -232,6 +324,10 @@ export class AttendanceService {
     const session = await this.repository.findSessionById(sessionId);
     if (!session) {
       throw new NotFoundException('الحصة المطلوبة غير موجودة');
+    }
+
+    if (session.status === SessionStatus.CANCELLED) {
+      throw new BadRequestException('لا يمكن تسجيل أو تعديل الحضور لحصة ملغاة');
     }
 
     if (this.settlementService) {
@@ -408,5 +504,75 @@ export class AttendanceService {
         progress.sessionSequenceInMonth !== null &&
         progress.sessionSequenceInMonth > progress.monthlySessionsCount,
     };
+  }
+
+  /**
+   * 1-step group attendance by group + date (defaults to today):
+   * finds or creates the group's session for that date and marks it COMPLETED
+   * without touching individual student attendance records.
+   */
+  async completeGroupForDate(dto: CompleteGroupForDateDto, actor: AuthenticatedUser) {
+    const now = new Date();
+    const todayIso = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    const sessionDate = dto.sessionDate || todayIso;
+    const yearMonth = sessionDate.slice(0, 7);
+
+    const group = await this.repository.findGroupById(dto.groupId);
+    if (!group) {
+      throw new NotFoundException('المجموعة المطلوبة غير موجودة');
+    }
+    if (!group.isActive) {
+      throw new BadRequestException('لا يمكن تسجيل حضور لمجموعة غير نشطة');
+    }
+
+    if (this.settlementService) {
+      await this.settlementService.assertMonthOpen(yearMonth);
+    }
+
+    await this.ensureMonthSessionsForActiveGroups(yearMonth, dto.groupId);
+
+    const existingSessions = await this.repository.findGroupSessionsOnDate(
+      dto.groupId,
+      sessionDate,
+    );
+
+    const scheduledSession = existingSessions.find((s) => s.status === SessionStatus.SCHEDULED);
+    if (scheduledSession) {
+      const completed = await this.completeGroupSession(scheduledSession.id, actor);
+      return { ...completed, alreadyCompleted: false };
+    }
+
+    const alreadyCompletedSession = existingSessions.find(
+      (s) => s.status === SessionStatus.COMPLETED,
+    );
+    if (alreadyCompletedSession) {
+      const completed = await this.completeGroupSession(alreadyCompletedSession.id, actor);
+      return { ...completed, alreadyCompleted: true };
+    }
+
+    const [y, m, d] = sessionDate.split('-').map(Number);
+    const dayOfWeek = new Date(y!, m! - 1, d!).getDay();
+    const slots = group.scheduleSlots ?? [];
+    const matchingSlot =
+      slots.find((s) => Number(s.dayOfWeek) === dayOfWeek) ?? slots[0];
+    const startTime = matchingSlot?.startTime ?? '16:00';
+    const endTime = matchingSlot?.endTime ?? '18:00';
+    const classroomId = matchingSlot?.classroomId ?? group.defaultClassroomId ?? null;
+
+    const created = await this.repository.createSession({
+      groupId: group.id,
+      teacherId: group.primaryTeacherId,
+      classroomId,
+      sessionDate,
+      yearMonth,
+      startTime,
+      endTime,
+      status: SessionStatus.SCHEDULED,
+      topic: null,
+      notes: 'حصة إضافية — تحضير مجموعة مباشر',
+    });
+
+    const completed = await this.completeGroupSession(created.id, actor);
+    return { ...completed, alreadyCompleted: false };
   }
 }

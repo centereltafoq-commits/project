@@ -44,6 +44,7 @@ describe('Attendance Module — Schedule Generation & Override Rules', () => {
       repo,
       sheetRepo,
       { record: vi.fn() } as unknown as AuditLogsService,
+      { invalidatePrefix: vi.fn() } as any,
     );
 
     await expect(
@@ -88,6 +89,7 @@ describe('Attendance Module — Schedule Generation & Override Rules', () => {
       repo,
       sheetRepo,
       { record: auditMock } as unknown as AuditLogsService,
+      { invalidatePrefix: vi.fn() } as any,
     );
 
     await service.recordSessionAttendance(

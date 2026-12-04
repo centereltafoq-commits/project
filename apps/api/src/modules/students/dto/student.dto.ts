@@ -132,3 +132,9 @@ export class UpdateStudentDto {
   @MaxLength(2000)
   notes?: string;
 }
+
+export class DeleteStudentQueryDto {
+  @IsOptional()
+  @IsString()
+  waiveDues?: string;
+}

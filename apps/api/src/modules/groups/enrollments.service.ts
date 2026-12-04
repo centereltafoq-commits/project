@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   Injectable,
   NotFoundException,
   Optional,
@@ -335,5 +336,54 @@ export class EnrollmentsService {
     } catch {}
 
     return result;
+  }
+
+  async deleteEnrollment(enrollmentId: string, actor: AuthenticatedUser) {
+    const existing = await this.enrollmentsRepository.findById(enrollmentId);
+    if (!existing) {
+      throw new NotFoundException('الاشتراك غير موجود');
+    }
+
+    const impact = await this.enrollmentsRepository.getDeleteImpact(
+      existing.studentId,
+      existing.groupId,
+    );
+
+    if (!impact.canHardDelete) {
+      throw new ConflictException(
+        `لا يمكن حذف الطالب نهائياً من المجموعة لوجود تاريخ مرتبط به (${impact.reasons.join('، ')}). استخدم زر «إنهاء» لإيقاف اشتراكه مع الحفاظ على الحسابات.`,
+      );
+    }
+
+    await this.enrollmentsRepository.hardDeleteEnrollmentTx(
+      enrollmentId,
+      existing.studentId,
+      existing.groupId,
+    );
+
+    await this.audit.record({
+      actorUserId: actor.id,
+      actorName: actor.fullName,
+      action: 'DELETE_ENROLLMENT',
+      entityType: 'ENROLLMENT',
+      entityId: enrollmentId,
+      beforeData: existing,
+    });
+
+    await this.recalculateAffectedMonths([existing.startDate, existing.endDate]);
+
+    try {
+      await Promise.all([
+        this.cache?.invalidatePrefix('dashboard:summary:'),
+        this.cache?.invalidatePrefix('reports:'),
+      ]);
+    } catch {}
+
+    return {
+      deleted: true,
+      enrollmentId,
+      studentId: existing.studentId,
+      groupId: existing.groupId,
+    };
   }
 }

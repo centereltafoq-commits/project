@@ -10,6 +10,7 @@ import {
   Download,
   PauseCircle,
   PlayCircle,
+  Trash2,
   Upload,
   UserPlus,
   XCircle,
@@ -41,6 +42,7 @@ import {
   getCurrentYearMonth,
 } from '@/lib/formatters';
 import { ActivatePastMonthModal } from './activate-past-month-modal';
+import { DeleteEnrollmentModal } from './delete-enrollment-modal';
 import { EndEnrollmentModal } from './end-enrollment-modal';
 import { SubscribeStudentModal } from './subscribe-student-modal';
 import { TransferStudentModal } from './transfer-student-modal';
@@ -161,6 +163,7 @@ export function GroupEnrollmentsSection({ group }: { group: GroupDetailData }) {
   const [statusFilter, setStatusFilter] = React.useState('');
   const [subscribeOpen, setSubscribeOpen] = React.useState(false);
   const [endingEnrollment, setEndingEnrollment] = React.useState<EnrollmentRow | null>(null);
+  const [deletingEnrollment, setDeletingEnrollment] = React.useState<EnrollmentRow | null>(null);
   const [transferringEnrollment, setTransferringEnrollment] =
     React.useState<EnrollmentRow | null>(null);
   const [activatePastMonthOpen, setActivatePastMonthOpen] = React.useState(false);
@@ -386,6 +389,16 @@ export function GroupEnrollmentsSection({ group }: { group: GroupDetailData }) {
                     استئناف
                   </Button>
                 )}
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="h-8 gap-1 border-rose-500/40 px-2.5 text-xs font-semibold text-rose-600 hover:bg-rose-500/10"
+                  onClick={() => setDeletingEnrollment(row)}
+                  title="حذف الطالب نهائياً من المجموعة"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  حذف
+                </Button>
               </div>
             ),
           },
@@ -563,6 +576,16 @@ export function GroupEnrollmentsSection({ group }: { group: GroupDetailData }) {
         sourceGroup={group}
         enrollment={transferringEnrollment}
         selectedYearMonth={yearMonth}
+      />
+
+      <DeleteEnrollmentModal
+        open={Boolean(deletingEnrollment)}
+        onOpenChange={(open) => {
+          if (!open) setDeletingEnrollment(null);
+        }}
+        enrollment={deletingEnrollment}
+        groupId={group.id}
+        groupName={group.name}
       />
 
       <ExcelImportModal

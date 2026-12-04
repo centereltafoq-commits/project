@@ -29,6 +29,7 @@ import { UploadAlarmSoundDto } from './dto/alarm-sound.dto';
 import { RecordSessionAttendanceDto } from './dto/attendance-record.dto';
 import { QrCheckInDto, QrLookupQueryDto } from './dto/qr-attendance.dto';
 import {
+  CompleteGroupForDateDto,
   CreateSessionDto,
   GenerateMonthSessionsDto,
   SessionQueryDto,
@@ -179,5 +180,14 @@ export class AttendanceController {
     @CurrentUser() actor: AuthenticatedUser,
   ) {
     return this.attendanceService.completeGroupSession(sessionId, actor);
+  }
+
+  @Post('groups/complete-date')
+  @RequireAnyPermissions(PERMISSIONS.ATTENDANCE_RECORD, PERMISSIONS.SESSIONS_MANAGE)
+  async completeGroupForDate(
+    @Body() dto: CompleteGroupForDateDto,
+    @CurrentUser() actor: AuthenticatedUser,
+  ) {
+    return this.attendanceService.completeGroupForDate(dto, actor);
   }
 }

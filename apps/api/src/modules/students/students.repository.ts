@@ -2,7 +2,15 @@ import { Inject, Injectable } from '@nestjs/common';
 import { EnrollmentStatus, StudentStatus } from '@edu-center/shared';
 import { and, asc, count, desc, eq, ilike, inArray, or, sql, SQL } from 'drizzle-orm';
 import { DRIZZLE_DB, DrizzleDatabase } from '../../database/database.module';
-import { enrollments, gradeLevels, students } from '../../database/schemas';
+import {
+  attendance,
+  enrollments,
+  gradeLevels,
+  payments,
+  studentMonthBillings,
+  studentMonthlyRecords,
+  students,
+} from '../../database/schemas';
 import { normalizePagination } from '../../common/utils/pagination.util';
 import { StudentQueryDto } from './dto/student.dto';
 import { StudentExportQueryDto } from './dto/student-excel.dto';
@@ -277,5 +285,50 @@ export class StudentsRepository {
       .where(eq(students.id, id))
       .returning();
     return updated ?? null;
+  }
+
+  async hardDeleteStudentTx(id: string): Promise<{
+    deleted: typeof students.$inferSelect | null;
+    affectedYearMonths: string[];
+  }> {
+    return this.db.transaction(async (tx) => {
+      const [recordMonths, paymentMonths, billingMonths] = await Promise.all([
+        tx
+          .selectDistinct({ yearMonth: studentMonthlyRecords.yearMonth })
+          .from(studentMonthlyRecords)
+          .where(eq(studentMonthlyRecords.studentId, id)),
+        tx
+          .selectDistinct({ yearMonth: payments.yearMonth })
+          .from(payments)
+          .where(eq(payments.studentId, id)),
+        tx
+          .selectDistinct({ yearMonth: studentMonthBillings.yearMonth })
+          .from(studentMonthBillings)
+          .where(eq(studentMonthBillings.studentId, id)),
+      ]);
+
+      const affectedSet = new Set<string>();
+      for (const r of [...recordMonths, ...paymentMonths, ...billingMonths]) {
+        if (r.yearMonth) affectedSet.add(r.yearMonth);
+      }
+
+      // Delete all child rows referencing students.id (onDelete: 'restrict') in safe order.
+      // Note: payment_allocations cascades automatically when payments rows are deleted.
+      await tx.delete(payments).where(eq(payments.studentId, id));
+      await tx.delete(studentMonthlyRecords).where(eq(studentMonthlyRecords.studentId, id));
+      await tx.delete(studentMonthBillings).where(eq(studentMonthBillings.studentId, id));
+      await tx.delete(attendance).where(eq(attendance.studentId, id));
+      await tx.delete(enrollments).where(eq(enrollments.studentId, id));
+
+      const [deleted] = await tx
+        .delete(students)
+        .where(eq(students.id, id))
+        .returning();
+
+      return {
+        deleted: deleted ?? null,
+        affectedYearMonths: Array.from(affectedSet),
+      };
+    });
   }
 }

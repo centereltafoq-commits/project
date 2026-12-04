@@ -286,6 +286,22 @@ export class GroupsRepository {
       .where(and(...conditions));
   }
 
+  async findActiveGroupsWithSlots(excludeGroupId?: string) {
+    const conditions: SQL[] = [eq(groups.isActive, true)];
+    if (excludeGroupId) {
+      conditions.push(ne(groups.id, excludeGroupId));
+    }
+
+    return this.db
+      .select({
+        id: groups.id,
+        name: groups.name,
+        scheduleSlots: groups.scheduleSlots,
+      })
+      .from(groups)
+      .where(and(...conditions));
+  }
+
   async findAllForExport(query: GroupExportQueryDto) {
     const whereClause = this.buildWhereClause(query);
     const activeStudentsSq = this.getActiveStudentsCountSubquery();

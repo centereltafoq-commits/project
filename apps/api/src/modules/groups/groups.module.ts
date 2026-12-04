@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { AttendanceModule } from '../attendance/attendance.module';
 import { FinanceModule } from '../finance/finance.module';
 import { GroupsRepository } from './groups.repository';
 import { GroupsMutationRepository } from './groups-mutation.repository';
@@ -10,7 +11,7 @@ import { EnrollmentsService } from './enrollments.service';
 import { GroupsController } from './groups.controller';
 
 @Module({
-  imports: [FinanceModule],
+  imports: [FinanceModule, AttendanceModule],
   controllers: [GroupsController],
   providers: [
     GroupsRepository,

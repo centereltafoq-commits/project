@@ -369,6 +369,57 @@ export class AttendanceRepository {
       .where(and(eq(sessions.groupId, groupId), eq(sessions.yearMonth, yearMonth)));
   }
 
+  async findActiveGroupsWithScheduleSlots(groupId?: string) {
+    const conditions: SQL[] = [eq(groups.isActive, true)];
+    if (groupId) {
+      conditions.push(eq(groups.id, groupId));
+    }
+
+    return this.db
+      .select({
+        id: groups.id,
+        primaryTeacherId: groups.primaryTeacherId,
+        defaultClassroomId: groups.defaultClassroomId,
+        scheduleSlots: groups.scheduleSlots,
+      })
+      .from(groups)
+      .where(and(...conditions));
+  }
+
+  async findExistingSessionsKeysInMonth(yearMonth: string, groupIds: string[]) {
+    if (groupIds.length === 0) return [];
+    return this.db
+      .select({
+        groupId: sessions.groupId,
+        sessionDate: sessions.sessionDate,
+        startTime: sessions.startTime,
+      })
+      .from(sessions)
+      .where(and(eq(sessions.yearMonth, yearMonth), inArray(sessions.groupId, groupIds)));
+  }
+
+  async findGroupSessionsOnDate(groupId: string, sessionDate: string) {
+    return this.db
+      .select({
+        id: sessions.id,
+        groupId: sessions.groupId,
+        sessionDate: sessions.sessionDate,
+        yearMonth: sessions.yearMonth,
+        startTime: sessions.startTime,
+        endTime: sessions.endTime,
+        status: sessions.status,
+      })
+      .from(sessions)
+      .where(
+        and(
+          eq(sessions.groupId, groupId),
+          eq(sessions.sessionDate, sessionDate),
+          ne(sessions.status, SessionStatus.CANCELLED),
+        ),
+      )
+      .orderBy(asc(sessions.startTime));
+  }
+
   async checkSessionConflicts(params: {
     date: string;
     startTime: string;

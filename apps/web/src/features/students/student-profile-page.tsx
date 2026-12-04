@@ -10,6 +10,7 @@ import {
   Edit3,
   Phone,
   QrCode,
+  Trash2,
   UserCheck,
   Wallet,
 } from 'lucide-react';
@@ -36,6 +37,7 @@ import { PERMISSIONS } from '@edu-center/shared';
 import { useAuth } from '@/features/auth/auth-context';
 import { useCenterSettings } from '@/features/settings/center-settings-context';
 import { printStudentQrCard } from '@/lib/print-service';
+import { DeleteStudentModal } from './delete-student-modal';
 import { StudentFormModal } from './student-form-modal';
 import { StudentMonthsExplorer } from './components/student-months-explorer';
 import {
@@ -63,11 +65,13 @@ export function StudentProfilePage() {
   const { hasPermission } = useAuth();
   const { settings } = useCenterSettings();
   const canUpdate = hasPermission(PERMISSIONS.STUDENTS_UPDATE);
+  const canDelete = hasPermission(PERMISSIONS.STUDENTS_ARCHIVE);
   const canCollectPayment = hasPermission(PERMISSIONS.FINANCE_COLLECT_PAYMENT);
   const canViewFinance = hasPermission(PERMISSIONS.FINANCE_VIEW) || canCollectPayment;
 
   const [yearMonth, setYearMonth] = React.useState(getCurrentYearMonth());
   const [editOpen, setEditOpen] = React.useState(false);
+  const [deleteOpen, setDeleteOpen] = React.useState(false);
   const [collectOpen, setCollectOpen] = React.useState(false);
   const [collectTarget, setCollectTarget] = React.useState<PresetStudentPaymentTarget | null>(null);
   const [activeReceipt, setActiveReceipt] = React.useState<PaymentRow | null>(null);
@@ -140,6 +144,16 @@ export function StudentProfilePage() {
               <Button variant="outline" onClick={() => setEditOpen(true)}>
                 <Edit3 className="h-4 w-4" />
                 تعديل البيانات
+              </Button>
+            )}
+            {canDelete && (
+              <Button
+                variant="outline"
+                className="gap-1.5 border-rose-500/40 text-rose-600 hover:bg-rose-500/10"
+                onClick={() => setDeleteOpen(true)}
+              >
+                <Trash2 className="h-4 w-4" />
+                حذف الطالب
               </Button>
             )}
             <Button variant="ghost" onClick={() => navigate('/students')}>
@@ -279,6 +293,13 @@ export function StudentProfilePage() {
       </Tabs>
 
       <StudentFormModal open={editOpen} onOpenChange={setEditOpen} student={student} />
+
+      <DeleteStudentModal
+        open={deleteOpen}
+        onOpenChange={setDeleteOpen}
+        student={student}
+        onDeleted={() => navigate('/students')}
+      />
 
       <CollectPaymentModal
         open={collectOpen}

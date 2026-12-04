@@ -21,7 +21,12 @@ import {
   RequirePermissions,
 } from '../../common/decorators/permissions.decorator';
 import type { UploadedMulterFile } from '../../common/types/multer.types';
-import { CreateGroupDto, GroupQueryDto, UpdateGroupDto } from './dto/group.dto';
+import {
+  CheckGroupSlotsConcurrencyDto,
+  CreateGroupDto,
+  GroupQueryDto,
+  UpdateGroupDto,
+} from './dto/group.dto';
 import {
   GroupExcelCommitDto,
   GroupExcelImportOptionsDto,
@@ -70,6 +75,16 @@ export class GroupsController {
   )
   async getLookups(@CurrentUser() actor: AuthenticatedUser) {
     return this.groupsService.getLookups(actor);
+  }
+
+  @Post('check-slot-conflicts')
+  @RequireAnyPermissions(
+    PERMISSIONS.GROUPS_MANAGE,
+    PERMISSIONS.GROUPS_VIEW,
+    PERMISSIONS.CLASSROOMS_MANAGE,
+  )
+  async checkSlotConcurrency(@Body() dto: CheckGroupSlotsConcurrencyDto) {
+    return this.groupsService.checkSlotConcurrency(dto.slots, dto.excludeGroupId);
   }
 
   @Get('import/template')
@@ -137,6 +152,15 @@ export class GroupsController {
     @CurrentUser() actor: AuthenticatedUser,
   ) {
     return this.enrollmentsService.updateEnrollment(enrollmentId, dto, actor);
+  }
+
+  @Delete('enrollments/:enrollmentId')
+  @RequirePermissions(PERMISSIONS.ENROLLMENTS_MANAGE)
+  async deleteEnrollment(
+    @Param('enrollmentId', ParseUUIDPipe) enrollmentId: string,
+    @CurrentUser() actor: AuthenticatedUser,
+  ) {
+    return this.enrollmentsService.deleteEnrollment(enrollmentId, actor);
   }
 
   @Get(':groupId/enrollments/active-student-ids')

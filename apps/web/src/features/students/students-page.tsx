@@ -9,6 +9,7 @@ import {
   Plus,
   QrCode,
   RotateCcw,
+  Trash2,
   Upload,
   UserCheck,
   Users,
@@ -35,6 +36,7 @@ import { formatDateAr } from '@/lib/formatters';
 import { printStudentQrCard } from '@/lib/print-service';
 import { GradeLevelsModal } from '../grade-levels/grade-levels-modal';
 import { useGradeLevels } from '../grade-levels/use-grade-levels';
+import { DeleteStudentModal } from './delete-student-modal';
 import { StudentFormModal } from './student-form-modal';
 import { StudentQuickViewModal } from './components/student-quick-view-modal';
 import { StudentQrPdfModal } from './components/student-qr-pdf-modal';
@@ -52,6 +54,7 @@ export function StudentsPage() {
   const { settings } = useCenterSettings();
   const canCreate = hasPermission(PERMISSIONS.STUDENTS_CREATE);
   const canUpdate = hasPermission(PERMISSIONS.STUDENTS_UPDATE);
+  const canDelete = hasPermission(PERMISSIONS.STUDENTS_ARCHIVE);
   const canExport =
     hasPermission(PERMISSIONS.STUDENTS_VIEW) && hasPermission(PERMISSIONS.REPORTS_EXPORT);
   const canManageGradeLevels = hasPermission(PERMISSIONS.GROUPS_MANAGE);
@@ -67,6 +70,7 @@ export function StudentsPage() {
   const [importModalOpen, setImportModalOpen] = React.useState(false);
   const [isExporting, setIsExporting] = React.useState(false);
   const [editingStudent, setEditingStudent] = React.useState<StudentRow | null>(null);
+  const [deletingStudent, setDeletingStudent] = React.useState<StudentRow | null>(null);
   const [quickViewStudent, setQuickViewStudent] = React.useState<StudentRow | null>(null);
   const [quickViewOpen, setQuickViewOpen] = React.useState(false);
   const [gradeLevelsModalOpen, setGradeLevelsModalOpen] = React.useState(false);
@@ -216,6 +220,18 @@ export function StudentsPage() {
             >
               <Edit3 className="h-3.5 w-3.5" />
               تعديل
+            </Button>
+          )}
+          {canDelete && (
+            <Button
+              size="sm"
+              variant="ghost"
+              className="h-8 gap-1 px-2.5 text-xs text-rose-600 hover:bg-rose-500/10 hover:text-rose-700"
+              title="حذف الطالب نهائياً من النظام"
+              onClick={() => setDeletingStudent(row)}
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              حذف
             </Button>
           )}
         </div>
@@ -470,6 +486,14 @@ export function StudentsPage() {
         open={modalOpen}
         onOpenChange={setModalOpen}
         student={editingStudent}
+      />
+
+      <DeleteStudentModal
+        open={Boolean(deletingStudent)}
+        onOpenChange={(open) => {
+          if (!open) setDeletingStudent(null);
+        }}
+        student={deletingStudent}
       />
 
       <StudentQuickViewModal

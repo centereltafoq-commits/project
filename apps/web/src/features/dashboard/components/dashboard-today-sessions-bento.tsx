@@ -141,7 +141,7 @@ export function DashboardTodaySessionsBento({
           <div className="flex flex-col items-center justify-center px-6 py-12 text-center text-sm text-muted-foreground">
             <Sparkles className="mb-2 h-8 w-8 text-muted-foreground/40" />
             <p className="font-semibold text-foreground">لا توجد حصص مجدولة لهذا اليوم</p>
-            <p className="mt-1 text-xs">يمكنك توليد جدول الشهر أو إضافة حصة مفردة من شاشة الحضور.</p>
+            <p className="mt-1 text-xs">تتولد الحصص تلقائياً بناءً على المواعيد الأسبوعية للمجموعات النشطة، أو يمكنك تحضير أي مجموعة مباشرة من شاشة الحضور.</p>
           </div>
         ) : filteredSessions.length === 0 ? (
           <div className="px-6 py-10 text-center text-xs text-muted-foreground">

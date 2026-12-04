@@ -63,3 +63,12 @@ export class GenerateMonthSessionsDto {
   @Matches(/^\d{4}-(0[1-9]|1[0-2])$/, { message: 'صيغة الشهر يجب أن تكون YYYY-MM' })
   yearMonth: string;
 }
+
+export class CompleteGroupForDateDto {
+  @IsUUID('4', { message: 'معرف المجموعة مطلوب' })
+  groupId: string;
+
+  @IsOptional()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/, { message: 'تاريخ الحصة يجب أن يكون بصيغة YYYY-MM-DD' })
+  sessionDate?: string;
+}

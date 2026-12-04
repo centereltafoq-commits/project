@@ -1,7 +1,8 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import { PERMISSIONS, SystemRole } from '@edu-center/shared';
 import { CacheService } from '../../common/cache/cache.module';
 import { AuthenticatedUser } from '../../common/decorators/current-user.decorator';
+import { AttendanceService } from '../attendance/attendance.service';
 import { DashboardRepository } from './dashboard.repository';
 import { DashboardSummaryResponse } from './dashboard.types';
 
@@ -12,6 +13,7 @@ export class DashboardService {
   constructor(
     private readonly dashboardRepo: DashboardRepository,
     private readonly cache: CacheService,
+    @Optional() private readonly attendanceService?: AttendanceService,
   ) {}
 
   async getSummary(yearMonth?: string, actor?: AuthenticatedUser): Promise<DashboardSummaryResponse> {
@@ -24,6 +26,9 @@ export class DashboardService {
     const cacheKey = `dashboard:summary:${effectiveMonth}:${todayDate}:${timeMinuteBucket.slice(0, 4)}`;
     let summary = await this.cache.get<DashboardSummaryResponse>(cacheKey);
     if (!summary) {
+      if (this.attendanceService?.ensureMonthSessionsForActiveGroups) {
+        await this.attendanceService.ensureMonthSessionsForActiveGroups(effectiveMonth);
+      }
       summary = await this.dashboardRepo.fetchExecutiveSummary(
         effectiveMonth,
         todayDate,

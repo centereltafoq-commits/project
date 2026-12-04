@@ -173,6 +173,7 @@ describe('AttendanceQrService (Reception QR Scanner & Mandatory Payment Gate)', 
         groupsCount: 1,
         paymentsCount: 1,
         isClosed: false,
+        groups: [],
       },
       {
         yearMonth: '2026-10',
@@ -187,6 +188,7 @@ describe('AttendanceQrService (Reception QR Scanner & Mandatory Payment Gate)', 
         groupsCount: 1,
         paymentsCount: 1,
         isClosed: true,
+        groups: [],
       },
     ]);
 

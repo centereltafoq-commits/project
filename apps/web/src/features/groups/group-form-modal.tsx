@@ -16,6 +16,7 @@ import {
 import {
   AssistantDraftLink,
   GroupScheduleAssistantsEditor,
+  GroupSlotConcurrencyWarningItem,
 } from './group-schedule-assistants-editor';
 import { GroupDetailData, GroupScheduleSlotItem } from './groups.types';
 
@@ -153,6 +154,34 @@ export function GroupFormModal({ open, onOpenChange, group }: GroupFormModalProp
     }
   }, [group, open, defaultGrade, form.gradeLevel]);
 
+  const normalizedSlotsForCheck = React.useMemo(
+    () =>
+      slots
+        .filter((s) => s.startTime && s.endTime && s.startTime.slice(0, 5) < s.endTime.slice(0, 5))
+        .map((s) => ({
+          dayOfWeek: Number(s.dayOfWeek),
+          startTime: s.startTime.slice(0, 5),
+          endTime: s.endTime.slice(0, 5),
+        })),
+    [slots],
+  );
+
+  const { data: slotCheckData } = useQuery<{
+    limit: number;
+    hasWarnings: boolean;
+    warnings: GroupSlotConcurrencyWarningItem[];
+  }>({
+    queryKey: ['group-slot-concurrency-check', group?.id ?? 'new', normalizedSlotsForCheck],
+    enabled: open && form.isActive && normalizedSlotsForCheck.length > 0,
+    queryFn: async () =>
+      (
+        await apiClient.post('/groups/check-slot-conflicts', {
+          slots: normalizedSlotsForCheck,
+          ...(group?.id ? { excludeGroupId: group.id } : {}),
+        })
+      ).data,
+  });
+
   const mutation = useMutation({
     mutationFn: async () => {
       const payload = {
@@ -195,9 +224,10 @@ export function GroupFormModal({ open, onOpenChange, group }: GroupFormModalProp
         ? apiClient.patch(`/groups/${group.id}`, payload)
         : apiClient.post('/groups', payload);
     },
-    onSuccess: () => {
+    onSuccess: (res) => {
       queryClient.invalidateQueries({ queryKey: ['groups'] });
       queryClient.invalidateQueries({ queryKey: ['groups-lookups'] });
+      queryClient.invalidateQueries({ queryKey: ['attendance-sessions'] });
       queryClient.invalidateQueries({ queryKey: ['classroom-unallocated-groups'] });
       queryClient.invalidateQueries({ queryKey: ['classroom-allocated-groups'] });
       queryClient.invalidateQueries({ queryKey: ['dashboard-summary'] });
@@ -206,6 +236,10 @@ export function GroupFormModal({ open, onOpenChange, group }: GroupFormModalProp
       queryClient.invalidateQueries({ queryKey: ['teacher-profile'] });
       queryClient.invalidateQueries({ queryKey: ['assistant-profile'] });
       if (group) queryClient.invalidateQueries({ queryKey: ['group-detail', group.id] });
+      const scheduleWarnings = (res?.data?.scheduleWarnings ?? []) as GroupSlotConcurrencyWarningItem[];
+      if (scheduleWarnings.length > 0) {
+        notify(scheduleWarnings[0]!.message, 'info');
+      }
       notify(isEdit ? 'تم تحديث بيانات المجموعة والسياسة المالية' : 'تم إنشاء المجموعة بنجاح');
       onOpenChange(false);
     },
@@ -329,6 +363,7 @@ export function GroupFormModal({ open, onOpenChange, group }: GroupFormModalProp
         <GroupScheduleAssistantsEditor
           slots={slots}
           onSlotsChange={setSlots}
+          slotWarnings={slotCheckData?.warnings ?? []}
           assistantLinks={assistantLinks}
           onAssistantLinksChange={setAssistantLinks}
           assistantOptions={(lookupsData?.assistants ?? []).map((a) => ({

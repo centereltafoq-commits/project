@@ -190,6 +190,7 @@ export function App() {
                     <PermissionGuardRoute
                       anyPermissions={[
                         PERMISSIONS.ATTENDANCE_VIEW,
+                        PERMISSIONS.ATTENDANCE_RECORD,
                         PERMISSIONS.SESSIONS_VIEW,
                       ]}
                     >

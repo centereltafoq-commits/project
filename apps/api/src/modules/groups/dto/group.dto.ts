@@ -187,3 +187,14 @@ export class UpdateGroupDto {
   @Type(() => GroupAssistantAssignmentDto)
   assistants?: GroupAssistantAssignmentDto[];
 }
+
+export class CheckGroupSlotsConcurrencyDto {
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => GroupScheduleSlotDto)
+  slots: GroupScheduleSlotDto[];
+
+  @IsOptional()
+  @IsUUID('4', { message: 'معرف المجموعة غير صالح' })
+  excludeGroupId?: string;
+}

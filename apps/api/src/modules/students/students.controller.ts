@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   Param,
   ParseUUIDPipe,
@@ -22,6 +23,7 @@ import {
 import type { UploadedMulterFile } from '../../common/types/multer.types';
 import {
   CreateStudentDto,
+  DeleteStudentQueryDto,
   StudentProfileQueryDto,
   StudentQueryDto,
   UpdateStudentDto,
@@ -124,6 +126,23 @@ export class StudentsController {
   @RequirePermissions(PERMISSIONS.STUDENTS_CREATE)
   async create(@Body() dto: CreateStudentDto, @CurrentUser() actor: AuthenticatedUser) {
     return this.studentsService.create(dto, actor);
+  }
+
+  @Get(':id/delete-check')
+  @RequirePermissions(PERMISSIONS.STUDENTS_ARCHIVE)
+  async getDeleteCheck(@Param('id', ParseUUIDPipe) id: string) {
+    return this.studentsService.getDeleteCheck(id);
+  }
+
+  @Delete(':id')
+  @RequirePermissions(PERMISSIONS.STUDENTS_ARCHIVE)
+  async deleteStudent(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Query() query: DeleteStudentQueryDto,
+    @CurrentUser() actor: AuthenticatedUser,
+  ) {
+    const waiveDues = query.waiveDues === 'true' || query.waiveDues === '1';
+    return this.studentsService.deleteStudent(id, waiveDues, actor);
   }
 
   @Patch(':id/archive')

@@ -2,7 +2,7 @@ import * as React from 'react';
 import { CompleteGroupSessionButton } from './complete-group-session-button';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CheckCheck, Printer, Save, Search } from 'lucide-react';
-import { AttendanceStatus, PERMISSIONS } from '@edu-center/shared';
+import { AttendanceStatus, PERMISSIONS, SessionStatus } from '@edu-center/shared';
 import { Badge, Button, Input, Modal, useToast } from '@/design-system';
 import { useAuth } from '@/features/auth/auth-context';
 import { useCenterSettings } from '@/features/settings/center-settings-context';
@@ -40,7 +40,8 @@ export function SessionSheetModal({ sessionId, onClose }: SessionSheetModalProps
   });
 
   const isMonthClosed = Boolean(data?.isMonthClosed);
-  const isSheetEditable = canRecord && !isMonthClosed;
+  const isCancelled = data?.session.status === SessionStatus.CANCELLED;
+  const isSheetEditable = canRecord && !isMonthClosed && !isCancelled;
 
   React.useEffect(() => {
     setSaveError(null);
@@ -74,6 +75,9 @@ export function SessionSheetModal({ sessionId, onClose }: SessionSheetModalProps
 
   const saveMutation = useMutation({
     mutationFn: async () => {
+      if (isCancelled) {
+        throw new Error('هذه الحصة ملغاة ولا يمكن تسجيل أو تعديل الحضور عليها.');
+      }
       if (isMonthClosed) {
         throw new Error(
           `الشهر المالي (${data?.session.yearMonth}) مغلق نهائياً ولا يمكن حفظ أو تعديل الحضور فيه.`,
@@ -151,6 +155,15 @@ export function SessionSheetModal({ sessionId, onClose }: SessionSheetModalProps
         </div>
       ) : (
         <div className="space-y-4">
+          {isCancelled && (
+            <div
+              role="alert"
+              className="rounded-xl border border-rose-300 bg-rose-50 px-3.5 py-2.5 text-xs font-semibold text-rose-800 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300"
+            >
+              هذه الحصة ملغاة — العرض للقراءة فقط ولا يمكن تسجيل أو تعديل الحضور عليها.
+            </div>
+          )}
+
           {isMonthClosed && (
             <div
               role="alert"
@@ -302,12 +315,12 @@ export function SessionSheetModal({ sessionId, onClose }: SessionSheetModalProps
               {canRecord && (
                 <Button
                   type="button"
-                  disabled={Object.keys(draft).length === 0 || isMonthClosed}
+                  disabled={Object.keys(draft).length === 0 || isMonthClosed || isCancelled}
                   isLoading={saveMutation.isPending}
                   onClick={() => saveMutation.mutate()}
                 >
                   <Save className="h-4 w-4" />
-                  {isMonthClosed ? 'الشهر مغلق' : 'حفظ كشف الحضور'}
+                  {isCancelled ? 'الحصة ملغاة' : isMonthClosed ? 'الشهر مغلق' : 'حفظ كشف الحضور'}
                 </Button>
               )}
             </div>

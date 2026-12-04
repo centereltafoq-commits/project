@@ -43,6 +43,7 @@ import { useGradeLevels } from '../grade-levels/use-grade-levels';
 import { BulkActivateGroupsMonthModal } from './bulk-activate-groups-month-modal';
 import { DeleteGroupModal } from './delete-group-modal';
 import { GroupFormModal } from './group-form-modal';
+import { calculateGroupRevenueBreakdown } from './group-revenue.helper';
 import { GroupQuickViewModal } from './components/group-quick-view-modal';
 import { GroupDetailData, GroupRow, GroupsSummary } from './groups.types';
 
@@ -52,6 +53,7 @@ export function GroupsPage() {
   const { hasPermission } = useAuth();
   const canManageGroups = hasPermission(PERMISSIONS.GROUPS_MANAGE);
   const canDeleteGroups = hasPermission(PERMISSIONS.GROUPS_DELETE);
+  const canSeeSplit = hasPermission(PERMISSIONS.FINANCE_VIEW) || canManageGroups;
   const canBulkActivatePastMonth =
     canManageGroups ||
     hasPermission(PERMISSIONS.ENROLLMENTS_MANAGE) ||
@@ -119,8 +121,8 @@ export function GroupsPage() {
     {
       key: 'name',
       header: 'المجموعة',
-      className: 'w-[23%] min-w-[150px] px-2.5 truncate',
-      headerClassName: 'w-[23%] min-w-[150px] px-2.5',
+      className: canSeeSplit ? 'w-[18%] min-w-[135px] px-2.5 truncate' : 'w-[23%] min-w-[150px] px-2.5 truncate',
+      headerClassName: canSeeSplit ? 'w-[18%] min-w-[135px] px-2.5' : 'w-[23%] min-w-[150px] px-2.5',
       render: (row) => (
         <div onClick={() => navigate(`/groups/${row.id}`)} className="truncate">
           <p
@@ -138,8 +140,8 @@ export function GroupsPage() {
     {
       key: 'subjectGrade',
       header: 'المادة والصف',
-      className: 'w-[14%] min-w-[100px] px-2.5 truncate',
-      headerClassName: 'w-[14%] min-w-[100px] px-2.5',
+      className: canSeeSplit ? 'w-[11%] min-w-[90px] px-2 truncate' : 'w-[14%] min-w-[100px] px-2.5 truncate',
+      headerClassName: canSeeSplit ? 'w-[11%] min-w-[90px] px-2' : 'w-[14%] min-w-[100px] px-2.5',
       render: (row) => (
         <div className="truncate">
           <p className="font-semibold text-foreground text-xs leading-snug truncate" title={row.subject}>
@@ -154,8 +156,8 @@ export function GroupsPage() {
     {
       key: 'teacher',
       header: 'المدرس الأساسي',
-      className: 'w-[14%] min-w-[100px] px-2.5 truncate',
-      headerClassName: 'w-[14%] min-w-[100px] px-2.5',
+      className: canSeeSplit ? 'w-[11%] min-w-[90px] px-2 truncate' : 'w-[14%] min-w-[100px] px-2.5 truncate',
+      headerClassName: canSeeSplit ? 'w-[11%] min-w-[90px] px-2' : 'w-[14%] min-w-[100px] px-2.5',
       render: (row) => (
         <span
           className="font-semibold text-foreground text-xs truncate block"
@@ -168,8 +170,8 @@ export function GroupsPage() {
     {
       key: 'schedule',
       header: 'المواعيد والقاعة',
-      className: 'w-[15%] min-w-[110px] px-2.5 truncate',
-      headerClassName: 'w-[15%] min-w-[110px] px-2.5',
+      className: canSeeSplit ? 'w-[12%] min-w-[100px] px-2 truncate' : 'w-[15%] min-w-[110px] px-2.5 truncate',
+      headerClassName: canSeeSplit ? 'w-[12%] min-w-[100px] px-2' : 'w-[15%] min-w-[110px] px-2.5',
       render: (row) => {
         const slotsCount = row.scheduleSlots?.length ?? 0;
         const daysText = row.scheduleSlots?.length
@@ -199,8 +201,8 @@ export function GroupsPage() {
     {
       key: 'students',
       header: 'المشتركون',
-      className: 'w-[9%] min-w-[70px] whitespace-nowrap text-center px-1.5',
-      headerClassName: 'w-[9%] min-w-[70px] text-center px-1.5',
+      className: canSeeSplit ? 'w-[7%] min-w-[65px] whitespace-nowrap text-center px-1' : 'w-[9%] min-w-[70px] whitespace-nowrap text-center px-1.5',
+      headerClassName: canSeeSplit ? 'w-[7%] min-w-[65px] text-center px-1' : 'w-[9%] min-w-[70px] text-center px-1.5',
       render: (row) => (
         <Badge
           variant={row.activeStudentsCount >= row.maxStudents ? 'danger' : 'purple'}
@@ -213,8 +215,8 @@ export function GroupsPage() {
     {
       key: 'monthlyPrice',
       header: 'الاشتراك',
-      className: 'w-[9%] min-w-[75px] whitespace-nowrap px-2',
-      headerClassName: 'w-[9%] min-w-[75px] px-2',
+      className: canSeeSplit ? 'w-[8%] min-w-[70px] whitespace-nowrap px-1.5' : 'w-[9%] min-w-[75px] whitespace-nowrap px-2',
+      headerClassName: canSeeSplit ? 'w-[8%] min-w-[70px] px-1.5' : 'w-[9%] min-w-[75px] px-2',
       render: (row) => (
         <div>
           <p className="font-bold text-foreground text-xs">{formatCurrency(row.monthlyPrice)}</p>
@@ -224,6 +226,45 @@ export function GroupsPage() {
         </div>
       ),
     },
+    ...(canSeeSplit
+      ? [
+          {
+            key: 'revenueSplit',
+            header: 'الإيراد والتقسيمة',
+            className: 'w-[18%] min-w-[165px] whitespace-nowrap px-2',
+            headerClassName: 'w-[18%] min-w-[165px] px-2',
+            render: (row: GroupRow) => {
+              const rev = calculateGroupRevenueBreakdown({
+                activeStudentsCount: row.activeStudentsCount,
+                monthlyPrice: row.monthlyPrice,
+                monthlySessionsCount: row.monthlySessionsCount,
+                revenueSplitMethod: row.revenueSplitMethod,
+                teacherSharePerStudent: row.teacherSharePerStudent,
+                centerSharePerStudent: row.centerSharePerStudent,
+                teacherPercentage: row.teacherPercentage,
+              });
+              return (
+                <div className="space-y-1 text-[11px]">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-muted-foreground">الإيراد:</span>
+                    <span className="font-extrabold text-foreground tabular-nums">
+                      {formatCurrency(rev.totalRevenue)}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <span className="rounded bg-indigo-500/10 px-1.5 py-0.5 text-[10px] font-bold text-indigo-700 dark:text-indigo-300 tabular-nums">
+                      مدرس: {formatCurrency(rev.teacherShare)}
+                    </span>
+                    <span className="rounded bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700 dark:text-emerald-300 tabular-nums">
+                      سنتر: {formatCurrency(rev.centerShare)}
+                    </span>
+                  </div>
+                </div>
+              );
+            },
+          },
+        ]
+      : []),
     {
       key: 'status',
       header: 'الحالة',

@@ -150,5 +150,61 @@ describe('StudentsService & Student DTOs (optional student phone)', () => {
       groupId: validGroupId,
     });
   });
+
+  it('requires waiveDues=true when student has outstanding dues and deletes student cleanly when confirmed', async () => {
+    vi.spyOn(service, 'getDeleteCheck').mockResolvedValue({
+      studentId: 'stu-1',
+      studentCode: 'STU-2026-0001',
+      fullName: 'أحمد علي',
+      hasOutstandingDues: true,
+      totalRemaining: 350,
+      unpaidMonthsCount: 1,
+      unpaidMonths: [
+        {
+          yearMonth: '2026-11',
+          totalDue: 350,
+          totalPaid: 0,
+          remaining: 350,
+          isClosed: false,
+          groups: [
+            {
+              groupId: 'grp-1',
+              groupName: 'فيزياء أ',
+              totalDue: 350,
+              totalPaid: 0,
+              remaining: 350,
+            },
+          ],
+        },
+      ],
+      enrollmentsCount: 1,
+      paymentsCount: 0,
+      totalPaidAllTime: 0,
+    });
+    (mockRepo as any).hardDeleteStudentTx = vi.fn().mockResolvedValue({
+      deleted: { id: 'stu-1' },
+      affectedYearMonths: ['2026-11'],
+    });
+
+    await expect(service.deleteStudent('stu-1', false, actor)).rejects.toThrow(
+      /عليه مستحقات متأخرة/,
+    );
+    expect((mockRepo as any).hardDeleteStudentTx).not.toHaveBeenCalled();
+
+    const res = await service.deleteStudent('stu-1', true, actor);
+    expect(res).toEqual({
+      deleted: true,
+      studentId: 'stu-1',
+      fullName: 'سارة علي',
+      waivedDuesAmount: 350,
+    });
+    expect((mockRepo as any).hardDeleteStudentTx).toHaveBeenCalledWith('stu-1');
+    expect(mockAudit.record).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: 'DELETE_STUDENT',
+        entityId: 'stu-1',
+      }),
+    );
+  });
 });
 

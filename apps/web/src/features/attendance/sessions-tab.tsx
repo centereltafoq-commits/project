@@ -16,6 +16,7 @@ import { apiClient } from '@/lib/api-client';
 import { ARABIC_DAYS, formatDateAr, formatTimeRangeAr, getCurrentYearMonth } from '@/lib/formatters';
 import { CompleteGroupSessionButton } from './complete-group-session-button';
 import { AttendanceLookups, SessionRow } from './attendance.types';
+import { QuickGroupAttendanceBar } from './quick-group-attendance-bar';
 import { SessionSheetModal } from './session-sheet-modal';
 
 interface SessionsTabProps {
@@ -216,6 +217,8 @@ export function SessionsTab({ lookups }: SessionsTabProps) {
 
   return (
     <div className="space-y-4">
+      <QuickGroupAttendanceBar lookups={lookups} />
+
       <ServerDataTable
         tableClassName="w-full table-fixed border-collapse text-right text-xs"
         columns={columns}

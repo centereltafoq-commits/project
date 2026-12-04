@@ -1,4 +1,4 @@
-import { ConflictException } from '@nestjs/common';
+import { BadRequestException, ConflictException } from '@nestjs/common';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AttendanceStatus, SystemRole } from '@edu-center/shared';
 import { AuthenticatedUser } from '../../common/decorators/current-user.decorator';
@@ -37,7 +37,10 @@ describe('Attendance Closed-Month Lock Enforcement', () => {
       checkSessionConflicts: vi.fn(),
       createSession: vi.fn(),
       findExistingGroupSessionsInMonth: vi.fn(),
-      insertSessionsBatch: vi.fn(),
+      findActiveGroupsWithScheduleSlots: vi.fn().mockResolvedValue([]),
+      findExistingSessionsKeysInMonth: vi.fn().mockResolvedValue([]),
+      findGroupSessionsOnDate: vi.fn().mockResolvedValue([]),
+      insertSessionsBatch: vi.fn().mockResolvedValue([]),
       getGroupMonthSessionProgress: vi.fn().mockResolvedValue({
         monthlySessionsCount: 4,
         completedSessionsInMonth: 1,
@@ -193,6 +196,90 @@ describe('Attendance Closed-Month Lock Enforcement', () => {
       isExtraSession: true,
     });
     expect(settlementService.recalculateMonth).toHaveBeenCalledWith('2026-10');
+  });
+
+  it('rejects recording individual attendance on a CANCELLED session', async () => {
+    repository.findSessionById.mockResolvedValueOnce({
+      id: 'ses-cancelled',
+      groupId: 'grp-1',
+      yearMonth: '2026-10',
+      sessionDate: '2026-10-12',
+      status: 'CANCELLED',
+    });
+
+    await expect(
+      attendanceService.recordSessionAttendance(
+        'ses-cancelled',
+        { records: [{ studentId: 'stu-1', status: AttendanceStatus.PRESENT }] },
+        actor,
+      ),
+    ).rejects.toThrow(BadRequestException);
+    expect(sheetRepository.upsertSessionAttendance).not.toHaveBeenCalled();
+  });
+
+  it('auto-generates missing month sessions from active group schedules while skipping existing ones', async () => {
+    repository.findActiveGroupsWithScheduleSlots.mockResolvedValueOnce([
+      {
+        id: 'grp-1',
+        primaryTeacherId: 'tch-1',
+        defaultClassroomId: 'cls-1',
+        scheduleSlots: [{ dayOfWeek: 1, startTime: '16:00', endTime: '18:00', classroomId: null }],
+      },
+    ]);
+    repository.findExistingSessionsKeysInMonth.mockResolvedValueOnce([
+      { groupId: 'grp-1', sessionDate: '2026-10-05', startTime: '16:00' },
+    ]);
+    repository.insertSessionsBatch.mockImplementationOnce(async (rows: any[]) => rows);
+
+    const createdCount = await attendanceService.ensureMonthSessionsForActiveGroups('2026-10');
+
+    // October 2026 Mondays: 5, 12, 19, 26 (5th already exists -> 3 inserted)
+    expect(createdCount).toBe(3);
+    expect(repository.insertSessionsBatch).toHaveBeenCalledWith(
+      expect.arrayContaining([
+        expect.objectContaining({ groupId: 'grp-1', sessionDate: '2026-10-12', startTime: '16:00' }),
+        expect.objectContaining({ groupId: 'grp-1', sessionDate: '2026-10-19', startTime: '16:00' }),
+        expect.objectContaining({ groupId: 'grp-1', sessionDate: '2026-10-26', startTime: '16:00' }),
+      ]),
+    );
+  });
+
+  it('completes a group for today directly via completeGroupForDate without creating student attendance rows', async () => {
+    repository.findGroupById.mockResolvedValueOnce({
+      id: 'grp-1',
+      isActive: true,
+      primaryTeacherId: 'tch-1',
+      defaultClassroomId: 'cls-1',
+      scheduleSlots: [{ dayOfWeek: 1, startTime: '16:00', endTime: '18:00', classroomId: null }],
+    });
+    repository.findGroupSessionsOnDate.mockResolvedValueOnce([
+      {
+        id: 'ses-today',
+        groupId: 'grp-1',
+        sessionDate: '2026-10-12',
+        yearMonth: '2026-10',
+        startTime: '16:00',
+        endTime: '18:00',
+        status: 'SCHEDULED',
+      },
+    ]);
+    repository.findSessionById.mockResolvedValueOnce({
+      id: 'ses-today',
+      groupId: 'grp-1',
+      yearMonth: '2026-10',
+      sessionDate: '2026-10-12',
+      status: 'SCHEDULED',
+    });
+
+    const result = await attendanceService.completeGroupForDate(
+      { groupId: 'grp-1', sessionDate: '2026-10-12' },
+      actor,
+    );
+
+    expect(result.status).toBe('COMPLETED');
+    expect(result.alreadyCompleted).toBe(false);
+    expect(sheetRepository.markSessionCompleted).toHaveBeenCalledWith('ses-today');
+    expect(sheetRepository.upsertSessionAttendance).not.toHaveBeenCalled();
   });
 });
 

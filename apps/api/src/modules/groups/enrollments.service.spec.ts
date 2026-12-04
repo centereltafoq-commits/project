@@ -430,4 +430,75 @@ describe('EnrollmentsService - Monthly Payment & Attendance Summary', () => {
     expect(mockSettlement.recalculateMonth).toHaveBeenCalledWith('2026-11');
     expect(mockSettlement.recalculateMonth).toHaveBeenCalledWith('2026-12');
   });
+
+  it('deletes an enrollment cleanly when student has no payments, attendance, or closed months in the group', async () => {
+    const mockSettlement = { recalculateMonth: vi.fn().mockResolvedValue(undefined) };
+    const mockCache = { invalidatePrefix: vi.fn().mockResolvedValue(undefined) };
+    mockEnrollmentsRepo.findById = vi.fn().mockResolvedValue({
+      id: 'enr-clean',
+      studentId: 'stu-3',
+      groupId: 'grp-1',
+      startDate: '2026-12-01',
+      endDate: null,
+      status: EnrollmentStatus.ACTIVE,
+    });
+    mockEnrollmentsRepo.getDeleteImpact = vi.fn().mockResolvedValue({
+      canHardDelete: true,
+      paymentAllocationsCount: 0,
+      closedRecordsCount: 0,
+      attendanceCount: 0,
+      reasons: [],
+    });
+    mockEnrollmentsRepo.hardDeleteEnrollmentTx = vi.fn().mockResolvedValue({ id: 'enr-clean' });
+
+    const svc = new EnrollmentsService(
+      mockGroupsRepo,
+      mockEnrollmentsRepo,
+      mockAudit,
+      mockSettlement as any,
+      mockCache as any,
+    );
+
+    const res = await svc.deleteEnrollment('enr-clean', ownerActor);
+
+    expect(res).toEqual({
+      deleted: true,
+      enrollmentId: 'enr-clean',
+      studentId: 'stu-3',
+      groupId: 'grp-1',
+    });
+    expect(mockEnrollmentsRepo.hardDeleteEnrollmentTx).toHaveBeenCalledWith(
+      'enr-clean',
+      'stu-3',
+      'grp-1',
+    );
+    expect(mockAudit.record).toHaveBeenCalledWith(
+      expect.objectContaining({ action: 'DELETE_ENROLLMENT', entityId: 'enr-clean' }),
+    );
+    expect(mockSettlement.recalculateMonth).toHaveBeenCalledWith('2026-12');
+  });
+
+  it('blocks hard-deleting an enrollment when payments, attendance, or closed months exist', async () => {
+    mockEnrollmentsRepo.findById = vi.fn().mockResolvedValue({
+      id: 'enr-paid',
+      studentId: 'stu-1',
+      groupId: 'grp-1',
+      startDate: '2026-11-01',
+      endDate: null,
+      status: EnrollmentStatus.ACTIVE,
+    });
+    mockEnrollmentsRepo.getDeleteImpact = vi.fn().mockResolvedValue({
+      canHardDelete: false,
+      paymentAllocationsCount: 1,
+      closedRecordsCount: 0,
+      attendanceCount: 2,
+      reasons: ['مدفوعات مسجلة (1)', 'سجلات حضور (2)'],
+    });
+    mockEnrollmentsRepo.hardDeleteEnrollmentTx = vi.fn();
+
+    await expect(service.deleteEnrollment('enr-paid', ownerActor)).rejects.toThrow(
+      /لا يمكن حذف الطالب نهائياً/,
+    );
+    expect(mockEnrollmentsRepo.hardDeleteEnrollmentTx).not.toHaveBeenCalled();
+  });
 });

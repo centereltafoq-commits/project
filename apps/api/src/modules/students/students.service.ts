@@ -4,6 +4,7 @@ import { CacheService } from '../../common/cache/cache.module';
 import { AuthenticatedUser } from '../../common/decorators/current-user.decorator';
 import { createPaginatedResult } from '../../common/utils/pagination.util';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
+import { MonthlySettlementService } from '../finance/monthly-settlement.service';
 import { CreateStudentDto, StudentQueryDto, UpdateStudentDto } from './dto/student.dto';
 import { StudentsRepository } from './students.repository';
 import { StudentsProfileRepository } from './students-profile.repository';
@@ -17,6 +18,7 @@ export class StudentsService {
     private readonly profileRepository: StudentsProfileRepository,
     private readonly audit: AuditLogsService,
     @Optional() private readonly cache?: CacheService,
+    @Optional() private readonly settlementService?: MonthlySettlementService,
   ) {}
 
   async list(query: StudentQueryDto) {
@@ -114,6 +116,110 @@ export class StudentsService {
 
     await this.cache?.invalidateRosterViews();
     return updated;
+  }
+
+  async getDeleteCheck(id: string) {
+    const profile = await this.getProfile(id);
+    const monthsOverview = profile.monthsOverview ?? [];
+    const unpaidMonths = monthsOverview
+      .filter((m) => Number(m.remaining || 0) > 0.009)
+      .sort((a, b) => a.yearMonth.localeCompare(b.yearMonth))
+      .map((m) => ({
+        yearMonth: m.yearMonth,
+        totalDue: Math.round(Number(m.totalDue || 0) * 100) / 100,
+        totalPaid: Math.round(Number(m.totalPaid || 0) * 100) / 100,
+        remaining: Math.round(Number(m.remaining || 0) * 100) / 100,
+        isClosed: Boolean(m.isClosed),
+        groups: (m.groups ?? [])
+          .filter((g) => Number(g.remaining || 0) > 0.009)
+          .map((g) => ({
+            groupId: g.groupId,
+            groupName: g.groupName,
+            totalDue: Math.round(Number(g.totalDue || 0) * 100) / 100,
+            totalPaid: Math.round(Number(g.totalPaid || 0) * 100) / 100,
+            remaining: Math.round(Number(g.remaining || 0) * 100) / 100,
+          })),
+      }));
+
+    const totalRemaining =
+      Math.round(unpaidMonths.reduce((sum, m) => sum + m.remaining, 0) * 100) / 100;
+    const totalPaidAllTime =
+      Math.round(
+        (profile.payments ?? []).reduce((sum, p) => sum + Number(p.amount || 0), 0) * 100,
+      ) / 100;
+
+    return {
+      studentId: profile.student.id,
+      studentCode: profile.student.studentCode,
+      fullName: profile.student.fullName,
+      hasOutstandingDues: totalRemaining > 0.009,
+      totalRemaining,
+      unpaidMonthsCount: unpaidMonths.length,
+      unpaidMonths,
+      enrollmentsCount: (profile.enrollments ?? []).length,
+      paymentsCount: (profile.payments ?? []).length,
+      totalPaidAllTime,
+    };
+  }
+
+  async deleteStudent(id: string, waiveDues: boolean, actor: AuthenticatedUser) {
+    const existing = await this.getById(id);
+    const deleteCheck = await this.getDeleteCheck(id);
+
+    if (deleteCheck.hasOutstandingDues && !waiveDues) {
+      throw new ConflictException(
+        `الطالب (${existing.fullName}) عليه مستحقات متأخرة بقيمة ${deleteCheck.totalRemaining} ج.م. يرجى تأكيد التغاضي عن المستحقات لإتمام الحذف النهائي.`,
+      );
+    }
+
+    const { affectedYearMonths } = await this.repository.hardDeleteStudentTx(id);
+
+    await this.audit.record({
+      actorUserId: actor.id,
+      actorName: actor.fullName,
+      action: 'DELETE_STUDENT',
+      entityType: 'STUDENT',
+      entityId: id,
+      beforeData: {
+        student: existing,
+        waivedDues: deleteCheck.hasOutstandingDues ? waiveDues : false,
+        waivedDuesAmount: deleteCheck.totalRemaining,
+        unpaidMonths: deleteCheck.unpaidMonths,
+      },
+    });
+
+    if (this.settlementService) {
+      const monthsToRecalc = Array.from(
+        new Set([this.getCurrentYearMonth(), ...affectedYearMonths]),
+      );
+      for (const ym of monthsToRecalc) {
+        try {
+          const isClosed = this.settlementService.isMonthClosed
+            ? await this.settlementService.isMonthClosed(ym)
+            : false;
+          if (!isClosed) {
+            await this.settlementService.recalculateMonth(ym);
+          }
+        } catch {
+          // Do not fail student deletion if a historical closed month skips recalculation
+        }
+      }
+    }
+
+    await this.cache?.invalidateRosterViews();
+    try {
+      await Promise.all([
+        this.cache?.invalidatePrefix('dashboard:summary:'),
+        this.cache?.invalidatePrefix('reports:'),
+      ]);
+    } catch {}
+
+    return {
+      deleted: true,
+      studentId: id,
+      fullName: existing.fullName,
+      waivedDuesAmount: deleteCheck.totalRemaining,
+    };
   }
 
   async getProfile(id: string, requestedYearMonth?: string, actor?: AuthenticatedUser) {

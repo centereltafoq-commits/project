@@ -15,6 +15,7 @@ import {
 import { AuthenticatedUser } from '../../common/decorators/current-user.decorator';
 import { CacheService } from '../../common/cache/cache.module';
 import { createPaginatedResult } from '../../common/utils/pagination.util';
+import { AttendanceService } from '../attendance/attendance.service';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import { MonthlySettlementService } from '../finance/monthly-settlement.service';
 import {
@@ -26,6 +27,11 @@ import {
 } from './dto/group.dto';
 import { GroupsRepository } from './groups.repository';
 import { GroupsMutationRepository } from './groups-mutation.repository';
+import {
+  detectConcurrentGroupSlotWarnings,
+  GroupSlotConcurrencyWarning,
+  MAX_CONCURRENT_GROUPS_PER_SLOT,
+} from './validators/group-slot-concurrency.util';
 
 const ARABIC_DAYS = ['الأحد', 'الإثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
 
@@ -37,7 +43,38 @@ export class GroupsService {
     private readonly audit: AuditLogsService,
     @Optional() private readonly settlementService?: MonthlySettlementService,
     @Optional() private readonly cache?: CacheService,
+    @Optional() private readonly attendanceService?: AttendanceService,
   ) {}
+
+  async checkSlotConcurrency(
+    slots: GroupScheduleSlotDto[],
+    excludeGroupId?: string,
+  ): Promise<{
+    limit: number;
+    hasWarnings: boolean;
+    warnings: GroupSlotConcurrencyWarning[];
+  }> {
+    if (!slots || slots.length === 0 || !this.repository.findActiveGroupsWithSlots) {
+      return {
+        limit: MAX_CONCURRENT_GROUPS_PER_SLOT,
+        hasWarnings: false,
+        warnings: [],
+      };
+    }
+
+    const otherGroups = await this.repository.findActiveGroupsWithSlots(excludeGroupId);
+    const warnings = detectConcurrentGroupSlotWarnings(
+      slots,
+      otherGroups,
+      MAX_CONCURRENT_GROUPS_PER_SLOT,
+    );
+
+    return {
+      limit: MAX_CONCURRENT_GROUPS_PER_SLOT,
+      hasWarnings: warnings.length > 0,
+      warnings,
+    };
+  }
 
   private canViewSplitFinance(actor?: AuthenticatedUser): boolean {
     if (!actor) return true;
@@ -317,6 +354,11 @@ export class GroupsService {
       assistants: dto.assistants ?? [],
     });
 
+    const slotConcurrency =
+      isActive && rawSlots.length > 0
+        ? await this.checkSlotConcurrency(rawSlots)
+        : { warnings: [] as GroupSlotConcurrencyWarning[] };
+
     await this.audit.record({
       actorUserId: actor.id,
       actorName: actor.fullName,
@@ -326,6 +368,12 @@ export class GroupsService {
       afterData: { group: created, financialPolicy: dto.financialPolicy },
     });
 
+    if (isActive && rawSlots.length > 0 && this.attendanceService?.ensureMonthSessionsForActiveGroups) {
+      const now = new Date();
+      const currentYm = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+      await this.attendanceService.ensureMonthSessionsForActiveGroups(currentYm, created.id);
+    }
+
     try {
       await Promise.all([
         this.cache?.invalidatePrefix('dashboard:summary:'),
@@ -333,7 +381,11 @@ export class GroupsService {
       ]);
     } catch {}
 
-    return this.getById(created.id, actor);
+    const detail = await this.getById(created.id, actor);
+    return {
+      ...detail,
+      scheduleWarnings: slotConcurrency.warnings,
+    };
   }
 
   async update(id: string, dto: UpdateGroupDto, actor: AuthenticatedUser) {
@@ -440,6 +492,17 @@ export class GroupsService {
       ]);
     } catch {}
 
+    if (targetIsActive && targetSlots.length > 0 && this.attendanceService?.ensureMonthSessionsForActiveGroups) {
+      const now = new Date();
+      const currentYm = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+      await this.attendanceService.ensureMonthSessionsForActiveGroups(currentYm, id);
+    }
+
+    const slotConcurrency =
+      targetIsActive && targetSlots.length > 0
+        ? await this.checkSlotConcurrency(targetSlots, id)
+        : { warnings: [] as GroupSlotConcurrencyWarning[] };
+
     const updated = await this.getById(id, actor);
     await this.audit.record({
       actorUserId: actor.id,
@@ -451,7 +514,10 @@ export class GroupsService {
       afterData: updated,
     });
 
-    return updated;
+    return {
+      ...updated,
+      scheduleWarnings: slotConcurrency.warnings,
+    };
   }
 
   async getDeleteCheck(id: string) {

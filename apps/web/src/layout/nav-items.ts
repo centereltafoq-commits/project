@@ -44,6 +44,7 @@ export const SIDEBAR_NAV_ITEMS: NavItem[] = [
     icon: ClipboardCheck,
     anyPermissions: [
       PERMISSIONS.ATTENDANCE_VIEW,
+      PERMISSIONS.ATTENDANCE_RECORD,
       PERMISSIONS.SESSIONS_VIEW,
     ],
   },
