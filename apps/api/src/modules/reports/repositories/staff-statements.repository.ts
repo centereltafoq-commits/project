@@ -25,7 +25,12 @@ export class StaffStatementsRepository {
     if (query.teacherId) conds.push(eq(teachers.id, query.teacherId));
     if (query.groupId) {
       conds.push(
-        sql`EXISTS (SELECT 1 FROM groups g WHERE g.primary_teacher_id = ${teachers.id} AND g.id = ${query.groupId})`,
+        sql`(EXISTS (
+          SELECT 1 FROM teacher_dues td
+          WHERE td.teacher_id = ${teachers.id} AND td.group_id = ${query.groupId} AND td.year_month = ${yearMonth}
+        ) OR EXISTS (
+          SELECT 1 FROM groups g WHERE g.primary_teacher_id = ${teachers.id} AND g.id = ${query.groupId}
+        ))`,
       );
     }
     if (query.date) {

@@ -113,6 +113,7 @@ export class StudentsProfileRepository {
         .select({
           groupId: paymentAllocations.groupId,
           allocatedAmount: paymentAllocations.allocatedAmount,
+          allocatedTeacherAmount: paymentAllocations.teacherAmount,
           paymentId: paymentAllocations.paymentId,
           yearMonth: paymentAllocations.yearMonth,
         })

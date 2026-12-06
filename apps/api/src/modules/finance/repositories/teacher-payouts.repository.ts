@@ -1,3 +1,4 @@
+import { getReversalValues, MovementReversalInput } from './movement-reversal.util';
 import {
   BadRequestException,
   ConflictException,
@@ -33,7 +34,7 @@ import {
   roundMoney,
   toMoneyString,
 } from '../utils/money.util';
-import { lockFinanceMonths } from './finance-month-lock.util';
+import { type FinanceTransaction, lockFinanceMonths } from './finance-month-lock.util';
 
 export interface CreateTeacherPayoutTxInput {
   referenceNumber: string;
@@ -101,6 +102,7 @@ export class TeacherPayoutsRepository {
           paidByName: users.fullName,
           notes: teacherPayouts.notes,
           createdAt: teacherPayouts.createdAt,
+          isReversed: sql<boolean>`EXISTS (SELECT 1 FROM teacher_payouts AS reversal WHERE reversal.reverses_payout_id = ${teacherPayouts.id})`,
         })
         .from(teacherPayouts)
         .innerJoin(teachers, eq(teachers.id, teacherPayouts.teacherId))
@@ -263,9 +265,9 @@ export class TeacherPayoutsRepository {
     });
   }
 
-  async reverseTx(payoutId: string) {
+  async reverseTx(payoutId: string, input: MovementReversalInput = {}, existingTx?: FinanceTransaction) {
     const now = new Date();
-    return this.db.transaction(async (tx) => {
+    const post = async (tx: FinanceTransaction) => {
       const [payout] = await tx
         .select({
           id: teacherPayouts.id,
@@ -280,6 +282,7 @@ export class TeacherPayoutsRepository {
           payoutDate: teacherPayouts.payoutDate,
           paymentMethod: teacherPayouts.paymentMethod,
           notes: teacherPayouts.notes,
+          reversesPayoutId: teacherPayouts.reversesPayoutId,
         })
         .from(teacherPayouts)
         .innerJoin(teachers, eq(teachers.id, teacherPayouts.teacherId))
@@ -287,11 +290,14 @@ export class TeacherPayoutsRepository {
         .where(eq(teacherPayouts.id, payoutId))
         .limit(1);
 
-      if (!payout) {
+      if (!payout || parseMoney(payout.amount) <= 0 || payout.reversesPayoutId) {
         throw new NotFoundException('سجل صرف المدرس غير موجود أو تم التراجع عنه بالفعل');
       }
 
       await lockFinanceMonths(tx, [payout.yearMonth]);
+      const [existingReversal] = await tx.select({ id: teacherPayouts.id }).from(teacherPayouts)
+        .where(eq(teacherPayouts.reversesPayoutId, payoutId)).limit(1);
+      if (existingReversal) throw new ConflictException('تم عكس هذه الصرفية بالفعل');
 
       const [monthly] = await tx
         .select()
@@ -310,7 +316,22 @@ export class TeacherPayoutsRepository {
         );
       }
 
-      await tx.delete(teacherPayouts).where(eq(teacherPayouts.id, payoutId));
+      const reversal = getReversalValues({
+        id: payout.id, amount: payout.amount,
+        reference: payout.referenceNumber,
+      }, input);
+      const [entry] = await tx.insert(teacherPayouts).values({
+        referenceNumber: reversal.reference,
+        teacherId: payout.teacherId,
+        groupId: payout.groupId,
+        yearMonth: payout.yearMonth,
+        amount: reversal.amount,
+        payoutDate: reversal.date,
+        paymentMethod: payout.paymentMethod,
+        paidByUserId: input.actorId,
+        reversesPayoutId: payout.id,
+        notes: reversal.notes,
+      }).returning({ id: teacherPayouts.id });
 
       const [remainingPaidAgg] = await tx
         .select({
@@ -356,8 +377,11 @@ export class TeacherPayoutsRepository {
           ...payout,
           amount: parseMoney(payout.amount),
         },
+        reversalId: entry!.id,
+        reversalDate: reversal.date,
         originalAuditLogId: originalAudit?.id ?? null,
       };
-    });
+    };
+    return existingTx ? post(existingTx) : this.db.transaction(post);
   }
 }

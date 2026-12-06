@@ -16,6 +16,7 @@ export interface StudentGroupMonthlyBreakdown {
   sessionPrice: number;
   totalDue: number;
   totalPaid: number;
+  allocatedTeacherAmount?: number;
   remaining: number;
   isClosed: boolean;
 }
@@ -50,12 +51,16 @@ export function computeStudentMonthlyBreakdown(
     (bundle.monthExplicitBillings ?? []).map((b) => [b.groupId, Number(b.amount || 0)]),
   );
   const allocatedByGroup = new Map<string, number>();
+  const teacherShareByGroup = new Map<string, number>();
   const allocatedByPaymentId = new Map<string, number>();
   for (const alloc of bundle.monthAllocations) {
     allocatedByPaymentId.set(
       alloc.paymentId,
       round2((allocatedByPaymentId.get(alloc.paymentId) ?? 0) + Number(alloc.allocatedAmount || 0)),
     );
+    teacherShareByGroup.set(alloc.groupId, round2(
+      (teacherShareByGroup.get(alloc.groupId) ?? 0) + Number(alloc.allocatedTeacherAmount ?? 0),
+    ));
     allocatedByGroup.set(
       alloc.groupId,
       round2((allocatedByGroup.get(alloc.groupId) ?? 0) + Number(alloc.allocatedAmount || 0)),
@@ -97,6 +102,7 @@ export function computeStudentMonthlyBreakdown(
         sessionPrice: Number(stored.sessionPriceSnapshot),
         totalDue: Number(stored.totalDue),
         totalPaid: Number(stored.totalPaid),
+        allocatedTeacherAmount: teacherShareByGroup.get(groupId) ?? 0,
         remaining: Number(stored.remainingBalance),
         isClosed: true,
       });
@@ -112,9 +118,6 @@ export function computeStudentMonthlyBreakdown(
     const groupAtt = bundle.monthAttendance.filter((a) => a.groupId === groupId);
     const currentPaid = allocatedByGroup.get(groupId) ?? 0;
 
-    const liveGroupMonthlyPrice = Number((enr as { groupMonthlyPrice?: string | number | null }).groupMonthlyPrice || 0);
-    const liveGroupSessionsCount = Number((enr as { groupMonthlySessionsCount?: number | null }).groupMonthlySessionsCount || 0);
-    const liveGroupSessionPrice = Number((enr as { groupCalculatedSessionPrice?: string | number | null }).groupCalculatedSessionPrice || 0);
 
     const calc = calculateStudentMonthlyBilling({
       yearMonth,
@@ -122,14 +125,9 @@ export function computeStudentMonthlyBreakdown(
         startDate: enr.startDate,
         endDate: enr.endDate,
         status: enr.status,
-        agreedMonthlyPrice:
-          liveGroupMonthlyPrice > 0 ? liveGroupMonthlyPrice : Number(enr.agreedMonthlyPrice || 0),
-        agreedSessionsCount:
-          liveGroupSessionsCount > 0
-            ? liveGroupSessionsCount
-            : Number(enr.agreedSessionsCount || 0),
-        agreedSessionPrice:
-          liveGroupSessionPrice > 0 ? liveGroupSessionPrice : Number(enr.agreedSessionPrice || 0),
+        agreedMonthlyPrice: Number(enr.agreedMonthlyPrice || 0),
+        agreedSessionsCount: Number(enr.agreedSessionsCount || 0),
+        agreedSessionPrice: Number(enr.agreedSessionPrice || 0),
       },
       policy: {
         fullMonthAbsencePolicy:
@@ -153,6 +151,7 @@ export function computeStudentMonthlyBreakdown(
       sessionPrice: calc.sessionPriceSnapshot,
       totalDue: calc.totalDue,
       totalPaid: calc.totalPaid,
+      allocatedTeacherAmount: teacherShareByGroup.get(groupId) ?? 0,
       remaining: calc.remainingBalance,
       isClosed: false,
     });
@@ -163,7 +162,8 @@ export function computeStudentMonthlyBreakdown(
     .reduce((sum, p) => {
       const paymentAmount = Number(p.amount || 0);
       const allocatedForPayment = allocatedByPaymentId.get(p.id) ?? 0;
-      const unallocated = Math.max(0, round2(paymentAmount - allocatedForPayment));
+      const difference = round2(paymentAmount - allocatedForPayment);
+      const unallocated = paymentAmount < 0 ? Math.min(0, difference) : Math.max(0, difference);
       return round2(sum + unallocated);
     }, 0);
 

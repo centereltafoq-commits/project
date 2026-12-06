@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, desc, eq } from 'drizzle-orm';
+import { and, desc, eq, gte, lte } from 'drizzle-orm';
 import { PERMISSIONS, SystemRole } from '@edu-center/shared';
 import { AuthenticatedUser } from '../../../common/decorators/current-user.decorator';
 import { DRIZZLE_DB, DrizzleDatabase } from '../../../database/database.module';
@@ -14,7 +14,7 @@ import {
   users,
 } from '../../../database/schemas';
 import { DailyLedgerQueryDto } from '../dto/daily-ledger.dto';
-import { parseMoney, roundMoney } from '../utils/money.util';
+import { getMonthDateBounds, parseMoney, roundMoney } from '../utils/money.util';
 
 export interface DailyLedgerEntry {
   id: string;
@@ -94,6 +94,7 @@ export class DailyLedgerRepository {
     const isExactCalendarDayDrawer =
       Boolean(query.date) && (!query.yearMonth || query.date!.slice(0, 7) === query.yearMonth);
 
+    const { monthStart, monthEnd } = getMonthDateBounds(resolvedYearMonth);
     const [paymentRows, teacherPayoutRows, assistantPayoutRows, expenseRows] =
       await Promise.all([
         allowPayments
@@ -122,7 +123,7 @@ export class DailyLedgerRepository {
                         eq(payments.yearMonth, resolvedYearMonth),
                         eq(payments.paymentDate, query.date),
                       )
-                  : eq(payments.yearMonth, resolvedYearMonth),
+                  : and(gte(payments.paymentDate, monthStart), lte(payments.paymentDate, monthEnd)),
               )
               .orderBy(desc(payments.paymentDate), desc(payments.createdAt))
           : Promise.resolve([]),
@@ -153,7 +154,7 @@ export class DailyLedgerRepository {
                         eq(teacherPayouts.yearMonth, resolvedYearMonth),
                         eq(teacherPayouts.payoutDate, query.date),
                       )
-                  : eq(teacherPayouts.yearMonth, resolvedYearMonth),
+                  : and(gte(teacherPayouts.payoutDate, monthStart), lte(teacherPayouts.payoutDate, monthEnd)),
               )
               .orderBy(desc(teacherPayouts.payoutDate), desc(teacherPayouts.createdAt))
           : Promise.resolve([]),
@@ -184,7 +185,7 @@ export class DailyLedgerRepository {
                         eq(assistantPayouts.yearMonth, resolvedYearMonth),
                         eq(assistantPayouts.payoutDate, query.date),
                       )
-                  : eq(assistantPayouts.yearMonth, resolvedYearMonth),
+                  : and(gte(assistantPayouts.payoutDate, monthStart), lte(assistantPayouts.payoutDate, monthEnd)),
               )
               .orderBy(desc(assistantPayouts.payoutDate), desc(assistantPayouts.createdAt))
           : Promise.resolve([]),
@@ -213,7 +214,7 @@ export class DailyLedgerRepository {
                         eq(expenses.yearMonth, resolvedYearMonth),
                         eq(expenses.expenseDate, query.date),
                       )
-                  : eq(expenses.yearMonth, resolvedYearMonth),
+                  : and(gte(expenses.expenseDate, monthStart), lte(expenses.expenseDate, monthEnd)),
               )
               .orderBy(desc(expenses.expenseDate), desc(expenses.createdAt))
           : Promise.resolve([]),
@@ -224,14 +225,14 @@ export class DailyLedgerRepository {
         (r): DailyLedgerEntry => ({
           id: r.id,
           type: 'PAYMENT',
-          direction: 'INFLOW',
+          direction: Number(r.amount) < 0 ? 'OUTFLOW' : 'INFLOW',
           date: r.paymentDate,
           yearMonth: r.yearMonth,
           referenceNumber: r.receiptNumber,
           partyName: r.studentName,
           partyCode: r.studentCode,
           categoryLabel:
-            r.yearMonth !== r.paymentDate.slice(0, 7)
+            Number(r.amount) < 0 ? 'عكس تحصيل طالب' : r.yearMonth !== r.paymentDate.slice(0, 7)
               ? `تحصيل متأخرات طالب (عن شهر ${r.yearMonth})`
               : `تحصيل اشتراك طالب (${r.yearMonth})`,
           amount: parseMoney(r.amount),
@@ -245,14 +246,14 @@ export class DailyLedgerRepository {
         (r): DailyLedgerEntry => ({
           id: r.id,
           type: 'TEACHER_PAYOUT',
-          direction: 'OUTFLOW',
+          direction: Number(r.amount) < 0 ? 'INFLOW' : 'OUTFLOW',
           date: r.payoutDate,
           yearMonth: r.yearMonth,
           referenceNumber: r.referenceNumber,
           partyName: r.teacherName,
           partyCode: r.teacherCode,
           categoryLabel:
-            r.yearMonth !== r.payoutDate.slice(0, 7)
+            Number(r.amount) < 0 ? 'عكس صرف مدرس' : r.yearMonth !== r.payoutDate.slice(0, 7)
               ? `صرف متأخرات مدرس (عن شهر ${r.yearMonth})`
               : `صرف مستحقات مدرس (${r.yearMonth})`,
           amount: parseMoney(r.amount),
@@ -266,14 +267,14 @@ export class DailyLedgerRepository {
         (r): DailyLedgerEntry => ({
           id: r.id,
           type: 'ASSISTANT_PAYOUT',
-          direction: 'OUTFLOW',
+          direction: Number(r.amount) < 0 ? 'INFLOW' : 'OUTFLOW',
           date: r.payoutDate,
           yearMonth: r.yearMonth,
           referenceNumber: r.referenceNumber,
           partyName: r.assistantName,
           partyCode: r.assistantCode,
           categoryLabel:
-            r.yearMonth !== r.payoutDate.slice(0, 7)
+            Number(r.amount) < 0 ? 'عكس صرف مساعد' : r.yearMonth !== r.payoutDate.slice(0, 7)
               ? `صرف متأخرات مساعد (عن شهر ${r.yearMonth})`
               : `صرف مستحقات مساعد (${r.yearMonth})`,
           amount: parseMoney(r.amount),
@@ -344,19 +345,20 @@ export class DailyLedgerRepository {
       if (entry.type === 'PAYMENT') {
         day.paymentsCount += 1;
         day.paymentsTotal = roundMoney(day.paymentsTotal + entry.amount);
-        day.totalInflow = roundMoney(day.totalInflow + entry.amount);
       } else if (entry.type === 'TEACHER_PAYOUT') {
         day.teacherPayoutsCount += 1;
         day.teacherPayoutsTotal = roundMoney(day.teacherPayoutsTotal + entry.amount);
-        day.totalOutflow = roundMoney(day.totalOutflow + entry.amount);
       } else if (entry.type === 'ASSISTANT_PAYOUT') {
         day.assistantPayoutsCount += 1;
         day.assistantPayoutsTotal = roundMoney(day.assistantPayoutsTotal + entry.amount);
-        day.totalOutflow = roundMoney(day.totalOutflow + entry.amount);
       } else if (entry.type === 'EXPENSE') {
         day.expensesCount += 1;
         day.expensesTotal = roundMoney(day.expensesTotal + entry.amount);
-        day.totalOutflow = roundMoney(day.totalOutflow + entry.amount);
+      }
+      if (entry.direction === 'INFLOW') {
+        day.totalInflow = roundMoney(day.totalInflow + Math.abs(entry.amount));
+      } else {
+        day.totalOutflow = roundMoney(day.totalOutflow + Math.abs(entry.amount));
       }
       day.netCashFlow = roundMoney(day.totalInflow - day.totalOutflow);
     }
@@ -433,19 +435,20 @@ export class DailyLedgerRepository {
       if (entry.type === 'PAYMENT') {
         s.paymentsCount += 1;
         s.paymentsTotal = roundMoney(s.paymentsTotal + entry.amount);
-        s.totalInflow = roundMoney(s.totalInflow + entry.amount);
       } else if (entry.type === 'TEACHER_PAYOUT') {
         s.teacherPayoutsCount += 1;
         s.teacherPayoutsTotal = roundMoney(s.teacherPayoutsTotal + entry.amount);
-        s.totalOutflow = roundMoney(s.totalOutflow + entry.amount);
       } else if (entry.type === 'ASSISTANT_PAYOUT') {
         s.assistantPayoutsCount += 1;
         s.assistantPayoutsTotal = roundMoney(s.assistantPayoutsTotal + entry.amount);
-        s.totalOutflow = roundMoney(s.totalOutflow + entry.amount);
       } else if (entry.type === 'EXPENSE') {
         s.expensesCount += 1;
         s.expensesTotal = roundMoney(s.expensesTotal + entry.amount);
-        s.totalOutflow = roundMoney(s.totalOutflow + entry.amount);
+      }
+      if (entry.direction === 'INFLOW') {
+        s.totalInflow = roundMoney(s.totalInflow + Math.abs(entry.amount));
+      } else {
+        s.totalOutflow = roundMoney(s.totalOutflow + Math.abs(entry.amount));
       }
     }
 

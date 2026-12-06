@@ -29,6 +29,8 @@ describe('PaymentsService - audit log enrichment, batch group collection, and di
       getGroupCollectionSheet: vi.fn(),
     };
     monthlySettlementService = {
+      withPaymentSettlement: vi.fn(async (_month, post) => post({})),
+      recalculateMonthInTransaction: vi.fn().mockResolvedValue({}),
       ensureOpenMonthSynced: vi.fn().mockResolvedValue(undefined),
       recalculateMonth: vi.fn().mockResolvedValue({}),
     };
@@ -46,6 +48,14 @@ describe('PaymentsService - audit log enrichment, batch group collection, and di
       cache,
       groupCollectionRepo,
     );
+  });
+
+  it('rejects an allocation even one cent under the receipt total', async () => {
+    await expect(service.collectPayment({
+      studentId: 'stu-1', yearMonth: '2026-12', amount: 50,
+      allocations: [{ groupId: 'grp-1', amount: 49.99 }],
+    }, actor)).rejects.toMatchObject({ status: 400 });
+    expect(writeRepo.createPaymentWithAllocations).not.toHaveBeenCalled();
   });
 
   it('includes studentName and studentCode in audit log afterData on single payment collection', async () => {
@@ -137,7 +147,7 @@ describe('PaymentsService - audit log enrichment, batch group collection, and di
 
     expect(result.count).toBe(2);
     expect(result.totalCollected).toBe(250);
-    expect(monthlySettlementService.recalculateMonth).toHaveBeenCalledTimes(2);
+    expect(monthlySettlementService.withPaymentSettlement).toHaveBeenCalledWith('2026-12', expect.any(Function));
     expect(auditLogsService.record).toHaveBeenCalledTimes(2);
     expect(auditLogsService.record).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -173,7 +183,9 @@ describe('PaymentsService - audit log enrichment, batch group collection, and di
 
     expect(res.reversed).toBe(true);
     expect(res.amount).toBe(150);
-    expect(monthlySettlementService.recalculateMonth).toHaveBeenCalledWith('2026-12');
+    expect(writeRepo.reversePaymentTx).toHaveBeenCalledWith(
+      'pay-1', { actorId: actor.id, reason: 'دفع بالخطأ' }, undefined, expect.any(Function),
+    );
     expect(cache.invalidatePrefix).toHaveBeenCalledWith('dashboard:summary:');
     expect(cache.invalidatePrefix).toHaveBeenCalledWith('reports:');
     expect(cache.invalidatePrefix).toHaveBeenCalledWith('finance:auto-synced:');

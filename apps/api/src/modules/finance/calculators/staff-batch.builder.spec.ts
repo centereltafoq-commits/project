@@ -105,13 +105,13 @@ describe('buildStaffSettlementBatch - edge-case accounting invariants', () => {
 
     const res = buildStaffSettlementBatch('2026-12', snap, createEmptyStudentBatch());
 
-    expect(res.openAssistantIdsToRefreshDues).toContain('ast-inactive');
+    expect(res.openAssistantIdsToRefreshDues).not.toContain('ast-inactive');
     expect(res.assistantMonthlyRows).toHaveLength(1);
     expect(res.assistantMonthlyRows[0]).toMatchObject({
       assistantId: 'ast-inactive',
-      totalDues: '0.00',
+      totalDues: '1000.00',
       totalPaidOut: '400.00',
-      remainingBalance: '0.00',
+      remainingBalance: '600.00',
     });
   });
 });

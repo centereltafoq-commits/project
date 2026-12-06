@@ -53,7 +53,7 @@ export const settingsApi = {
 
   resetAcademicYear: async (payload: ResetAcademicYearPayload): Promise<ResetAcademicYearResult> => {
     const { data } = await apiClient.post<ResetAcademicYearResult>(
-      '/settings/reset-academic-year',
+      '/settings/reset-student-collections',
       payload,
     );
     return data;

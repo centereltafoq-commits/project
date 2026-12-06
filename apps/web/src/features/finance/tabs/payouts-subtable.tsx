@@ -22,6 +22,7 @@ interface GenericPayoutRow {
   assistantName?: string;
   assistantCode?: string;
   amount: number;
+  isReversed?: boolean;
   payoutDate: string;
   paymentMethod: string;
   paidByName: string | null;
@@ -141,7 +142,7 @@ export function PayoutsSubtable({
       key: 'actions',
       header: 'إجراءات',
       className: 'whitespace-nowrap text-left pl-2',
-      render: (r) => (
+      render: (r) => r.amount <= 0 || r.isReversed ? null : (
         <div className="flex items-center justify-end" onClick={(e) => e.stopPropagation()}>
           <Button
             size="sm"

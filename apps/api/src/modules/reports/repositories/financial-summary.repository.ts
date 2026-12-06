@@ -1,8 +1,8 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, eq, gte, lte, sql } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { ExpenseCategory } from '@edu-center/shared';
 import { DRIZZLE_DB, DrizzleDatabase } from '../../../database/database.module';
-import { getMonthDateBounds } from '../../finance/utils/money.util';
+import { fetchCalendarCashFlow } from '../../finance/repositories/calendar-cash-flow.util';
 import {
   assistantDues,
   assistantMonthlyRecords,
@@ -27,12 +27,10 @@ export class FinancialSummaryRepository {
       return this.getDailyFinancialSummaryReport(date);
     }
 
-    const { monthStart, monthEnd } = getMonthDateBounds(yearMonth);
-
     const [
       [stuRow],
       [payRow],
-      [actualCashPayRow],
+      calendarCashFlow,
       [teacherShareRow],
       [teacherPaidRow],
       [assistantDueRow],
@@ -50,16 +48,7 @@ export class FinancialSummaryRepository {
         .select({ collected: sql<string>`COALESCE(SUM(${payments.amount}), 0)::text` })
         .from(payments)
         .where(eq(payments.yearMonth, yearMonth)),
-      this.db
-        .select({ collected: sql<string>`COALESCE(SUM(${payments.amount}), 0)::text` })
-        .from(payments)
-        .where(
-          and(
-            eq(payments.yearMonth, yearMonth),
-            gte(payments.paymentDate, monthStart),
-            lte(payments.paymentDate, monthEnd),
-          ),
-        ),
+      fetchCalendarCashFlow(this.db, yearMonth),
       this.db.execute<{ teacher_share: string; center_share: string }>(sql`
         SELECT
           COALESCE(
@@ -97,7 +86,7 @@ export class FinancialSummaryRepository {
     const totalRevenue = Number(stuRow?.totalRevenue ?? 0);
     const totalReceivables = Number(stuRow?.totalReceivables ?? 0);
     const totalCollected = Number(payRow?.collected ?? 0);
-    const actualMonthCashCollected = Number(actualCashPayRow?.collected ?? 0);
+    const actualMonthCashCollected = calendarCashFlow.collected;
     const teacherShare = Number(teacherShareRow?.teacher_share ?? 0);
     const centerShare = Number(Number(teacherShareRow?.center_share ?? 0).toFixed(2));
     const teacherPaid = Number(teacherPaidRow?.paid ?? 0);
@@ -107,7 +96,7 @@ export class FinancialSummaryRepository {
     const expByCat = new Map(expCategoriesRows.map((e) => [e.category, Number(e.amount)]));
     const totalExpenses = Array.from(expByCat.values()).reduce((a, b) => a + b, 0);
     const netCenterResult = Number((centerShare - assistantDuesSum - totalExpenses).toFixed(2));
-    const netCashFlow = Number((totalCollected - teacherPaid - assistantPaid - totalExpenses).toFixed(2));
+    const netCashFlow = calendarCashFlow.netCashFlow;
 
     const expenseRows = Object.values(ExpenseCategory).map((cat) => ({
       id: `exp-${cat}`,
@@ -120,8 +109,8 @@ export class FinancialSummaryRepository {
 
     const statementRows = [
       { id: 'rev-gross', sectionAr: 'الإيرادات والتحصيل', lineItemAr: 'إجمالي المستحقات المطلوبة من الطلاب (الفواتير)', amount: totalRevenue, rowKind: 'INFLOW', notes: 'إجمالي قيمة الاشتراكات المسجلة على الطلاب عن هذا الشهر (قبل التحصيل)' },
-      { id: 'rev-coll', sectionAr: 'الإيرادات والتحصيل', lineItemAr: 'المحصّل الفعلي لحساب هذا الشهر (دخل الخزينة)', amount: totalCollected, rowKind: 'INFLOW', notes: 'الأساس المعتمد لاحتساب نصيب المدرسين والسنتر (المبالغ التي دخلت الخزينة فعلياً)' },
-      { id: 'rev-cash-window', sectionAr: 'الإيرادات والتحصيل', lineItemAr: 'المحصّل خلال أيام الشهر (لحساب نفس الشهر)', amount: actualMonthCashCollected, rowKind: 'INFLOW', notes: 'دفعات هذا الشهر المسددة ضمن أيامه تقويمياً (دون تداخل شهور أخرى)' },
+      { id: 'rev-coll', sectionAr: 'الإيرادات والتحصيل', lineItemAr: 'المحصّل فعليًا عن اشتراكات هذا الشهر', amount: totalCollected, rowKind: 'INFLOW', notes: 'الأساس المعتمد لاحتساب نصيب المدرسين والسنتر (المبالغ التي دخلت الخزينة فعلياً)' },
+      { id: 'rev-cash-window', sectionAr: 'الإيرادات والتحصيل', lineItemAr: 'المحصّل خلال أيام الشهر', amount: actualMonthCashCollected, rowKind: 'INFLOW', notes: 'إجمالي الحركات بتاريخ التحصيل خلال الشهر، بما فيها المتأخرات' },
       { id: 'rev-rec', sectionAr: 'الإيرادات والتحصيل', lineItemAr: 'متأخرات ومديونيات الطلاب المتبقية', amount: totalReceivables, rowKind: 'SUBTOTAL', notes: 'مستحقات لم تُحصّل بعد (لا تدخل في نصيب المدرس أو السنتر حتى يتم تحصيلها)' },
       { id: 'split-tch', sectionAr: 'توزيع أنصبة المجموعات (على المحصّل الفعلي)', lineItemAr: 'نصيب المدرسين المستحق (من المحصّل الفعلي)', amount: teacherShare, rowKind: 'DEDUCTION', notes: `محسوب على المبالغ التي دخلت الخزينة فعلياً — المنصرف الفعلي للمدرسين: ${teacherPaid} ج.م` },
       { id: 'split-ctr', sectionAr: 'توزيع أنصبة المجموعات (على المحصّل الفعلي)', lineItemAr: 'مستحقات السنتر (من المحصّل الفعلي)', amount: centerShare, rowKind: 'SUBTOTAL', notes: 'نصيب السنتر من المبالغ المحصّلة فعلياً بالمجموعات' },
@@ -129,7 +118,7 @@ export class FinancialSummaryRepository {
       ...expenseRows,
       { id: 'exp-total', sectionAr: 'إجمالي المصروفات', lineItemAr: 'مجموع المصروفات التشغيلية للشهر', amount: totalExpenses, rowKind: 'SUBTOTAL', notes: 'تُخصم من مستحقات السنتر لحساب صافي الربح' },
       { id: 'net-acc', sectionAr: 'صافي النتيجة', lineItemAr: 'صافي ربح السنتر', amount: netCenterResult, rowKind: 'NET', notes: 'مستحقات السنتر (من المحصّل الفعلي) - المصروفات التشغيلية - مستحقات المساعدين' },
-      { id: 'net-cash', sectionAr: 'صافي النتيجة', lineItemAr: 'صافي التدفق النقدي الفعلي بالخزينة', amount: netCashFlow, rowKind: 'NET', notes: 'التحصيل الفعلي - المنصرف للمدرسين والمساعدين والمصروفات' },
+      { id: 'net-cash', sectionAr: 'صافي النتيجة', lineItemAr: 'صافي التدفق النقدي الفعلي بالخزينة', amount: netCashFlow, rowKind: 'NET', notes: 'التحصيل والمنصرف خلال أيام الشهر حسب تاريخ الحركة' },
     ];
 
     const summary: ReportSummaryKpi[] = [

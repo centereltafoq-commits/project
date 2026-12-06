@@ -99,7 +99,7 @@ export class SettingsController {
     return this.settingsService.removeLogo(user);
   }
 
-  @Post('reset-academic-year')
+  @Post(['reset-student-collections', 'reset-academic-year'])
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles(SystemRole.OWNER)
   @RequirePermissions(PERMISSIONS.SETTINGS_MANAGE)

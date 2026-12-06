@@ -22,19 +22,21 @@ export class CashflowReportsRepository {
         : eq(payments.yearMonth, yearMonth),
     ];
     if (query.studentId) conds.push(eq(payments.studentId, query.studentId));
-    if (query.groupId) {
-      conds.push(sql`EXISTS (
-        SELECT 1 FROM payment_allocations pa
-        WHERE pa.payment_id = ${payments.id} AND pa.group_id = ${query.groupId}
-      )`);
-    }
-    if (query.teacherId) {
-      conds.push(sql`EXISTS (
-        SELECT 1 FROM payment_allocations pa
-        INNER JOIN groups g ON g.id = pa.group_id
-        WHERE pa.payment_id = ${payments.id} AND g.primary_teacher_id = ${query.teacherId}
-      )`);
-    }
+    const allocationConditions = [
+      sql`pa.payment_id = ${payments.id}`,
+      ...(query.groupId ? [sql`pa.group_id = ${query.groupId}`] : []),
+      ...(query.teacherId ? [sql`COALESCE(pa.teacher_id, g.primary_teacher_id) = ${query.teacherId}`] : []),
+    ];
+    const allocationScope = sql`
+      FROM payment_allocations pa
+      INNER JOIN groups g ON g.id = pa.group_id
+      WHERE ${and(...allocationConditions)}
+    `;
+    const hasAllocationScope = Boolean(query.groupId || query.teacherId);
+    if (hasAllocationScope) conds.push(sql`EXISTS (SELECT 1 ${allocationScope})`);
+    const amount = hasAllocationScope
+      ? sql<string>`(SELECT COALESCE(SUM(pa.allocated_amount), 0) ${allocationScope})`
+      : payments.amount;
     if (query.search) {
       const p = `%${query.search}%`;
       conds.push(
@@ -53,10 +55,11 @@ export class CashflowReportsRepository {
           id: payments.id,
           receiptNumber: payments.receiptNumber,
           paymentDate: payments.paymentDate,
+          createdAt: payments.createdAt,
           yearMonth: payments.yearMonth,
           studentCode: students.studentCode,
           studentName: students.fullName,
-          amount: payments.amount,
+          amount,
           paymentMethod: payments.paymentMethod,
           collectorName: users.fullName,
           notes: payments.notes,
@@ -71,9 +74,9 @@ export class CashflowReportsRepository {
       this.db
         .select({
           receiptsCount: sql<number>`COUNT(*)::int`,
-          totalCollected: sql<string>`COALESCE(SUM(${payments.amount}), 0)::text`,
-          cashTotal: sql<string>`COALESCE(SUM(CASE WHEN ${payments.paymentMethod} = 'CASH' THEN ${payments.amount} ELSE 0 END), 0)::text`,
-          electronicTotal: sql<string>`COALESCE(SUM(CASE WHEN ${payments.paymentMethod} != 'CASH' THEN ${payments.amount} ELSE 0 END), 0)::text`,
+          totalCollected: sql<string>`COALESCE(SUM(${amount}), 0)::text`,
+          cashTotal: sql<string>`COALESCE(SUM(CASE WHEN ${payments.paymentMethod} = 'CASH' THEN ${amount} ELSE 0 END), 0)::text`,
+          electronicTotal: sql<string>`COALESCE(SUM(CASE WHEN ${payments.paymentMethod} != 'CASH' THEN ${amount} ELSE 0 END), 0)::text`,
         })
         .from(payments)
         .innerJoin(students, eq(payments.studentId, students.id))
@@ -88,7 +91,7 @@ export class CashflowReportsRepository {
     }));
 
     const summary: ReportSummaryKpi[] = [
-      { key: 'count', label: 'عدد إيصالات التحصيل', value: Number(kpi?.receiptsCount ?? 0), tone: 'purple' },
+      { key: 'count', label: 'عدد حركات التحصيل', value: Number(kpi?.receiptsCount ?? 0), tone: 'purple' },
       { key: 'total', label: 'إجمالي المحصّل', value: Number(kpi?.totalCollected ?? 0), format: 'currency', tone: 'success' },
       { key: 'cash', label: 'تحصيل نقدي (خزينة)', value: Number(kpi?.cashTotal ?? 0), format: 'currency', tone: 'primary' },
       { key: 'digital', label: 'محافظ وتحويلات', value: Number(kpi?.electronicTotal ?? 0), format: 'currency', tone: 'warning' },

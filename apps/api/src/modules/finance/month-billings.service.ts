@@ -326,24 +326,7 @@ export class MonthBillingsService {
     };
   }
 
-  /** Resolves live group pricing first, falling back to stored enrollment terms. */
-  private resolveEffectiveMonthlyFee(enr: {
-    agreedMonthlyPrice: string;
-    agreedSessionsCount: number;
-    agreedSessionPrice: string;
-    groupMonthlyPrice?: string | null;
-    groupMonthlySessionsCount?: number | null;
-    groupCalculatedSessionPrice?: string | null;
-  }): number {
-    const liveGroupPrice = parseMoney(enr.groupMonthlyPrice);
-    if (liveGroupPrice > 0) return liveGroupPrice;
-
-    const agreedPrice = parseMoney(enr.agreedMonthlyPrice);
-    if (agreedPrice > 0) return agreedPrice;
-
-    const sessionsCount = Number(enr.groupMonthlySessionsCount || enr.agreedSessionsCount || 0);
-    const liveSessPrice = parseMoney(enr.groupCalculatedSessionPrice);
-    const unitPrice = liveSessPrice > 0 ? liveSessPrice : parseMoney(enr.agreedSessionPrice);
-    return roundMoney(sessionsCount * unitPrice);
+  private resolveEffectiveMonthlyFee(enr: { agreedMonthlyPrice: string }): number {
+    return parseMoney(enr.agreedMonthlyPrice);
   }
 }

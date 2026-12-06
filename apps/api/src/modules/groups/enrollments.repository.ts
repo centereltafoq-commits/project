@@ -285,6 +285,7 @@ export class EnrollmentsRepository {
     agreedMonthlyPrice: string;
     agreedSessionsCount: number;
     agreedSessionPrice: string;
+    hasCustomPricing?: boolean;
     status: string;
     notes: string | null;
   }) {
@@ -300,6 +301,7 @@ export class EnrollmentsRepository {
     agreedMonthlyPrice: string;
     agreedSessionsCount: number;
     agreedSessionPrice: string;
+    hasCustomPricing?: boolean;
     status: string;
     notes: string | null;
   }) {
@@ -341,6 +343,7 @@ export class EnrollmentsRepository {
       endDate: string | null;
       agreedMonthlyPrice: string;
       agreedSessionPrice: string;
+      hasCustomPricing?: boolean;
       notes: string | null;
     }>,
   ) {
@@ -523,6 +526,7 @@ export class EnrollmentsRepository {
       agreedMonthlyPrice: string;
       agreedSessionsCount: number;
       agreedSessionPrice: string;
+      hasCustomPricing?: boolean;
       notes: string | null;
     }>;
     skipAlreadyEnrolled: boolean;
@@ -629,6 +633,7 @@ export class EnrollmentsRepository {
             agreedMonthlyPrice: row.agreedMonthlyPrice,
             agreedSessionsCount: row.agreedSessionsCount,
             agreedSessionPrice: row.agreedSessionPrice,
+            hasCustomPricing: row.hasCustomPricing,
             status: EnrollmentStatus.ACTIVE,
             notes: row.notes,
           });
@@ -795,7 +800,7 @@ export class EnrollmentsRepository {
         const [updatedSource] = await tx
           .update(enrollments)
           .set({
-            status: EnrollmentStatus.CANCELLED,
+            status: EnrollmentStatus.COMPLETED,
             endDate: sourceEndDate,
             notes: sourceEnr.notes ? `${sourceEnr.notes}\n${transferNoteSuffix}` : transferNoteSuffix,
             updatedAt: new Date(),

@@ -16,6 +16,7 @@ import {
   teacherPayouts,
   teachers,
 } from '../../../database/schemas';
+import { fetchCalendarCashFlow } from './calendar-cash-flow.util';
 import { parseMoney, roundMoney } from '../utils/money.util';
 import { FinanceTransaction } from './finance-month-lock.util';
 import { runQueriesInParallel, runQueriesSequentially } from './finance-month-lock.util';
@@ -203,9 +204,7 @@ export class FinanceOverviewRepository {
     const netProfitAfterExpenses = roundMoney(
       centerDues - assistantTotalDues - totalExpenses,
     );
-    const netCashFlow = roundMoney(
-      studentTotalPaid - teacherTotalPaidOut - assistantTotalPaidOut - totalExpenses,
-    );
+    const { netCashFlow } = await fetchCalendarCashFlow(executor, yearMonth, Boolean(tx));
 
     return {
       yearMonth,

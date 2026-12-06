@@ -8,6 +8,7 @@ import {
   inArray,
   or,
   SQL,
+  sql,
 } from 'drizzle-orm';
 import { DRIZZLE_DB, DrizzleDatabase } from '../../../database/database.module';
 import {
@@ -85,6 +86,8 @@ export class PaymentsQueryRepository {
           receivedByName: users.fullName,
           notes: payments.notes,
           createdAt: payments.createdAt,
+          isReversed: sql<boolean>`EXISTS (SELECT 1 FROM payments AS reversal WHERE reversal.reverses_payment_id = ${payments.id})`,
+          isClosedAdjustment: sql<boolean>`EXISTS (SELECT 1 FROM payment_allocations AS allocation WHERE allocation.payment_id = ${payments.id} AND allocation.is_closed_adjustment)`,
         })
         .from(payments)
         .innerJoin(students, eq(students.id, payments.studentId))

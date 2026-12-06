@@ -22,7 +22,6 @@ export function NewAcademicYearModal({
   const queryClient = useQueryClient();
 
   const [pin, setPin] = React.useState('');
-  const [purgeStudents, setPurgeStudents] = React.useState(false);
   const [newAcademicYear, setNewAcademicYear] = React.useState('');
   const [notes, setNotes] = React.useState('');
   const [isSubmitting, setIsSubmitting] = React.useState(false);
@@ -41,7 +40,6 @@ export function NewAcademicYearModal({
   React.useEffect(() => {
     if (open) {
       setPin('');
-      setPurgeStudents(false);
       setNotes('');
       setProgressStage('idle');
       // Compute next suggested year if possible
@@ -88,7 +86,6 @@ export function NewAcademicYearModal({
 
       const result = await settingsApi.resetAcademicYear({
         pin,
-        purgeStudents,
         newAcademicYear: newAcademicYear.trim() || undefined,
         notes: notes.trim() || undefined,
       });
@@ -123,7 +120,7 @@ export function NewAcademicYearModal({
         if (!isSubmitting) onOpenChange(v);
       }}
       title="تأكيد بدء سنة دراسية جديدة والتصفير الأرشيفي"
-      description="أرشفة وتصفير العام المنتهي وتجهيز النظام لاستقبال العام الجديد"
+      description="نسخة احتياطية ثم تصفير تحصيلات الطلاب مع الاحتفاظ بالاشتراكات"
       size="lg"
     >
       <form onSubmit={handleSubmit} className="space-y-5">
@@ -138,15 +135,13 @@ export function NewAcademicYearModal({
               <ul className="list-disc space-y-1 pr-4">
                 <li>
                   سيتم <strong>تلقائياً وبشكل إلزامي</strong> أخذ نسخة احتياطية مضغوطة كاملة (
-                  <code>.sql.gz</code>) مؤرخة لكافة بيانات وحركات العام المنتهي قبل أي تعديل.
+                  <code>.sql.gz</code>) مؤرخة لكافة بيانات النظام قبل أي تعديل.
                 </li>
                 <li>
-                  سيتم تصفير كافة الحصص، سجلات الحضور والغياب، المدفوعات والإيصالات، المصروفات،
-                  وصرفيات المدرسين والمساعدين، والاشتراكات.
+                  سيتم مسح إيصالات تحصيل الطلاب لكل الشهور وتحديث الأرصدة والأنصبة المرتبطة بالتحصيل.
                 </li>
                 <li>
-                  <strong>يتم الحفاظ دائماً على:</strong> حسابات المالك والموظفين، الصلاحيات،
-                  القاعات الدراسية، والمراحل والصفوف الدراسية.
+                  <strong>يتم الحفاظ دائماً على:</strong> الاشتراكات، الطلاب والمجموعات، الحضور والحصص، المصروفات وصرفيات المدرسين والمساعدين.
                 </li>
               </ul>
             </div>
@@ -167,25 +162,6 @@ export function NewAcademicYearModal({
               hint="سيتم اعتماده كعام دراسي نشط في ترويسة التقارير والإيصالات"
             />
           </div>
-
-          <label className="flex items-start gap-3 cursor-pointer pt-2">
-            <input
-              type="checkbox"
-              checked={purgeStudents}
-              onChange={(e) => setPurgeStudents(e.target.checked)}
-              disabled={isSubmitting}
-              className="mt-1 h-4 w-4 rounded border-input text-primary focus:ring-primary"
-            />
-            <div className="space-y-0.5">
-              <span className="text-sm font-semibold text-foreground">
-                حذف ملفات الطلاب والمجموعات بالكامل أيضاً
-              </span>
-              <p className="text-xs text-muted-foreground">
-                غير مفعل افتراضياً للاحتفاظ بأسماء وأرقام هواتف الطلاب والمجموعات لإعادة تسجيلهم بسهولة
-                في العام الجديد. تفعيل هذا الخيار سيحذف سجلات الطلاب والمجموعات كلياً.
-              </p>
-            </div>
-          </label>
 
           <Input
             label="ملاحظات الأرشفة (اختياري)"
@@ -225,7 +201,7 @@ export function NewAcademicYearModal({
               <span>
                 {progressStage === 'backup'
                   ? 'المرحلة 1: جاري إنشاء النسخة الاحتياطية الشاملة والتحقق من سلامتها...'
-                  : 'المرحلة 2: جاري تصفير الحسابات والبيانات التشغيلية وبدء العام الجديد...'}
+                  : 'المرحلة 2: جاري تصفير تحصيلات الطلاب وتحديث الأرصدة...'}
               </span>
             </div>
             <div className="h-1.5 w-full overflow-hidden rounded-full bg-primary/20">

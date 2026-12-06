@@ -66,6 +66,7 @@ interface StudentDuesPreviewResponse {
     groupName: string;
     totalDue: number;
     totalPaid: number;
+    allocatedTeacherAmount?: number;
     remaining: number;
   }>;
   monthsOverview?: Array<{
@@ -274,8 +275,9 @@ export function CollectPaymentModal({
         activeGroupPolicy,
         partialSplitPriority,
         alreadyPaidInGroup,
+        liveGroupDue?.allocatedTeacherAmount,
       ),
-    [amount, activeGroupPolicy, partialSplitPriority, alreadyPaidInGroup],
+    [amount, activeGroupPolicy, partialSplitPriority, alreadyPaidInGroup, liveGroupDue?.allocatedTeacherAmount],
   );
 
   const collectMutation = useMutation({

@@ -134,6 +134,8 @@ export interface PaymentAllocationView {
 }
 
 export interface PaymentRow {
+  isReversed?: boolean;
+  isClosedAdjustment?: boolean;
   id: string;
   receiptNumber: string;
   studentId: string;
@@ -152,6 +154,8 @@ export interface PaymentRow {
 }
 
 export interface GroupCollectionStudentPayment {
+  isReversed?: boolean;
+  isClosedAdjustment?: boolean;
   paymentId: string;
   receiptNumber: string;
   amount: number;
@@ -172,6 +176,7 @@ export interface GroupCollectionStudentRow {
   guardianPhone: string | null;
   totalDue: number;
   totalPaid: number;
+  allocatedTeacherAmount?: number;
   remainingBalance: number;
   isClosed: boolean;
   status: 'PAID' | 'PARTIAL' | 'UNPAID';

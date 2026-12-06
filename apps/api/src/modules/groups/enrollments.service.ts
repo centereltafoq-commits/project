@@ -96,6 +96,11 @@ export class EnrollmentsService {
       agreedMonthlyPrice: agreedMonthlyPrice.toFixed(2),
       agreedSessionsCount,
       agreedSessionPrice: agreedSessionPrice.toFixed(2),
+      hasCustomPricing:
+        agreedMonthlyPrice.toFixed(2) !== Number(group.monthlyPrice).toFixed(2) ||
+        agreedSessionsCount !== group.monthlySessionsCount ||
+        (dto.agreedSessionPrice !== undefined &&
+          agreedSessionPrice.toFixed(2) !== Number(group.calculatedSessionPrice).toFixed(2)),
       status: EnrollmentStatus.ACTIVE,
       notes: dto.notes ?? null,
     });
@@ -162,6 +167,11 @@ export class EnrollmentsService {
         agreedMonthlyPrice: agreedMonthlyPrice.toFixed(2),
         agreedSessionsCount,
         agreedSessionPrice: agreedSessionPrice.toFixed(2),
+        hasCustomPricing:
+          agreedMonthlyPrice.toFixed(2) !== Number(group.monthlyPrice).toFixed(2) ||
+          agreedSessionsCount !== group.monthlySessionsCount ||
+          (dto.agreedSessionPrice !== undefined &&
+            agreedSessionPrice.toFixed(2) !== Number(group.calculatedSessionPrice).toFixed(2)),
         notes: dto.notes ?? null,
       })),
     });
@@ -253,6 +263,7 @@ export class EnrollmentsService {
     };
 
     if (dto.agreedMonthlyPrice !== undefined) {
+      updates.hasCustomPricing = true;
       updates.agreedMonthlyPrice = dto.agreedMonthlyPrice.toFixed(2);
       updates.agreedSessionPrice = (
         dto.agreedMonthlyPrice / Math.max(1, existing.agreedSessionsCount)

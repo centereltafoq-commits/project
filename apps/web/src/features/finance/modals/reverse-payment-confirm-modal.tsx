@@ -94,10 +94,10 @@ export function ReversePaymentConfirmModal({
                 </div>
               )}
               <div>
-                سيتم حذف الإيصال{' '}
+                سيتم تسجيل قيد عكسي اليوم للإيصال{' '}
                 <strong className="font-mono">{activePayment.receiptNumber}</strong> بقيمة{' '}
                 <strong>{formatCurrency(activePayment.amount)}</strong> بتاريخ{' '}
-                <strong>{formatDateAr(activePayment.paymentDate)}</strong> وتسجيل التراجع في سجل العمليات.
+                <strong>{formatDateAr(activePayment.paymentDate)}</strong>، وتظل الحركة الأصلية ظاهرة في تاريخها. العكس يشمل كامل الإيصال وتوزيعاته.
               </div>
             </div>
           </div>

@@ -6,11 +6,9 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { and, desc, eq, inArray, ne, sql } from 'drizzle-orm';
-import { EnrollmentStatus } from '@edu-center/shared';
 import { DRIZZLE_DB, DrizzleDatabase } from '../../../database/database.module';
 import {
   auditLogs,
-  enrollments,
   groups,
   paymentAllocations,
   payments,
@@ -18,7 +16,9 @@ import {
   students,
 } from '../../../database/schemas';
 import { generateReferenceCode, parseMoney, roundMoney, toMoneyString } from '../utils/money.util';
-import { isFinanceMonthClosed, lockFinanceMonths } from './finance-month-lock.util';
+import { type FinanceTransaction, lockFinanceMonths } from './finance-month-lock.util';
+import { getReversalValues, MovementReversalInput } from './movement-reversal.util';
+import { adjustClosedStaffDues, postStaffAllocation } from './payment-staff-allocation.util';
 import { assertPaymentReversalDoesNotOverpayTeachers } from './payment-reversal-guard.util';
 
 export interface BatchGroupPaymentTxInput {
@@ -51,10 +51,10 @@ export interface CreatePaymentTxInput {
 export class PaymentsRepository {
   constructor(@Inject(DRIZZLE_DB) private readonly db: DrizzleDatabase) {}
 
-  async createPaymentWithAllocations(input: CreatePaymentTxInput) {
+  async createPaymentWithAllocations(input: CreatePaymentTxInput, existingTx?: FinanceTransaction) {
     const now = new Date();
 
-    return this.db.transaction(async (tx) => {
+    const post = async (tx: FinanceTransaction) => {
       await lockFinanceMonths(tx, [input.yearMonth]);
 
       const [student] = await tx
@@ -86,26 +86,22 @@ export class PaymentsRepository {
         )
         .for('update');
 
-      const isClosedMonth =
-        monthlyRows.some((r) => r.isClosed) ||
-        (monthlyRows.length === 0 && (await isFinanceMonthClosed(tx, input.yearMonth)));
-      if (isClosedMonth && monthlyRows.length === 0) {
-        throw new ConflictException(
-          'هذا الشهر المالي مغلق ولا توجد مستحقات مسجلة على الطالب فيه',
-        );
+      const isClosedMonth = monthlyRows.some((row) => row.isClosed);
+      if (monthlyRows.length === 0) {
+        throw new BadRequestException('لا توجد مستحقات مسجلة على الطالب في هذا الشهر');
       }
 
       const totalRemaining = roundMoney(
         monthlyRows.reduce((sum, r) => sum + parseMoney(r.remainingBalance), 0),
       );
 
-      if (monthlyRows.length > 0 && totalRemaining <= 0) {
+      if (totalRemaining <= 0) {
         throw new BadRequestException(
           'لا توجد مبالغ متبقية مستحقة على الطالب لهذا الشهر (خالص بالكامل)',
         );
       }
 
-      if (monthlyRows.length > 0 && input.amount > totalRemaining) {
+      if (input.amount > totalRemaining) {
         throw new BadRequestException(
           `المبلغ المدفوع (${input.amount} ج.م) يتجاوز إجمالي المستحق المتبقي على الطالب لهذا الشهر (${totalRemaining} ج.م)`,
         );
@@ -126,38 +122,15 @@ export class PaymentsRepository {
         for (const [groupId, allocAmt] of merged) {
           const rec = recordByGroup.get(groupId);
           if (!rec) {
-            if (isClosedMonth || monthlyRows.length > 0) {
-              throw new BadRequestException(
-                'لا توجد مستحقات مسجلة للطالب على هذه المجموعة في هذا الشهر',
-              );
-            }
-            const [activeEnr] = await tx
-              .select({ id: enrollments.id })
-              .from(enrollments)
-              .where(
-                and(
-                  eq(enrollments.studentId, input.studentId),
-                  eq(enrollments.groupId, groupId),
-                  ne(enrollments.status, EnrollmentStatus.CANCELLED),
-                ),
-              )
-              .limit(1);
-            if (!activeEnr) {
-              throw new BadRequestException(
-                'الطالب غير مشترك في هذه المجموعة لتخصيص الدفعة عليها',
-              );
-            }
-          } else {
-            const groupRem = parseMoney(rec.remainingBalance);
-            if (allocAmt > groupRem) {
-              throw new BadRequestException(
-                `المبلغ المخصص للمجموعة (${allocAmt} ج.م) يتجاوز المستحق المتبقي عليها (${groupRem} ج.م)`,
-              );
-            }
+            throw new BadRequestException('لا توجد مستحقات مسجلة للطالب على هذه المجموعة في هذا الشهر');
+          }
+          const groupRemaining = parseMoney(rec.remainingBalance);
+          if (allocAmt > groupRemaining) {
+            throw new BadRequestException('المبلغ المخصص للمجموعة يتجاوز المتبقي عليها');
           }
           plannedAllocations.push({
             groupId,
-            studentMonthlyRecordId: rec?.id ?? null,
+            studentMonthlyRecordId: rec.id,
             amount: allocAmt,
           });
         }
@@ -181,46 +154,11 @@ export class PaymentsRepository {
           }
         }
 
-        if (remainingToAllocate > 0) {
-          if (monthlyRows.length > 0) {
-            const firstRec = monthlyRows[0]!;
-            const existingIdx = plannedAllocations.findIndex(
-              (p) => p.groupId === firstRec.groupId,
-            );
-            if (existingIdx >= 0) {
-              plannedAllocations[existingIdx]!.amount = roundMoney(
-                plannedAllocations[existingIdx]!.amount + remainingToAllocate,
-              );
-            } else {
-              plannedAllocations.push({
-                groupId: firstRec.groupId,
-                studentMonthlyRecordId: firstRec.id,
-                amount: remainingToAllocate,
-              });
-            }
-          } else {
-            const [fallbackEnrollment] = await tx
-              .select({ groupId: enrollments.groupId })
-              .from(enrollments)
-              .where(
-                and(
-                  eq(enrollments.studentId, input.studentId),
-                  ne(enrollments.status, EnrollmentStatus.CANCELLED),
-                ),
-              )
-              .limit(1);
-            if (!fallbackEnrollment) {
-              throw new BadRequestException(
-                'لا توجد مجموعات أو مستحقات مسجلة لهذا الطالب لتوزيع الدفعة عليها',
-              );
-            }
-            plannedAllocations.push({
-              groupId: fallbackEnrollment.groupId,
-              studentMonthlyRecordId: null,
-              amount: remainingToAllocate,
-            });
-          }
-        }
+      }
+
+      if (plannedAllocations.some((allocation) => allocation.amount <= 0) ||
+          roundMoney(plannedAllocations.reduce((sum, allocation) => sum + allocation.amount, 0)) !== input.amount) {
+        throw new BadRequestException('يجب أن يطابق مجموع التخصيصات قيمة الإيصال');
       }
 
       const [createdPayment] = await tx
@@ -238,13 +176,13 @@ export class PaymentsRepository {
         .returning();
 
       for (const alloc of plannedAllocations) {
-        await tx.insert(paymentAllocations).values({
+        await postStaffAllocation(tx, {
           paymentId: createdPayment!.id,
           studentMonthlyRecordId: alloc.studentMonthlyRecordId,
           groupId: alloc.groupId,
           yearMonth: input.yearMonth,
           allocatedAmount: toMoneyString(alloc.amount),
-        });
+        }, input.studentId, isClosedMonth);
 
         const rec = recordByGroup.get(alloc.groupId);
         if (rec) {
@@ -294,10 +232,11 @@ export class PaymentsRepository {
           allocatedAmount: a.amount,
         })),
       };
-    });
+    };
+    return existingTx ? post(existingTx) : this.db.transaction(post);
   }
 
-  async createBatchGroupPayments(input: BatchGroupPaymentTxInput) {
+  async createBatchGroupPayments(input: BatchGroupPaymentTxInput, existingTx?: FinanceTransaction) {
     const now = new Date();
     const seenStudents = new Set<string>();
     for (const item of input.items) {
@@ -309,7 +248,7 @@ export class PaymentsRepository {
 
     const studentIds = Array.from(seenStudents);
 
-    return this.db.transaction(async (tx) => {
+    const post = async (tx: FinanceTransaction) => {
       await lockFinanceMonths(tx, [input.yearMonth]);
 
       const [group] = await tx
@@ -401,13 +340,13 @@ export class PaymentsRepository {
           })
           .returning();
 
-        await tx.insert(paymentAllocations).values({
+        await postStaffAllocation(tx, {
           paymentId: createdPayment!.id,
           studentMonthlyRecordId: rec.id,
           groupId: input.groupId,
           yearMonth: input.yearMonth,
           allocatedAmount: toMoneyString(cleanAmt),
-        });
+        }, student.id, rec.isClosed);
 
         const newTotalPaid = roundMoney(parseMoney(rec.totalPaid) + cleanAmt);
         const newRemaining = roundMoney(Math.max(0, parseMoney(rec.totalDue) - newTotalPaid));
@@ -453,12 +392,18 @@ export class PaymentsRepository {
         yearMonth: input.yearMonth,
         receipts: createdReceipts,
       };
-    });
+    };
+    return existingTx ? post(existingTx) : this.db.transaction(post);
   }
 
-  async reversePaymentTx(paymentId: string) {
+  async reversePaymentTx(
+    paymentId: string,
+    input: MovementReversalInput = {},
+    existingTx?: FinanceTransaction,
+    afterPost?: (tx: FinanceTransaction, yearMonth: string) => Promise<unknown>,
+  ) {
     const now = new Date();
-    return this.db.transaction(async (tx) => {
+    const post = async (tx: FinanceTransaction) => {
       const [payment] = await tx
         .select({
           id: payments.id,
@@ -471,17 +416,21 @@ export class PaymentsRepository {
           paymentDate: payments.paymentDate,
           paymentMethod: payments.paymentMethod,
           notes: payments.notes,
+          reversesPaymentId: payments.reversesPaymentId,
         })
         .from(payments)
         .innerJoin(students, eq(students.id, payments.studentId))
         .where(eq(payments.id, paymentId))
         .limit(1);
 
-      if (!payment) {
+      if (!payment || parseMoney(payment.amount) <= 0 || payment.reversesPaymentId) {
         throw new NotFoundException('إيصال التحصيل غير موجود أو تم التراجع عنه بالفعل');
       }
 
       await lockFinanceMonths(tx, [payment.yearMonth]);
+      const [existingReversal] = await tx.select({ id: payments.id }).from(payments)
+        .where(eq(payments.reversesPaymentId, paymentId)).limit(1);
+      if (existingReversal) throw new ConflictException('تم عكس هذا الإيصال بالفعل');
 
       const allocs = await tx
         .select({
@@ -491,6 +440,10 @@ export class PaymentsRepository {
           groupCode: groups.groupCode,
           studentMonthlyRecordId: paymentAllocations.studentMonthlyRecordId,
           allocatedAmount: paymentAllocations.allocatedAmount,
+          teacherId: paymentAllocations.teacherId,
+          teacherAmount: paymentAllocations.teacherAmount,
+          sessionRate: paymentAllocations.sessionRate,
+          isClosedAdjustment: paymentAllocations.isClosedAdjustment,
         })
         .from(paymentAllocations)
         .leftJoin(groups, eq(groups.id, paymentAllocations.groupId))
@@ -507,7 +460,8 @@ export class PaymentsRepository {
         )
         .for('update');
 
-      if (monthlyRows.some((r) => r.isClosed)) {
+      const closed = monthlyRows.some((row) => row.isClosed);
+      if (closed && (!allocs.length || allocs.some((allocation) => !allocation.isClosedAdjustment))) {
         throw new ConflictException(
           `الشهر المالي (${payment.yearMonth}) مغلق نهائياً ولا يمكن التراجع عن الدفع فيه`,
         );
@@ -520,8 +474,34 @@ export class PaymentsRepository {
         allocations: allocs,
       });
 
-      // Delete the payment first (payment_allocations cascades automatically), then recompute exact remaining paid per group
-      await tx.delete(payments).where(eq(payments.id, paymentId));
+      const reversal = getReversalValues({
+        id: payment.id, amount: payment.amount,
+        reference: payment.receiptNumber,
+      }, input);
+      const [entry] = await tx.insert(payments).values({
+        receiptNumber: reversal.reference,
+        studentId: payment.studentId,
+        yearMonth: payment.yearMonth,
+        amount: reversal.amount,
+        paymentDate: reversal.date,
+        paymentMethod: payment.paymentMethod,
+        receivedByUserId: input.actorId,
+        reversesPaymentId: payment.id,
+        notes: reversal.notes,
+      }).returning({ id: payments.id });
+      if (allocs.length) {
+        await tx.insert(paymentAllocations).values(allocs.map((allocation) => ({
+          paymentId: entry!.id,
+          studentMonthlyRecordId: allocation.studentMonthlyRecordId,
+          groupId: allocation.groupId,
+          yearMonth: payment.yearMonth,
+          allocatedAmount: toMoneyString(-parseMoney(allocation.allocatedAmount)),
+          teacherId: allocation.teacherId,
+          teacherAmount: allocation.teacherAmount === null ? null : toMoneyString(-parseMoney(allocation.teacherAmount)),
+          sessionRate: allocation.sessionRate,
+          isClosedAdjustment: allocation.isClosedAdjustment,
+        })));
+      }
 
       const remainingPaidRows = await tx
         .select({
@@ -557,6 +537,18 @@ export class PaymentsRepository {
           .where(eq(studentMonthlyRecords.id, rec.id));
       }
 
+      if (closed) {
+        for (const allocation of allocs) {
+          if (!allocation.teacherId) continue;
+          await adjustClosedStaffDues(tx, {
+            groupId: allocation.groupId, yearMonth: payment.yearMonth, teacherId: allocation.teacherId,
+            amount: -parseMoney(allocation.allocatedAmount), teacherAmount: -parseMoney(allocation.teacherAmount),
+            studentCountChange: (exactPaidByGroup.get(allocation.groupId) ?? 0) <= 0 ? -1 : 0,
+          });
+        }
+      }
+      await afterPost?.(tx, payment.yearMonth);
+
       const [originalAudit] = await tx
         .select({ id: auditLogs.id })
         .from(auditLogs)
@@ -580,8 +572,11 @@ export class PaymentsRepository {
           groupCode: a.groupCode ?? '',
           allocatedAmount: parseMoney(a.allocatedAmount),
         })),
+        reversalId: entry!.id,
+        reversalDate: reversal.date,
         originalAuditLogId: originalAudit?.id ?? null,
       };
-    });
+    };
+    return existingTx ? post(existingTx) : this.db.transaction(post);
   }
 }

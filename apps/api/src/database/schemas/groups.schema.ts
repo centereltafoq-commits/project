@@ -142,6 +142,7 @@ export const enrollments = pgTable(
     startDate: date('start_date').notNull(),
     endDate: date('end_date'),
     agreedMonthlyPrice: numeric('agreed_monthly_price', { precision: 12, scale: 2 }).notNull(),
+    hasCustomPricing: boolean('has_custom_pricing').default(false).notNull(),
     agreedSessionsCount: integer('agreed_sessions_count').notNull(),
     agreedSessionPrice: numeric('agreed_session_price', { precision: 12, scale: 2 }).notNull(),
     status: varchar('status', { length: 24 }).default('ACTIVE').notNull(),

@@ -7,6 +7,8 @@ import { PERMISSIONS } from '@edu-center/shared';
 import { ToastProvider } from '@/design-system';
 import * as authContextModule from '@/features/auth/auth-context';
 import { apiClient } from '@/lib/api-client';
+import { formatDateAr, formatTimeAr } from '@/lib/formatters';
+import { getCollectionsColumns } from './columns/cashflow-columns';
 import { ReportsPage } from './reports-page';
 
 vi.mock('@/features/auth/auth-context', () => ({
@@ -75,4 +77,17 @@ describe('ReportsPage RBAC & Empty Permission Safety', () => {
     expect(screen.queryByRole('button', { name: /5\. كشف المدرس/i })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /9\. التحليل والملخص المالي/i })).not.toBeInTheDocument();
   });
+});
+
+it('shows the payment date and actual recording time for a backdated collection', () => {
+  const paymentDate = '2026-12-05';
+  const createdAt = '2026-12-06T16:04:00.000Z';
+  const dateColumn = getCollectionsColumns().find((column) => column.key === 'paymentDate')!;
+  const { container, rerender } = render(<>{dateColumn.render!({ paymentDate, createdAt }, 0)}</>);
+
+  expect(container).toHaveTextContent(formatDateAr(paymentDate));
+  expect(container).toHaveTextContent(formatTimeAr(createdAt));
+
+  rerender(<>{dateColumn.render!({ paymentDate }, 0)}</>);
+  expect(container.textContent).toBe(formatDateAr(paymentDate));
 });

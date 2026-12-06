@@ -115,6 +115,7 @@ export class MonthlySettlementWriteRepository {
               teacherAmount: sql`excluded.teacher_amount`,
               centerAmount: sql`excluded.center_amount`,
               calculationBreakdown: sql`excluded.calculation_breakdown`,
+              settlementPolicy: sql`excluded.settlement_policy`,
               updatedAt: now,
             },
             setWhere: eq(teacherDues.isLocked, false),

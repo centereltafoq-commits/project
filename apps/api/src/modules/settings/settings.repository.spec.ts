@@ -1,26 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { SettingsRepository } from './settings.repository';
-import {
-  systemSettings,
-  attendance,
-  paymentAllocations,
-  payments,
-  studentMonthlyRecords,
-  teacherDues,
-  assistantDues,
-  teacherPayouts,
-  assistantPayouts,
-  teacherMonthlyRecords,
-  assistantMonthlyRecords,
-  expenses,
-  enrollments,
-  sessions,
-  groupTeachers,
-  groupAssistants,
-  financialPolicies,
-  groups,
-  students,
-} from '../../database/schemas';
+import { systemSettings, paymentAllocations, payments, studentMonthlyRecords } from '../../database/schemas';
 
 describe('SettingsRepository', () => {
   let repository: SettingsRepository;
@@ -30,6 +10,9 @@ describe('SettingsRepository', () => {
   beforeEach(() => {
     mockTx = {
       delete: vi.fn().mockResolvedValue(undefined),
+      execute: vi.fn().mockResolvedValue({ rows: [] }),
+      update: vi.fn().mockImplementation(() => ({ set: mockTx.set })),
+      set: vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue(undefined) }),
     };
 
     mockDb = {
@@ -120,50 +103,18 @@ describe('SettingsRepository', () => {
   });
 
   describe('clearOperationalData', () => {
-    it('executes atomic transaction purging all operational tables in safe dependency order without purging students master', async () => {
-      const result = await repository.clearOperationalData(false);
-
-      expect(mockDb.transaction).toHaveBeenCalled();
-      expect(result).toEqual({ success: true, purgedStudents: false });
-
-      // Verify attendance is purged
-      expect(mockTx.delete).toHaveBeenCalledWith(attendance);
-
-      // Verify financial transactions are purged
-      expect(mockTx.delete).toHaveBeenCalledWith(paymentAllocations);
-      expect(mockTx.delete).toHaveBeenCalledWith(payments);
-      expect(mockTx.delete).toHaveBeenCalledWith(studentMonthlyRecords);
-      expect(mockTx.delete).toHaveBeenCalledWith(teacherDues);
-      expect(mockTx.delete).toHaveBeenCalledWith(assistantDues);
-      expect(mockTx.delete).toHaveBeenCalledWith(teacherPayouts);
-      expect(mockTx.delete).toHaveBeenCalledWith(assistantPayouts);
-      expect(mockTx.delete).toHaveBeenCalledWith(teacherMonthlyRecords);
-      expect(mockTx.delete).toHaveBeenCalledWith(assistantMonthlyRecords);
-      expect(mockTx.delete).toHaveBeenCalledWith(expenses);
-
-      // Verify enrollments and sessions are purged
-      expect(mockTx.delete).toHaveBeenCalledWith(enrollments);
-      expect(mockTx.delete).toHaveBeenCalledWith(sessions);
-
-      // When purgeStudents is false, student profiles and groups MUST NOT be deleted
-      expect(mockTx.delete).not.toHaveBeenCalledWith(students);
-      expect(mockTx.delete).not.toHaveBeenCalledWith(groups);
-      expect(mockTx.delete).not.toHaveBeenCalledWith(financialPolicies);
-      expect(mockTx.delete).not.toHaveBeenCalledWith(groupTeachers);
-      expect(mockTx.delete).not.toHaveBeenCalledWith(groupAssistants);
+    it('removes receipts and allocations while preserving enrollments and other operational history', async () => {
+      await expect(repository.clearOperationalData(false)).resolves.toEqual({ success: true, purgedStudents: false });
+      expect(mockTx.delete).toHaveBeenCalledTimes(2);
+      expect(mockTx.delete).toHaveBeenNthCalledWith(1, paymentAllocations);
+      expect(mockTx.delete).toHaveBeenNthCalledWith(2, payments);
+      expect(mockTx.update).toHaveBeenCalledWith(studentMonthlyRecords);
+      expect(mockTx.set).toHaveBeenCalledWith(expect.objectContaining({ totalPaid: '0.00' }));
     });
 
-    it('purges student profiles and group definitions when purgeStudents is true', async () => {
-      const result = await repository.clearOperationalData(true);
-
-      expect(result).toEqual({ success: true, purgedStudents: true });
-
-      // Student profiles and groups MUST be deleted
-      expect(mockTx.delete).toHaveBeenCalledWith(groupTeachers);
-      expect(mockTx.delete).toHaveBeenCalledWith(groupAssistants);
-      expect(mockTx.delete).toHaveBeenCalledWith(financialPolicies);
-      expect(mockTx.delete).toHaveBeenCalledWith(groups);
-      expect(mockTx.delete).toHaveBeenCalledWith(students);
+    it('rejects legacy requests to delete student profiles before opening a transaction', async () => {
+      await expect(repository.clearOperationalData(true)).rejects.toMatchObject({ status: 400 });
+      expect(mockDb.transaction).not.toHaveBeenCalled();
     });
   });
 });

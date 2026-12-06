@@ -169,6 +169,7 @@ export class GroupsMutationRepository {
             and(
               eq(enrollments.groupId, id),
               eq(enrollments.status, EnrollmentStatus.ACTIVE),
+              eq(enrollments.hasCustomPricing, false),
             ),
           );
       }

@@ -200,6 +200,7 @@ export function GroupCollectionTab({
         sheet?.group,
         partialSplitPriority,
         entry.student.totalPaid,
+        entry.student.allocatedTeacherAmount,
       );
       if (split && !split.isPerSession) {
         totalTeacher = round2(totalTeacher + split.teacherAmount);
@@ -311,7 +312,7 @@ export function GroupCollectionTab({
   };
 
   const openReceiptFromRow = (student: GroupCollectionStudentRow) => {
-    const latest = student.payments[0];
+    const latest = student.payments.find((payment) => payment.amount > 0 && !payment.isReversed);
     if (!latest || !sheet) return;
     onShowReceipt({
       id: latest.paymentId,
@@ -654,12 +655,18 @@ export function GroupCollectionTab({
                                 sheet.group,
                                 partialSplitPriority,
                                 student.totalPaid,
+                                student.allocatedTeacherAmount,
                               )
                             : null;
                         const canPayRow =
                           canCollect && !sheet.isMonthClosed && student.remainingBalance > 0.009;
-                        const canReverseRow =
-                          canCollect && !sheet.isMonthClosed && student.payments.length > 0;
+                        const activeReceipts = student.payments.filter(
+                          (payment) => payment.amount > 0 && !payment.isReversed,
+                        );
+                        const reversiblePayments = activeReceipts.filter(
+                          (payment) => !sheet.isMonthClosed || payment.isClosedAdjustment,
+                        );
+                        const canReverseRow = canCollect && reversiblePayments.length > 0;
 
                         return (
                           <tr
@@ -731,11 +738,11 @@ export function GroupCollectionTab({
                               <div className="font-bold text-emerald-600 dark:text-emerald-400 tabular-nums">
                                 {formatCurrency(student.totalPaid)}
                               </div>
-                              {student.payments.length > 0 && (
+                              {activeReceipts.length > 0 && (
                                 <div className="text-[10px] text-muted-foreground">
-                                  {student.payments.length === 1
-                                    ? `إيصال ${student.payments[0]!.receiptNumber}`
-                                    : `${student.payments.length} إيصالات`}
+                                  {activeReceipts.length === 1
+                                    ? `إيصال ${activeReceipts[0]!.receiptNumber}`
+                                    : `${activeReceipts.length} إيصالات`}
                                 </div>
                               )}
                             </td>
@@ -815,7 +822,7 @@ export function GroupCollectionTab({
                                         studentName: student.studentName,
                                         studentCode: student.studentCode,
                                         groupName: sheet.group.name,
-                                        payments: student.payments.map((p) => ({
+                                        payments: reversiblePayments.map((p) => ({
                                           paymentId: p.paymentId,
                                           receiptNumber: p.receiptNumber,
                                           amount: p.amount,
@@ -830,7 +837,7 @@ export function GroupCollectionTab({
                                   </Button>
                                 )}
 
-                                {student.payments.length > 0 && (
+                                {activeReceipts.length > 0 && (
                                   <Button
                                     type="button"
                                     size="sm"

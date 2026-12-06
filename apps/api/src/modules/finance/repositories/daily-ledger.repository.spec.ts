@@ -21,7 +21,7 @@ function serializeSqlNodes(node: unknown): string {
 }
 
 describe('DailyLedgerRepository - Strict Month Isolation', () => {
-  it('filters payments, payouts, and expenses strictly by yearMonth so cross-month dates never leak into month 10', async () => {
+  it('uses calendar dates for the monthly totals and keeps explicit out-of-month queries scoped to their billing month', async () => {
     const capturedWheres: Array<{ table: unknown; whereText: string }> = [];
 
     const mockDb = {
@@ -50,8 +50,9 @@ describe('DailyLedgerRepository - Strict Month Isolation', () => {
 
     expect(capturedWheres).toHaveLength(4);
     for (const entry of capturedWheres) {
-      expect(entry.whereText).toContain('year_month');
-      expect(entry.whereText).toContain('2026-10');
+      expect(entry.whereText).not.toContain('year_month');
+      expect(entry.whereText).toContain('2026-10-01');
+      expect(entry.whereText).toContain('2026-10-31');
     }
 
     capturedWheres.length = 0;

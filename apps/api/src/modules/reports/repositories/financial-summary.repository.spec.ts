@@ -15,28 +15,26 @@ function createMockDb() {
     { rows: [{ assistant_dues: '1900.00' }] },
   ];
 
-  let paymentsCall = 0;
   return {
-    select: () => ({
+    select: (fields: Record<string, unknown>) => ({
       from: (table: unknown) => ({
         where: () => {
           if (table === expenses) {
-            return {
+            return Object.assign(Promise.resolve([{ totalExpenses: '2600.00' }]), {
               groupBy: async () => [{ category: 'RENT', amount: '2500.00' }],
-            };
+            });
           }
           if (table === studentMonthlyRecords) {
             return Promise.resolve([{ totalRevenue: '10000.00', totalReceivables: '1500.00' }]);
           }
           if (table === payments) {
-            paymentsCall += 1;
-            return Promise.resolve([{ collected: paymentsCall === 1 ? '8500.00' : '8500.00' }]);
+            return Promise.resolve('totalCollected' in fields ? [{ totalCollected: '8800.00' }] : [{ collected: '8500.00' }]);
           }
           if (table === teacherPayouts) {
-            return Promise.resolve([{ paid: '4000.00' }]);
+            return Promise.resolve([{ paid: '4000.00', totalPaidOut: '4300.00' }]);
           }
           if (table === assistantPayouts) {
-            return Promise.resolve([{ paid: '1000.00' }]);
+            return Promise.resolve([{ paid: '1000.00', totalPaidOut: '1000.00' }]);
           }
           return Promise.resolve([]);
         },
@@ -62,6 +60,6 @@ describe('FinancialSummaryRepository - Monthly Center Net Profit', () => {
     expect(ctrKpi?.value).toBe(3400);
     expect(netRow?.amount).toBe(-1000);
     expect(netKpi?.value).toBe(-1000);
-    expect(cashRow?.amount).toBe(1000);
+    expect(cashRow?.amount).toBe(900);
   });
 });

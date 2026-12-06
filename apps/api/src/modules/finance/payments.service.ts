@@ -14,7 +14,7 @@ import { MonthlySettlementService } from './monthly-settlement.service';
 import { GroupCollectionRepository } from './repositories/group-collection.repository';
 import { PaymentsQueryRepository } from './repositories/payments-query.repository';
 import { PaymentsRepository } from './repositories/payments.repository';
-import { generateReferenceCode, roundMoney } from './utils/money.util';
+import { generateReferenceCode, getAccountingDate, roundMoney } from './utils/money.util';
 
 @Injectable()
 export class PaymentsService {
@@ -50,37 +50,33 @@ export class PaymentsService {
       const sumAllocations = roundMoney(
         dto.allocations.reduce((sum, item) => sum + roundMoney(item.amount), 0),
       );
-      if (Math.abs(sumAllocations - cleanAmount) > 0.01) {
+      if (sumAllocations !== cleanAmount) {
         throw new BadRequestException(
           `مجموع توزيع المجموعات (${sumAllocations} ج.م) يجب أن يساوي إجمالي المبلغ المدفوع (${cleanAmount} ج.م)`,
         );
       }
     }
 
-    // إذا كان الشهر مفتوحاً يُعاد احتسابه، وإذا كان مغلقاً يتم تخطي إعادة الاحتساب تلقائياً مع السماح بتحصيل المتأخرات
-    await this.monthlySettlementService.recalculateMonth(dto.yearMonth);
-
     const receiptNumber =
       dto.receiptNumber?.trim() || generateReferenceCode('RCP', dto.yearMonth, 6);
-    const paymentDate = dto.paymentDate || new Date().toISOString().slice(0, 10);
+    const paymentDate = dto.paymentDate || getAccountingDate();
 
-    const created = await this.writeRepo.createPaymentWithAllocations({
-      receiptNumber,
-      studentId: dto.studentId,
-      yearMonth: dto.yearMonth,
-      amount: cleanAmount,
-      paymentDate,
-      paymentMethod: dto.paymentMethod ?? PaymentMethod.CASH,
-      receivedByUserId: actor.id,
-      notes: dto.notes?.trim() || undefined,
-      explicitAllocations: dto.allocations?.map((a) => ({
-        groupId: a.groupId,
-        amount: roundMoney(a.amount),
-      })),
-    });
-
-    // إعادة احتساب أنصبة المدرسين والسنتر فوراً بناءً على المحصّل الفعلي بعد تسجيل الدفعة
-    await this.monthlySettlementService.recalculateMonth(dto.yearMonth);
+    const created = await this.monthlySettlementService.withPaymentSettlement(dto.yearMonth, (tx) =>
+      this.writeRepo.createPaymentWithAllocations({
+        receiptNumber,
+        studentId: dto.studentId,
+        yearMonth: dto.yearMonth,
+        amount: cleanAmount,
+        paymentDate,
+        paymentMethod: dto.paymentMethod ?? PaymentMethod.CASH,
+        receivedByUserId: actor.id,
+        notes: dto.notes?.trim() || undefined,
+        explicitAllocations: dto.allocations?.map((a) => ({
+          groupId: a.groupId,
+          amount: roundMoney(a.amount),
+        })),
+      }, tx),
+    );
 
     await this.auditLogsService.record({
       actorUserId: actor.id,
@@ -119,20 +115,18 @@ export class PaymentsService {
       throw new BadRequestException('المبلغ المحصل لكل طالب يجب أن يكون أكبر من صفر');
     }
 
-    await this.monthlySettlementService.recalculateMonth(dto.yearMonth);
-
-    const paymentDate = dto.paymentDate || new Date().toISOString().slice(0, 10);
-    const batchResult = await this.writeRepo.createBatchGroupPayments({
-      groupId: dto.groupId,
-      yearMonth: dto.yearMonth,
-      paymentDate,
-      paymentMethod: dto.paymentMethod ?? PaymentMethod.CASH,
-      receivedByUserId: actor.id,
-      notes: dto.notes?.trim() || undefined,
-      items: normalizedItems,
-    });
-
-    await this.monthlySettlementService.recalculateMonth(dto.yearMonth);
+    const paymentDate = dto.paymentDate || getAccountingDate();
+    const batchResult = await this.monthlySettlementService.withPaymentSettlement(dto.yearMonth, (tx) =>
+      this.writeRepo.createBatchGroupPayments({
+        groupId: dto.groupId,
+        yearMonth: dto.yearMonth,
+        paymentDate,
+        paymentMethod: dto.paymentMethod ?? PaymentMethod.CASH,
+        receivedByUserId: actor.id,
+        notes: dto.notes?.trim() || undefined,
+        items: normalizedItems,
+      }, tx),
+    );
 
     for (const receipt of batchResult.receipts) {
       await this.auditLogsService.record({
@@ -184,9 +178,10 @@ export class PaymentsService {
     reason: string | undefined,
     actor: AuthenticatedUser,
   ) {
-    const reversed = await this.writeRepo.reversePaymentTx(paymentId);
-
-    await this.monthlySettlementService.recalculateMonth(reversed.payment.yearMonth);
+    const reversed = await this.writeRepo.reversePaymentTx(
+      paymentId, { actorId: actor.id, reason }, undefined,
+      (tx, yearMonth) => this.monthlySettlementService.recalculateMonthInTransaction(yearMonth, tx),
+    );
     await this.invalidateFinanceReadCaches();
 
     const cleanReason = reason?.trim() || null;
@@ -203,7 +198,8 @@ export class PaymentsService {
           allocations: reversed.allocations,
         },
         afterData: {
-          deletedPaymentId: reversed.payment.id,
+          reversalId: reversed.reversalId,
+          reversalDate: reversed.reversalDate,
           receiptNumber: reversed.payment.receiptNumber,
           studentId: reversed.payment.studentId,
           studentName: reversed.payment.studentName,
@@ -230,7 +226,8 @@ export class PaymentsService {
           allocations: reversed.allocations,
         },
         afterData: {
-          deletedPaymentId: reversed.payment.id,
+          reversalId: reversed.reversalId,
+          reversalDate: reversed.reversalDate,
           receiptNumber: reversed.payment.receiptNumber,
           studentId: reversed.payment.studentId,
           studentName: reversed.payment.studentName,

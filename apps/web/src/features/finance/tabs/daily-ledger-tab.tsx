@@ -481,7 +481,7 @@ export function DailyLedgerTab({
                             <ArrowUpRight className="h-3.5 w-3.5" />
                           )}
                           {isInflow ? '+' : '-'}
-                          {formatCurrency(entry.amount)}
+                          {formatCurrency(Math.abs(entry.amount))}
                         </span>
                       </td>
                       <td className="px-3.5 py-2.5 whitespace-nowrap text-muted-foreground">

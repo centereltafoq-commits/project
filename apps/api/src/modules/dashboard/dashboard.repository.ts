@@ -1,3 +1,4 @@
+import { fetchCalendarCashFlow } from '../finance/repositories/calendar-cash-flow.util';
 import { Inject, Injectable } from '@nestjs/common';
 import { and, asc, eq, sql } from 'drizzle-orm';
 import { DRIZZLE_DB, DrizzleDatabase } from '../../database/database.module';
@@ -239,9 +240,7 @@ export class DashboardRepository {
     const netCenterResult = Number(
       (totalCenterShare - totalAssistantDues - totalExpenses).toFixed(2),
     );
-    const netCashFlow = Number(
-      (totalCollectedPayments - totalTeacherPaidOut - totalAssistantPaidOut - totalExpenses).toFixed(2),
-    );
+    const { netCashFlow } = await fetchCalendarCashFlow(this.db, yearMonth);
 
     const totalBillableSessions = Number(studentSessionsRow?.totalBillableSessions ?? 0);
     const totalPaidSessions = Number(studentSessionsRow?.totalPaidSessions ?? 0);

@@ -170,8 +170,11 @@ export class AuditRollbackService {
       };
     }
 
-    const closedYm =
-      payment.monthlyRows.some((r) => r.isClosed)
+    const wasPostedAfterClose = payment.allocations.length > 0 &&
+      payment.allocations.every((allocation) => allocation.isClosedAdjustment);
+    const closedYm = wasPostedAfterClose
+      ? null
+      : payment.monthlyRows.some((row) => row.isClosed)
         ? payment.yearMonth
         : await this.isAnyMonthClosed([payment.yearMonth]);
 
@@ -211,7 +214,7 @@ export class AuditRollbackService {
     const changes: RollbackImpactItem[] = [
       {
         area: 'إيصال التحصيل',
-        summary: `إلغاء وحذف إيصال رقم (${payment.receiptNumber}) بقيمة ${payment.amountNum} ج.م`,
+        summary: `قيد عكسي لإيصال رقم (${payment.receiptNumber}) بقيمة ${payment.amountNum} ج.م`,
         detail: `الطالب: ${payment.studentName} (${payment.studentCode}) — شهر ${payment.yearMonth}`,
         severity: 'warning',
       },
@@ -235,7 +238,7 @@ export class AuditRollbackService {
         .join('، ');
       changes.push({
         area: 'توزيعات المجموعات',
-        summary: `حذف ${payment.allocations.length} توزيع مالي مرتبط بالإيصال`,
+        summary: `عكس ${payment.allocations.length} توزيع مالي مرتبط بالإيصال`,
         detail: allocSummary,
         severity: 'info',
       });
@@ -775,13 +778,13 @@ export class AuditRollbackService {
 
     switch (log.action as ReversibleAuditAction) {
       case 'FINANCE_COLLECT_PAYMENT':
-        txResult = await this.rollbackRepo.rollbackPaymentTx(log.entityId, auditLogId);
+        txResult = await this.rollbackRepo.rollbackPaymentTx(log.entityId, auditLogId, { actorId: actor.id, reason });
         break;
       case 'FINANCE_TEACHER_PAYOUT':
-        txResult = await this.rollbackRepo.rollbackTeacherPayoutTx(log.entityId, auditLogId);
+        txResult = await this.rollbackRepo.rollbackTeacherPayoutTx(log.entityId, auditLogId, { actorId: actor.id, reason });
         break;
       case 'FINANCE_ASSISTANT_PAYOUT':
-        txResult = await this.rollbackRepo.rollbackAssistantPayoutTx(log.entityId, auditLogId);
+        txResult = await this.rollbackRepo.rollbackAssistantPayoutTx(log.entityId, auditLogId, { actorId: actor.id, reason });
         break;
       case 'FINANCE_EXPENSE_CREATE':
         txResult = await this.rollbackRepo.rollbackExpenseCreateTx(log.entityId, auditLogId);
@@ -840,7 +843,9 @@ export class AuditRollbackService {
     }
 
     const monthsToRecalc = Array.from(new Set(txResult.affectedMonths));
-    if (this.settlementService?.recalculateMonth) {
+    const financeAlreadyUpdated = log.action === 'FINANCE_COLLECT_PAYMENT' ||
+      log.action === 'FINANCE_TEACHER_PAYOUT' || log.action === 'FINANCE_ASSISTANT_PAYOUT';
+    if (!financeAlreadyUpdated && this.settlementService?.recalculateMonth) {
       for (const ym of monthsToRecalc) {
         await this.settlementService.recalculateMonth(ym);
       }

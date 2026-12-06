@@ -74,7 +74,7 @@ function createMockDb(capturedPaymentWheres?: string[]) {
           }
           if (table === payments) {
             paymentsCall += 1;
-            return paymentsCall === 1
+            return paymentsCall !== 2
               ? [{ totalCollected: '8000.00' }]
               : [{ todayCollected: '500.00', todayCount: 2 }];
           }
@@ -128,7 +128,9 @@ describe('DashboardRepository - Center Net Profit', () => {
     const repo = new DashboardRepository(createMockDb(capturedPaymentWheres) as any);
     await repo.fetchExecutiveSummary('2026-11', '2026-11-27', '12:00');
 
-    expect(capturedPaymentWheres).toHaveLength(2);
+    expect(capturedPaymentWheres).toHaveLength(3);
+    expect(capturedPaymentWheres[2]).toContain('payment_date');
+    expect(capturedPaymentWheres[2]).not.toContain('year_month');
     expect(capturedPaymentWheres[1]).toContain('payment_date');
     expect(capturedPaymentWheres[1]).toContain('2026-11-27');
     expect(capturedPaymentWheres[1]).not.toContain('year_month');
@@ -139,7 +141,9 @@ describe('DashboardRepository - Center Net Profit', () => {
     const repo = new DashboardRepository(createMockDb(capturedPaymentWheres) as any);
     await repo.fetchExecutiveSummary('2026-10', '2026-11-27', '12:00');
 
-    expect(capturedPaymentWheres).toHaveLength(2);
+    expect(capturedPaymentWheres).toHaveLength(3);
+    expect(capturedPaymentWheres[2]).toContain('payment_date');
+    expect(capturedPaymentWheres[2]).not.toContain('year_month');
     expect(capturedPaymentWheres[0]).toContain('year_month');
     expect(capturedPaymentWheres[0]).toContain('2026-10');
     expect(capturedPaymentWheres[1]).toContain('payment_date');

@@ -125,13 +125,10 @@ export class FinanceStatementsRepository {
     }
     const whereClause = conds.length > 0 ? and(...conds) : undefined;
 
-    const groupStudentsExpr = sql<number>`COALESCE((
-      SELECT SUM(td.students_count)::int FROM teacher_dues td
-      WHERE td.group_id = ${groups.id} AND td.year_month = ${yearMonth}
-    ), (
+    const groupStudentsExpr = sql<number>`(
       SELECT COUNT(*)::int FROM student_monthly_records smr
       WHERE smr.group_id = ${groups.id} AND smr.year_month = ${yearMonth} AND smr.total_paid > 0
-    ))`;
+    )`;
     const groupGrossExpr = sql`COALESCE((
       SELECT SUM(td.gross_group_revenue) FROM teacher_dues td
       WHERE td.group_id = ${groups.id} AND td.year_month = ${yearMonth}

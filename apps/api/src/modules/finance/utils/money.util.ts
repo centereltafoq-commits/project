@@ -40,6 +40,17 @@ export function getMonthDateBounds(yearMonth: string): {
   };
 }
 
+const accountingDateFormat = new Intl.DateTimeFormat('sv-SE', {
+  timeZone: 'Africa/Cairo',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+});
+
+export function getAccountingDate(date = new Date()): string {
+  return accountingDateFormat.format(date);
+}
+
 const ALPHANUMERIC = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
 export function generateReferenceCode(

@@ -1,0 +1,59 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { expect, it, vi } from 'vitest';
+import { apiClient } from '@/lib/api-client';
+import { StudentBillingTab } from './student-billing-tab';
+
+vi.mock('@/features/auth/auth-context', () => ({
+  useAuth: () => ({ hasPermission: () => true }),
+}));
+
+vi.mock('@/design-system', async () => ({
+  ...await vi.importActual<typeof import('@/design-system')>('@/design-system'),
+  useToast: () => ({ notify: vi.fn() }),
+}));
+
+it('opens the matching receipt beside collect and reverses that receipt', async () => {
+  const record = {
+    id: 'bill-1', studentId: 'student-1', studentCode: 'STU-1', studentName: 'طالب تجربة',
+    groupId: 'group-a', groupCode: 'GRP-A', groupName: 'مجموعة تجربة', yearMonth: '2026-11',
+    totalDue: 150, totalPaid: 130, remainingBalance: 20, isClosed: false,
+  };
+  const get = vi.spyOn(apiClient, 'get').mockImplementation(async (url) => ({
+    data: url === '/finance/student-records'
+      ? { data: [record], meta: { page: 1, limit: 20, total: 1, totalPages: 1 } }
+      : {
+        students: [
+          { studentId: record.studentId, payments: [
+            { paymentId: 'valid', receiptNumber: 'RCP-VALID', amount: 130, paymentDate: '2026-11-10' },
+            { paymentId: 'used', receiptNumber: 'RCP-USED', amount: 70, paymentDate: '2026-11-09', isReversed: true },
+          ] },
+          { studentId: 'other', payments: [
+            { paymentId: 'other', receiptNumber: 'RCP-OTHER', amount: 130, paymentDate: '2026-11-10' },
+          ] },
+        ],
+      },
+  }));
+  const reverse = vi.spyOn(apiClient, 'delete').mockResolvedValue({ data: {} });
+  try {
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <StudentBillingTab yearMonth={record.yearMonth} onShowReceipt={vi.fn()} />
+      </QueryClientProvider>,
+    );
+    const row = await screen.findByRole('row', { name: /طالب تجربة/ });
+    expect(within(row).getByRole('button', { name: /^تحصيل$/ })).toBeTruthy();
+    fireEvent.click(within(row).getByRole('button', { name: 'تراجع عن تحصيل' }));
+    const dialog = await screen.findByRole('dialog', { name: /تأكيد التراجع/ });
+    expect(within(dialog).getByText('RCP-VALID')).toBeTruthy();
+    expect(within(dialog).queryByText('RCP-USED')).toBeNull();
+    expect(within(dialog).queryByText('RCP-OTHER')).toBeNull();
+    expect(get).toHaveBeenCalledWith('/finance/group-collection', {
+      params: { groupId: record.groupId, yearMonth: record.yearMonth },
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'تأكيد التراجع عن الدفع' }));
+    await waitFor(() => expect(reverse).toHaveBeenCalledWith('/finance/payments/valid', expect.any(Object)));
+  } finally {
+    vi.restoreAllMocks();
+  }
+});

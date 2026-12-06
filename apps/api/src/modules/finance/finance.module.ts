@@ -43,6 +43,9 @@ import { TeacherPayoutsRepository } from './repositories/teacher-payouts.reposit
     ExpensesService,
   ],
   exports: [
+    PaymentsRepository,
+    TeacherPayoutsRepository,
+    AssistantPayoutsRepository,
     MonthlySettlementService,
     PaymentsService,
     PayoutsService,

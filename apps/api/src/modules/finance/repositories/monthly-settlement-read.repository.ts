@@ -38,9 +38,8 @@ import {
   runQueriesSequentially,
 } from './finance-month-lock.util';
 
-export type MonthlySettlementSnapshot = Awaited<
-  ReturnType<MonthlySettlementReadRepository['fetchMonthSettlementSnapshot']>
->;
+type Snapshot = Awaited<ReturnType<MonthlySettlementReadRepository['fetchMonthSettlementSnapshot']>>;
+export type MonthlySettlementSnapshot = Omit<Snapshot, 'staffPaymentRows'> & Partial<Pick<Snapshot, 'staffPaymentRows'>>;
 
 @Injectable()
 export class MonthlySettlementReadRepository {
@@ -111,6 +110,25 @@ export class MonthlySettlementReadRepository {
         .groupBy(assistantPayouts.assistantId),
       () => executor
         .select({
+          groupId: paymentAllocations.groupId,
+          teacherId: paymentAllocations.teacherId,
+          studentId: payments.studentId,
+          sessionRate: paymentAllocations.sessionRate,
+          gross: sql<string>`SUM(${paymentAllocations.allocatedAmount})`,
+          teacherAmount: sql<string>`COALESCE(SUM(${paymentAllocations.teacherAmount}), 0)`,
+          unpricedGross: sql<string>`COALESCE(SUM(${paymentAllocations.allocatedAmount}) FILTER (
+            WHERE ${paymentAllocations.teacherAmount} IS NULL
+          ), 0)`,
+        })
+        .from(paymentAllocations)
+        .innerJoin(payments, eq(payments.id, paymentAllocations.paymentId))
+        .where(eq(paymentAllocations.yearMonth, yearMonth))
+        .groupBy(
+          paymentAllocations.groupId, paymentAllocations.teacherId,
+          payments.studentId, paymentAllocations.sessionRate,
+        ),
+      () => executor
+        .select({
           partialPaymentSplitPriority: systemSettings.partialPaymentSplitPriority,
         })
         .from(systemSettings)
@@ -133,6 +151,7 @@ export class MonthlySettlementReadRepository {
       allocationsAgg,
       teacherPayoutsAgg,
       assistantPayoutsAgg,
+      staffPaymentRows,
       settingsRows,
     ] = tx
       ? await runQueriesSequentially(snapshotQueries)
@@ -195,6 +214,7 @@ export class MonthlySettlementReadRepository {
       allocationsAgg,
       teacherPayoutsAgg,
       assistantPayoutsAgg,
+      staffPaymentRows,
       partialPaymentSplitPriority:
         settingsRows?.[0]?.partialPaymentSplitPriority ??
         PartialPaymentSplitPriority.CENTER_FIRST,

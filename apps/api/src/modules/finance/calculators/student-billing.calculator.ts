@@ -4,7 +4,7 @@ import {
   FullMonthAbsencePolicy,
   SessionStatus,
 } from '@edu-center/shared';
-import { roundMoney } from '../utils/money.util';
+import { getAccountingDate, roundMoney } from '../utils/money.util';
 
 export interface StudentBillingEnrollmentInput {
   startDate: string; // YYYY-MM-DD
@@ -53,6 +53,7 @@ export interface CalculateStudentBillingParams {
   currentTotalPaid?: number;
   existingRecord?: ExistingStudentMonthlySnapshot | null;
   explicitBillingAmount?: number | null;
+  isFinalizing?: boolean;
 }
 
 export interface StudentMonthlyBillingResult {
@@ -83,6 +84,7 @@ export function calculateStudentMonthlyBilling(
     currentTotalPaid,
     existingRecord,
     explicitBillingAmount,
+    isFinalizing = false,
   } = params;
 
   // Historical Immutability Rule: NEVER overwrite closed month snapshots or totalDue
@@ -174,20 +176,29 @@ export function calculateStudentMonthlyBilling(
     ? false
     : hasExplicitMonthBilling || (isInMonthWindow && !isExitedInTargetMonth);
 
-  const monthlyFee = hasExplicitMonthBilling
-    ? roundMoney(explicitBillingAmount!)
-    : enrollment.agreedMonthlyPrice > 0
-      ? roundMoney(enrollment.agreedMonthlyPrice)
-      : roundMoney((enrollment.agreedSessionsCount || 0) * sessionPriceSnapshot);
-
-  // Automatic fixed monthly subscription fee: billed upon enrollment independently of attendance/sessions
-  const billableSessionsCount = isBillableForMonth
-    ? Math.max(eligibleSessions, enrollment.agreedSessionsCount || 0)
+  const monthlyFee = roundMoney(
+    hasExplicitMonthBilling ? explicitBillingAmount! : enrollment.agreedMonthlyPrice,
+  );
+  const chargeableAttendance = presentCount + (policy.chargeExcusedAbsence ? excusedCount : 0);
+  // Keep advance billing until the expected sessions have happened and attendance is complete.
+  const expectedSessions = Math.max(1, enrollment.agreedSessionsCount);
+  const attendancePeriodEnded = isFinalizing || targetYm < getAccountingDate().slice(0, 7);
+  const isFullMonthAbsenceApplied =
+    isBillableForMonth && !hasExplicitOverride &&
+    eligibleSessions > 0 && (attendancePeriodEnded || eligibleSessions >= expectedSessions) &&
+    presentCount + absentCount + excusedCount === eligibleSessions &&
+    chargeableAttendance === 0 &&
+    policy.fullMonthAbsencePolicy !== FullMonthAbsencePolicy.CHARGE_FULL_SUBSCRIPTION;
+  const billableSessionsCount = isBillableForMonth && !isFullMonthAbsenceApplied
+    ? Math.max(eligibleSessions, enrollment.agreedSessionsCount)
     : 0;
-  const isFullMonthAbsenceApplied = false;
-  const baseDue = isBillableForMonth ? monthlyFee : 0;
 
-  const totalDue = roundMoney(baseDue);
+  let totalDue = isBillableForMonth ? monthlyFee : 0;
+  if (isFullMonthAbsenceApplied) {
+    totalDue = policy.fullMonthAbsencePolicy === FullMonthAbsencePolicy.CHARGE_FIXED_RESERVATION_FEE
+      ? roundMoney(Math.min(monthlyFee, policy.fullAbsenceFixedFee))
+      : 0;
+  }
   const totalPaid = roundMoney(currentTotalPaid ?? existingRecord?.totalPaid ?? 0);
   const remainingBalance = roundMoney(Math.max(0, totalDue - totalPaid));
 

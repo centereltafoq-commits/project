@@ -69,7 +69,7 @@ export function ReversePayoutConfirmModal({
         if (!open) onClose();
       }}
       title={`تأكيد التراجع عن صرف مستحقات ${roleLabel}`}
-      description="سيتم حذف إذن الصرف وإعادة المبلغ إلى الرصيد المتبقي للصرف وتحديث الخزينة والتقارير وسجل العمليات تلقائياً"
+      description="سيتم تسجيل قيد عكسي اليوم لإذن الصرف وإعادة المبلغ إلى الرصيد المتبقي للصرف وتحديث الخزينة والتقارير وسجل العمليات تلقائياً"
     >
       {target && (
         <div className="space-y-4">
@@ -89,7 +89,7 @@ export function ReversePayoutConfirmModal({
                 سيتم حذف إذن الصرف{' '}
                 <strong className="font-mono">{target.referenceNumber}</strong> بقيمة{' '}
                 <strong>{formatCurrency(target.amount)}</strong> بتاريخ{' '}
-                <strong>{formatDateAr(target.payoutDate)}</strong> وتسجيل التراجع في سجل العمليات.
+                <strong>{formatDateAr(target.payoutDate)}</strong>، وتظل الحركة الأصلية ظاهرة في تاريخها.
               </div>
             </div>
           </div>

@@ -1,3 +1,4 @@
+import { getReversalValues, MovementReversalInput } from './movement-reversal.util';
 import {
   ConflictException,
   Inject,
@@ -30,7 +31,7 @@ import {
   roundMoney,
   toMoneyString,
 } from '../utils/money.util';
-import { lockFinanceMonths } from './finance-month-lock.util';
+import { type FinanceTransaction, lockFinanceMonths } from './finance-month-lock.util';
 
 export interface CreateAssistantPayoutTxInput {
   referenceNumber: string;
@@ -93,6 +94,7 @@ export class AssistantPayoutsRepository {
           paidByName: users.fullName,
           notes: assistantPayouts.notes,
           createdAt: assistantPayouts.createdAt,
+          isReversed: sql<boolean>`EXISTS (SELECT 1 FROM assistant_payouts AS reversal WHERE reversal.reverses_payout_id = ${assistantPayouts.id})`,
         })
         .from(assistantPayouts)
         .innerJoin(assistants, eq(assistants.id, assistantPayouts.assistantId))
@@ -197,9 +199,9 @@ export class AssistantPayoutsRepository {
     });
   }
 
-  async reverseTx(payoutId: string) {
+  async reverseTx(payoutId: string, input: MovementReversalInput = {}, existingTx?: FinanceTransaction) {
     const now = new Date();
-    return this.db.transaction(async (tx) => {
+    const post = async (tx: FinanceTransaction) => {
       const [payout] = await tx
         .select({
           id: assistantPayouts.id,
@@ -212,17 +214,21 @@ export class AssistantPayoutsRepository {
           payoutDate: assistantPayouts.payoutDate,
           paymentMethod: assistantPayouts.paymentMethod,
           notes: assistantPayouts.notes,
+          reversesPayoutId: assistantPayouts.reversesPayoutId,
         })
         .from(assistantPayouts)
         .innerJoin(assistants, eq(assistants.id, assistantPayouts.assistantId))
         .where(eq(assistantPayouts.id, payoutId))
         .limit(1);
 
-      if (!payout) {
+      if (!payout || parseMoney(payout.amount) <= 0 || payout.reversesPayoutId) {
         throw new NotFoundException('سجل صرف المساعد غير موجود أو تم التراجع عنه بالفعل');
       }
 
       await lockFinanceMonths(tx, [payout.yearMonth]);
+      const [existingReversal] = await tx.select({ id: assistantPayouts.id }).from(assistantPayouts)
+        .where(eq(assistantPayouts.reversesPayoutId, payoutId)).limit(1);
+      if (existingReversal) throw new ConflictException('تم عكس هذه الصرفية بالفعل');
 
       const [monthly] = await tx
         .select()
@@ -241,7 +247,21 @@ export class AssistantPayoutsRepository {
         );
       }
 
-      await tx.delete(assistantPayouts).where(eq(assistantPayouts.id, payoutId));
+      const reversal = getReversalValues({
+        id: payout.id, amount: payout.amount,
+        reference: payout.referenceNumber,
+      }, input);
+      const [entry] = await tx.insert(assistantPayouts).values({
+        referenceNumber: reversal.reference,
+        assistantId: payout.assistantId,
+        yearMonth: payout.yearMonth,
+        amount: reversal.amount,
+        payoutDate: reversal.date,
+        paymentMethod: payout.paymentMethod,
+        paidByUserId: input.actorId,
+        reversesPayoutId: payout.id,
+        notes: reversal.notes,
+      }).returning({ id: assistantPayouts.id });
 
       const [remainingPaidAgg] = await tx
         .select({
@@ -287,8 +307,11 @@ export class AssistantPayoutsRepository {
           ...payout,
           amount: parseMoney(payout.amount),
         },
+        reversalId: entry!.id,
+        reversalDate: reversal.date,
         originalAuditLogId: originalAudit?.id ?? null,
       };
-    });
+    };
+    return existingTx ? post(existingTx) : this.db.transaction(post);
   }
 }

@@ -149,7 +149,7 @@ describe('MonthBillingsService', () => {
     ).rejects.toThrow(NotFoundException);
   });
 
-  it('prefers live groupMonthlyPrice over stale agreedMonthlyPrice when activating a month', async () => {
+  it('preserves the agreed fee even when the group charges a different fee', async () => {
     repo.findGroup.mockResolvedValue({ id: 'grp-1', name: 'مجموعة 3 ثانوي', isActive: true });
     repo.findActiveEnrollmentsForGroup.mockResolvedValue([
       {
@@ -176,7 +176,7 @@ describe('MonthBillingsService', () => {
         studentId: 'stu-1',
         groupId: 'grp-1',
         yearMonth: '2026-10',
-        amount: '270.00',
+        amount: '150.00',
       }),
     ]);
   });

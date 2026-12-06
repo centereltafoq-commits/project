@@ -141,6 +141,18 @@ export class MonthlySettlementService {
     }
   }
 
+  async withPaymentSettlement<T>(
+    yearMonth: string,
+    post: (tx: FinanceTransaction) => Promise<T>,
+  ): Promise<T> {
+    return this.writeRepo.withMonthLock(yearMonth, async (tx) => {
+      await this.recalculateMonthInTransaction(yearMonth, tx, false);
+      const result = await post(tx);
+      await this.recalculateMonthInTransaction(yearMonth, tx, false);
+      return result;
+    });
+  }
+
   async recalculateMonth(yearMonth: string, actor?: AuthenticatedUser) {
     const result = await this.writeRepo.withMonthLock(yearMonth, (tx) =>
       this.recalculateMonthInTransaction(yearMonth, tx, Boolean(actor)),
@@ -174,7 +186,7 @@ export class MonthlySettlementService {
           `الشهر المالي (${yearMonth}) مغلق نهائياً ولا يمكن إعادة إغلاقه`,
         );
       }
-      await this.recalculateMonthInTransaction(yearMonth, tx, false);
+      await this.recalculateMonthInTransaction(yearMonth, tx, false, true);
       return this.writeRepo.lockMonthRecords(yearMonth, tx);
     });
 
@@ -195,10 +207,11 @@ export class MonthlySettlementService {
     };
   }
 
-  private async recalculateMonthInTransaction(
+  async recalculateMonthInTransaction(
     yearMonth: string,
     tx: FinanceTransaction,
-    failIfClosed: boolean,
+    failIfClosed = false,
+    isFinalizing = false,
   ): Promise<{ summary: Record<string, number | string>; recalculated: boolean }> {
     const currentSummary = await this.overviewRepo.fetchMonthExecutiveSummary(yearMonth, tx);
     if (currentSummary.isMonthClosed) {
@@ -219,7 +232,7 @@ export class MonthlySettlementService {
     }
 
     const snap = await this.readRepo.fetchMonthSettlementSnapshot(yearMonth, tx);
-    const studentBatch = buildStudentSettlementBatch(yearMonth, snap);
+    const studentBatch = buildStudentSettlementBatch(yearMonth, snap, isFinalizing);
     const staffBatch = buildStaffSettlementBatch(yearMonth, snap, studentBatch);
 
     await this.writeRepo.persistRecalculationBatch(

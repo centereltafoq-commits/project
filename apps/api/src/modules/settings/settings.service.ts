@@ -299,6 +299,10 @@ export class SettingsService {
       );
     }
 
+    if (dto.purgeStudents) {
+      throw new BadRequestException('بدء سنة جديدة يدعم تصفير تحصيلات الطلاب فقط.');
+    }
+
     this.logger.warn(
       `Starting Annual Academic Year Reset requested by user [${actorUserId || 'system'}] (purgeStudents=${dto.purgeStudents})...`,
     );
@@ -313,7 +317,7 @@ export class SettingsService {
     );
 
     // 2. Transactional Operational Purge
-    const purgeStudents = Boolean(dto.purgeStudents);
+    const purgeStudents = false;
     await this.repository.clearOperationalData(purgeStudents);
 
     // 3. Update Academic Year if new one provided
@@ -349,7 +353,7 @@ export class SettingsService {
       success: true,
       backupId: backupRecord.id,
       purgeStudents,
-      message: 'تم أرشفة وتصفير بيانات العام المنتهي وبدء العام الدراسي الجديد بنجاح.',
+      message: 'تم تصفير تحصيلات الطلاب مع الاحتفاظ بالاشتراكات وتحديث الأرصدة بنجاح.',
     };
   }
 

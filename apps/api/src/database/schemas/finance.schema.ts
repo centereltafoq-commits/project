@@ -1,5 +1,7 @@
 import {
   pgTable,
+  type AnyPgColumn,
+  jsonb,
   uuid,
   varchar,
   integer,
@@ -107,6 +109,15 @@ export const assistantMonthlyRecords = pgTable(
   ],
 );
 
+export interface TeacherSettlementPolicy {
+  revenueSplitMethod: string;
+  teacherShare: number;
+  centerShare: number;
+  teacherPercentage: number;
+  partialPaymentSplitPriority: string;
+  isPrimaryTeacher?: boolean;
+}
+
 export const teacherDues = pgTable(
   'teacher_dues',
   {
@@ -130,6 +141,7 @@ export const teacherDues = pgTable(
       .default('0.00')
       .notNull(),
     calculationBreakdown: text('calculation_breakdown'),
+    settlementPolicy: jsonb('settlement_policy').$type<TeacherSettlementPolicy>(),
     isLocked: boolean('is_locked').default(false).notNull(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
   },
@@ -176,10 +188,12 @@ export const payments = pgTable(
     receivedByUserId: uuid('received_by_user_id').references(() => users.id, {
       onDelete: 'set null',
     }),
+    reversesPaymentId: uuid('reverses_payment_id').references((): AnyPgColumn => payments.id, { onDelete: 'restrict' }),
     notes: text('notes'),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   },
   (t) => [
+    uniqueIndex('uq_payments_reversal').on(t.reversesPaymentId),
     uniqueIndex('uq_payments_receipt').on(t.receiptNumber),
     index('idx_payments_student_month').on(t.studentId, t.yearMonth),
     index('idx_payments_year_month').on(t.yearMonth),
@@ -202,6 +216,10 @@ export const paymentAllocations = pgTable(
       .notNull()
       .references(() => groups.id, { onDelete: 'restrict' }),
     yearMonth: varchar('year_month', { length: 7 }).notNull(),
+    teacherId: uuid('teacher_id').references(() => teachers.id, { onDelete: 'restrict' }),
+    teacherAmount: numeric('teacher_amount', { precision: 12, scale: 2 }),
+    sessionRate: numeric('session_rate', { precision: 12, scale: 2 }),
+    isClosedAdjustment: boolean('is_closed_adjustment').default(false).notNull(),
     allocatedAmount: numeric('allocated_amount', { precision: 12, scale: 2 }).notNull(),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   },
@@ -226,10 +244,12 @@ export const teacherPayouts = pgTable(
     payoutDate: date('payout_date').notNull(),
     paymentMethod: varchar('payment_method', { length: 32 }).default('CASH').notNull(),
     paidByUserId: uuid('paid_by_user_id').references(() => users.id, { onDelete: 'set null' }),
+    reversesPayoutId: uuid('reverses_payout_id').references((): AnyPgColumn => teacherPayouts.id, { onDelete: 'restrict' }),
     notes: text('notes'),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   },
   (t) => [
+    uniqueIndex('uq_teacher_payouts_reversal').on(t.reversesPayoutId),
     uniqueIndex('uq_teacher_payouts_ref').on(t.referenceNumber),
     index('idx_teacher_payouts_teacher_month').on(t.teacherId, t.yearMonth),
     index('idx_teacher_payouts_group_month').on(t.teacherId, t.groupId, t.yearMonth),
@@ -249,10 +269,12 @@ export const assistantPayouts = pgTable(
     payoutDate: date('payout_date').notNull(),
     paymentMethod: varchar('payment_method', { length: 32 }).default('CASH').notNull(),
     paidByUserId: uuid('paid_by_user_id').references(() => users.id, { onDelete: 'set null' }),
+    reversesPayoutId: uuid('reverses_payout_id').references((): AnyPgColumn => assistantPayouts.id, { onDelete: 'restrict' }),
     notes: text('notes'),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   },
   (t) => [
+    uniqueIndex('uq_assistant_payouts_reversal').on(t.reversesPayoutId),
     uniqueIndex('uq_assistant_payouts_ref').on(t.referenceNumber),
     index('idx_assistant_payouts_assistant_month').on(t.assistantId, t.yearMonth),
   ],

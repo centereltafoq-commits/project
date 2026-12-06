@@ -250,6 +250,10 @@ export class GroupEnrollmentsExcelService {
         agreedMonthlyPrice: row.agreedMonthlyPrice.toFixed(2),
         agreedSessionsCount: row.agreedSessionsCount,
         agreedSessionPrice: row.agreedSessionPrice.toFixed(2),
+        hasCustomPricing:
+          row.agreedMonthlyPrice.toFixed(2) !== Number(group.monthlyPrice).toFixed(2) ||
+          row.agreedSessionsCount !== group.monthlySessionsCount ||
+          row.agreedSessionPrice.toFixed(2) !== Number(group.calculatedSessionPrice).toFixed(2),
         notes: row.notes,
       })),
     });

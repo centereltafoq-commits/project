@@ -32,11 +32,19 @@ export async function runQueriesInParallel<T extends readonly (() => Promise<unk
   }>;
 }
 
+const FINANCE_RESET_LOCK = 'edu-center:finance:payment-reset';
+
+export async function lockFinancePaymentReset(tx: FinanceTransaction): Promise<void> {
+  await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${FINANCE_RESET_LOCK}, 0))`);
+}
+
 /** Serialize financial mutations for one month, including when no monthly rows exist yet. */
 export async function lockFinanceMonths(
   tx: FinanceTransaction,
   yearMonths: readonly string[],
 ): Promise<void> {
+  if (!yearMonths.length) return;
+  await tx.execute(sql`SELECT pg_advisory_xact_lock_shared(hashtextextended(${FINANCE_RESET_LOCK}, 0))`);
   for (const yearMonth of [...new Set(yearMonths)].sort()) {
     await tx.execute(
       sql`SELECT pg_advisory_xact_lock(hashtextextended(${`edu-center:finance:${yearMonth}`}, 0))`,

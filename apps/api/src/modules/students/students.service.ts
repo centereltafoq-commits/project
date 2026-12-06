@@ -240,6 +240,7 @@ export class StudentsService {
           sessionPrice: 0,
           totalDue: 0,
           totalPaid: 0,
+          allocatedTeacherAmount: undefined,
           remaining: 0,
         }));
     const monthTotals = canViewFinance
@@ -270,6 +271,7 @@ export class StudentsService {
             sessionPrice: 0,
             totalDue: 0,
             totalPaid: 0,
+            allocatedTeacherAmount: undefined,
             remaining: 0,
           })),
         }));

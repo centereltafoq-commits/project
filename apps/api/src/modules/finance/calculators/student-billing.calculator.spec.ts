@@ -349,3 +349,33 @@ describe('calculateStudentMonthlyBilling', () => {
     expect(febActive.remainingBalance).toBe(250);
   });
 });
+
+describe('subscription balance at transfer and after full absence', () => {
+  const enrollment = { startDate: '2026-10-01', agreedMonthlyPrice: 200, agreedSessionsCount: 2 };
+  const policy = {
+    fullMonthAbsencePolicy: FullMonthAbsencePolicy.CHARGE_FIXED_RESERVATION_FEE,
+    fullAbsenceFixedFee: 25,
+    chargeExcusedAbsence: false,
+  };
+
+  it('retains the 130 balance when a transferred enrollment ends at the month boundary', () => {
+    const result = calculateStudentMonthlyBilling({
+      enrollment: { ...enrollment, endDate: '2026-10-31', status: EnrollmentStatus.COMPLETED },
+      yearMonth: '2026-10', policy, sessions: [], attendances: [], currentTotalPaid: 70,
+    });
+    expect(result.remainingBalance).toBe(130);
+  });
+
+  it('charges the reservation fee after every expected session is recorded absent or excused', () => {
+    const result = calculateStudentMonthlyBilling({
+      enrollment: { ...enrollment, status: EnrollmentStatus.ACTIVE },
+      yearMonth: '2026-10', policy, sessions: TEN_SESSIONS.slice(0, 2),
+      attendances: [
+        { sessionId: 's-1', status: AttendanceStatus.ABSENT },
+        { sessionId: 's-2', status: AttendanceStatus.EXCUSED },
+      ],
+    });
+    expect(result.totalDue).toBe(25);
+    expect(result.isFullMonthAbsenceApplied).toBe(true);
+  });
+});

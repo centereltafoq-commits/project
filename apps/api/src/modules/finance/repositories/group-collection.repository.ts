@@ -1,5 +1,5 @@
 import { Inject, Injectable, NotFoundException } from '@nestjs/common';
-import { and, asc, desc, eq } from 'drizzle-orm';
+import { and, asc, desc, eq, sql } from 'drizzle-orm';
 import { DRIZZLE_DB, DrizzleDatabase } from '../../../database/database.module';
 import {
   financialPolicies,
@@ -18,6 +18,8 @@ export interface GroupCollectionStudentPayment {
   receiptNumber: string;
   amount: number;
   allocatedAmount: number;
+  isReversed: boolean;
+  isClosedAdjustment: boolean;
   paymentDate: string;
   paymentMethod: string;
   receivedByName: string | null;
@@ -34,6 +36,7 @@ export interface GroupCollectionStudentRow {
   guardianPhone: string | null;
   totalDue: number;
   totalPaid: number;
+  allocatedTeacherAmount: number;
   remainingBalance: number;
   isClosed: boolean;
   status: 'PAID' | 'PARTIAL' | 'UNPAID';
@@ -102,10 +105,13 @@ export class GroupCollectionRepository {
           studentId: payments.studentId,
           amount: payments.amount,
           allocatedAmount: paymentAllocations.allocatedAmount,
+          allocatedTeacherAmount: paymentAllocations.teacherAmount,
           paymentDate: payments.paymentDate,
           paymentMethod: payments.paymentMethod,
           notes: payments.notes,
           createdAt: payments.createdAt,
+          isReversed: sql<boolean>`EXISTS (SELECT 1 FROM payments AS reversal WHERE reversal.reverses_payment_id = ${payments.id})`,
+          isClosedAdjustment: sql<boolean>`EXISTS (SELECT 1 FROM payment_allocations AS allocation WHERE allocation.payment_id = ${payments.id} AND allocation.is_closed_adjustment)`,
           receivedByName: users.fullName,
         })
         .from(paymentAllocations)
@@ -120,11 +126,17 @@ export class GroupCollectionRepository {
         .orderBy(desc(payments.createdAt)),
     ]);
 
+    const teacherShareByStudent = new Map<string, number>();
     const paymentsByStudent = new Map<string, GroupCollectionStudentPayment[]>();
     for (const row of allocationRows) {
+      teacherShareByStudent.set(row.studentId, roundMoney(
+        (teacherShareByStudent.get(row.studentId) ?? 0) + parseMoney(row.allocatedTeacherAmount),
+      ));
       const list = paymentsByStudent.get(row.studentId) ?? [];
       list.push({
         paymentId: row.paymentId,
+        isReversed: row.isReversed,
+        isClosedAdjustment: row.isClosedAdjustment,
         receiptNumber: row.receiptNumber,
         amount: parseMoney(row.amount),
         allocatedAmount: parseMoney(row.allocatedAmount),
@@ -168,6 +180,7 @@ export class GroupCollectionRepository {
         guardianPhone: r.guardianPhone,
         totalDue: due,
         totalPaid: paid,
+        allocatedTeacherAmount: teacherShareByStudent.get(r.studentId) ?? 0,
         remainingBalance: rem,
         isClosed: r.isClosed,
         status,

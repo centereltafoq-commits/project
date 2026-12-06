@@ -160,7 +160,7 @@ export function PaymentsHistoryTab({
       className: 'whitespace-nowrap text-left pl-4',
       render: (r) => (
         <div className="flex items-center justify-end gap-1.5" onClick={(e) => e.stopPropagation()}>
-          {canCollect && !isMonthClosed && (
+          {canCollect && r.amount > 0 && !r.isReversed && (!isMonthClosed || r.isClosedAdjustment) && (
             <Button
               size="sm"
               variant="outline"
@@ -190,6 +190,7 @@ export function PaymentsHistoryTab({
             variant="outline"
             className="h-8 gap-1 px-2.5 text-xs font-bold"
             onClick={() => onShowReceipt(r)}
+            disabled={r.amount < 0 || r.isReversed}
           >
             <Printer className="h-3.5 w-3.5 text-primary" />
             إيصال

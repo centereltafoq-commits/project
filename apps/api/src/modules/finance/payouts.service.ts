@@ -13,7 +13,7 @@ import {
 import { MonthlySettlementService } from './monthly-settlement.service';
 import { AssistantPayoutsRepository } from './repositories/assistant-payouts.repository';
 import { TeacherPayoutsRepository } from './repositories/teacher-payouts.repository';
-import { generateReferenceCode, roundMoney } from './utils/money.util';
+import { generateReferenceCode, getAccountingDate, roundMoney } from './utils/money.util';
 
 @Injectable()
 export class PayoutsService {
@@ -41,7 +41,7 @@ export class PayoutsService {
 
     const referenceNumber =
       dto.referenceNumber?.trim() || generateReferenceCode('TPY', dto.yearMonth, 4);
-    const payoutDate = dto.payoutDate || new Date().toISOString().slice(0, 10);
+    const payoutDate = dto.payoutDate || getAccountingDate();
 
     const created = await this.teacherRepo.createTx({
       referenceNumber,
@@ -87,9 +87,8 @@ export class PayoutsService {
     reason: string | undefined,
     actor: AuthenticatedUser,
   ) {
-    const reversed = await this.teacherRepo.reverseTx(payoutId);
+    const reversed = await this.teacherRepo.reverseTx(payoutId, { actorId: actor.id, reason });
 
-    await this.monthlySettlementService.recalculateMonth(reversed.payout.yearMonth);
     await this.invalidateFinanceReadCaches();
 
     const cleanReason = reason?.trim() || null;
@@ -103,7 +102,8 @@ export class PayoutsService {
         entityId: payoutId,
         beforeData: reversed.payout,
         afterData: {
-          deletedTeacherPayoutId: reversed.payout.id,
+          reversalId: reversed.reversalId,
+          reversalDate: reversed.reversalDate,
           referenceNumber: reversed.payout.referenceNumber,
           teacherId: reversed.payout.teacherId,
           teacherName: reversed.payout.teacherName,
@@ -129,7 +129,8 @@ export class PayoutsService {
         entityId: payoutId,
         beforeData: reversed.payout,
         afterData: {
-          deletedTeacherPayoutId: reversed.payout.id,
+          reversalId: reversed.reversalId,
+          reversalDate: reversed.reversalDate,
           referenceNumber: reversed.payout.referenceNumber,
           teacherId: reversed.payout.teacherId,
           teacherName: reversed.payout.teacherName,
@@ -174,7 +175,7 @@ export class PayoutsService {
 
     const referenceNumber =
       dto.referenceNumber?.trim() || generateReferenceCode('APY', dto.yearMonth, 4);
-    const payoutDate = dto.payoutDate || new Date().toISOString().slice(0, 10);
+    const payoutDate = dto.payoutDate || getAccountingDate();
 
     const created = await this.assistantRepo.createTx({
       referenceNumber,
@@ -217,9 +218,8 @@ export class PayoutsService {
     reason: string | undefined,
     actor: AuthenticatedUser,
   ) {
-    const reversed = await this.assistantRepo.reverseTx(payoutId);
+    const reversed = await this.assistantRepo.reverseTx(payoutId, { actorId: actor.id, reason });
 
-    await this.monthlySettlementService.recalculateMonth(reversed.payout.yearMonth);
     await this.invalidateFinanceReadCaches();
 
     const cleanReason = reason?.trim() || null;
@@ -233,7 +233,8 @@ export class PayoutsService {
         entityId: payoutId,
         beforeData: reversed.payout,
         afterData: {
-          deletedAssistantPayoutId: reversed.payout.id,
+          reversalId: reversed.reversalId,
+          reversalDate: reversed.reversalDate,
           referenceNumber: reversed.payout.referenceNumber,
           assistantId: reversed.payout.assistantId,
           assistantName: reversed.payout.assistantName,
@@ -257,7 +258,8 @@ export class PayoutsService {
         entityId: payoutId,
         beforeData: reversed.payout,
         afterData: {
-          deletedAssistantPayoutId: reversed.payout.id,
+          reversalId: reversed.reversalId,
+          reversalDate: reversed.reversalDate,
           referenceNumber: reversed.payout.referenceNumber,
           assistantId: reversed.payout.assistantId,
           assistantName: reversed.payout.assistantName,

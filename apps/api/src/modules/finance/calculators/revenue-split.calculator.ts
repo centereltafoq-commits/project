@@ -142,8 +142,8 @@ export function calculateGroupRevenueSplit(
     case GroupRevenueSplitMethod.FIXED_PER_SESSION: {
       if (executedSessionsCount === 0 || cleanGross <= 0) {
         teacherAmount = 0;
-        centerAmount = 0;
-        calculationBreakdown = `مبلغ ثابت لكل حصة (0 مستحق لعدم تنفيذ حصص أو غياب الإيراد)`;
+        centerAmount = cleanGross;
+        calculationBreakdown = 'مبلغ ثابت لكل حصة (كامل المحصّل للسنتر قبل تنفيذ الحصص)';
       } else {
         teacherAmount = Math.min(cleanGross, roundMoney(executedSessionsCount * teacherShare));
         centerAmount = roundMoney(cleanGross - teacherAmount);

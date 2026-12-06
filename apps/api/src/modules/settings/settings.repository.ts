@@ -1,27 +1,9 @@
-import { Inject, Injectable } from '@nestjs/common';
-import { eq } from 'drizzle-orm';
+import { BadRequestException, Inject, Injectable } from '@nestjs/common';
+import { eq, sql } from 'drizzle-orm';
 import { DRIZZLE_DB, DrizzleDatabase } from '../../database/database.module';
-import {
-  systemSettings,
-  attendance,
-  sessions,
-  studentMonthlyRecords,
-  teacherMonthlyRecords,
-  assistantMonthlyRecords,
-  teacherDues,
-  assistantDues,
-  payments,
-  paymentAllocations,
-  teacherPayouts,
-  assistantPayouts,
-  expenses,
-  enrollments,
-  groupTeachers,
-  groupAssistants,
-  financialPolicies,
-  groups,
-  students,
-} from '../../database/schemas';
+import { systemSettings, studentMonthlyRecords, teacherMonthlyRecords, assistantMonthlyRecords, teacherDues, assistantDues, payments, paymentAllocations } from '../../database/schemas';
+import { lockFinancePaymentReset } from '../finance/repositories/finance-month-lock.util';
+import { AssistantCalculationMethod } from '@edu-center/shared';
 import { UpdateSettingsDto } from './dto/settings.dto';
 
 export type SystemSettingsRecord = typeof systemSettings.$inferSelect;
@@ -96,39 +78,46 @@ export class SettingsRepository {
     success: boolean;
     purgedStudents: boolean;
   }> {
+    if (purgeStudents) {
+      throw new BadRequestException('بدء سنة جديدة يدعم تصفير تحصيلات الطلاب فقط.');
+    }
     await this.db.transaction(async (tx) => {
-      // 1. Attendance records
-      await tx.delete(attendance);
+      await lockFinancePaymentReset(tx);
 
-      // 2. Financial transactions and allocations
       await tx.delete(paymentAllocations);
       await tx.delete(payments);
-      await tx.delete(studentMonthlyRecords);
-      await tx.delete(teacherDues);
-      await tx.delete(assistantDues);
-      await tx.delete(teacherPayouts);
-      await tx.delete(assistantPayouts);
-      await tx.delete(teacherMonthlyRecords);
-      await tx.delete(assistantMonthlyRecords);
-      await tx.delete(expenses);
 
-      // 3. Enrollments and class sessions
-      await tx.delete(enrollments);
-      await tx.delete(sessions);
+      const updatedAt = new Date();
+      await tx.update(studentMonthlyRecords).set({
+        totalPaid: '0.00', remainingBalance: sql`${studentMonthlyRecords.totalDue}`, updatedAt,
+      });
+      await tx.update(teacherDues).set({
+        grossGroupRevenue: '0.00', teacherAmount: '0.00', centerAmount: '0.00',
+        studentsCount: 0, updatedAt,
+      });
+      await tx.update(teacherMonthlyRecords).set({
+        totalDues: '0.00', remainingBalance: '0.00', updatedAt,
+      });
 
-      // 5. Optional student profiles & group definitions
-      if (purgeStudents) {
-        await tx.delete(groupTeachers);
-        await tx.delete(groupAssistants);
-        await tx.delete(financialPolicies);
-        await tx.delete(groups);
-        await tx.delete(students);
-      }
+      // Only revenue-based assistant entitlements depend on student collections.
+      await tx.execute(sql`
+        WITH commission AS (
+          SELECT assistant_id, year_month, SUM(amount) AS total
+          FROM ${assistantDues}
+          WHERE calculation_method = ${AssistantCalculationMethod.SESSION_COMMISSION_PERCENT}
+          GROUP BY assistant_id, year_month
+        )
+        UPDATE ${assistantMonthlyRecords} AS monthly
+        SET total_dues = GREATEST(0, monthly.total_dues - commission.total),
+            remaining_balance = GREATEST(0, monthly.total_dues - commission.total - monthly.total_paid_out),
+            updated_at = now()
+        FROM commission
+        WHERE commission.assistant_id = monthly.assistant_id AND commission.year_month = monthly.year_month
+      `);
+      await tx.update(assistantDues).set({ amount: '0.00', updatedAt })
+        .where(eq(assistantDues.calculationMethod, AssistantCalculationMethod.SESSION_COMMISSION_PERCENT));
     });
 
-    return {
-      success: true,
-      purgedStudents: purgeStudents,
-    };
+    return { success: true, purgedStudents: false };
   }
 }

@@ -32,10 +32,14 @@ import {
   lockFinanceMonths,
 } from '../finance/repositories/finance-month-lock.util';
 import {
-  assertPaymentReversalDoesNotOverpayTeachers,
   checkPaymentReversalTeacherPayoutConflict,
   ReversalAllocationSlice,
 } from '../finance/repositories/payment-reversal-guard.util';
+import { PaymentsRepository } from '../finance/repositories/payments.repository';
+import { TeacherPayoutsRepository } from '../finance/repositories/teacher-payouts.repository';
+import { AssistantPayoutsRepository } from '../finance/repositories/assistant-payouts.repository';
+import { MovementReversalInput } from '../finance/repositories/movement-reversal.util';
+import { MonthlySettlementService } from '../finance/monthly-settlement.service';
 import { parseMoney, roundMoney, toMoneyString } from '../finance/utils/money.util';
 
 export interface RevertedAuditMeta {
@@ -46,7 +50,13 @@ export interface RevertedAuditMeta {
 
 @Injectable()
 export class AuditRollbackRepository {
-  constructor(@Inject(DRIZZLE_DB) private readonly db: DrizzleDatabase) {}
+  constructor(
+    @Inject(DRIZZLE_DB) private readonly db: DrizzleDatabase,
+    private readonly paymentsRepository: PaymentsRepository,
+    private readonly teacherPayoutsRepository: TeacherPayoutsRepository,
+    private readonly assistantPayoutsRepository: AssistantPayoutsRepository,
+    private readonly settlementService: MonthlySettlementService,
+  ) {}
 
   async findAuditLogById(id: string) {
     const [row] = await this.db
@@ -135,7 +145,10 @@ export class AuditRollbackRepository {
       })
       .from(payments)
       .innerJoin(students, eq(students.id, payments.studentId))
-      .where(eq(payments.id, paymentId))
+      .where(and(
+        eq(payments.id, paymentId),
+        sql`NOT EXISTS (SELECT 1 FROM payments reversal WHERE reversal.reverses_payment_id = ${payments.id})`,
+      ))
       .limit(1);
 
     if (!payment) return null;
@@ -147,6 +160,9 @@ export class AuditRollbackRepository {
         groupName: groups.name,
         studentMonthlyRecordId: paymentAllocations.studentMonthlyRecordId,
         allocatedAmount: paymentAllocations.allocatedAmount,
+        teacherId: paymentAllocations.teacherId,
+        teacherAmount: paymentAllocations.teacherAmount,
+        isClosedAdjustment: paymentAllocations.isClosedAdjustment,
       })
       .from(paymentAllocations)
       .leftJoin(groups, eq(groups.id, paymentAllocations.groupId))
@@ -188,7 +204,10 @@ export class AuditRollbackRepository {
       })
       .from(teacherPayouts)
       .innerJoin(teachers, eq(teachers.id, teacherPayouts.teacherId))
-      .where(eq(teacherPayouts.id, payoutId))
+      .where(and(
+        eq(teacherPayouts.id, payoutId),
+        sql`NOT EXISTS (SELECT 1 FROM teacher_payouts reversal WHERE reversal.reverses_payout_id = ${teacherPayouts.id})`,
+      ))
       .limit(1);
 
     if (!payout) return null;
@@ -226,7 +245,10 @@ export class AuditRollbackRepository {
       })
       .from(assistantPayouts)
       .innerJoin(assistants, eq(assistants.id, assistantPayouts.assistantId))
-      .where(eq(assistantPayouts.id, payoutId))
+      .where(and(
+        eq(assistantPayouts.id, payoutId),
+        sql`NOT EXISTS (SELECT 1 FROM assistant_payouts reversal WHERE reversal.reverses_payout_id = ${assistantPayouts.id})`,
+      ))
       .limit(1);
 
     if (!payout) return null;
@@ -396,234 +418,39 @@ export class AuditRollbackRepository {
     });
   }
 
-  async rollbackPaymentTx(paymentId: string, auditLogId: string) {
-    const now = new Date();
+  async rollbackPaymentTx(paymentId: string, auditLogId: string, input: MovementReversalInput = {}) {
     return this.db.transaction(async (tx) => {
       await this.assertNotRevertedTx(tx, auditLogId);
-
-      const [payment] = await tx
-        .select()
-        .from(payments)
-        .where(eq(payments.id, paymentId))
-        .limit(1);
-      if (!payment) {
-        throw new NotFoundException('إيصال الدفع غير موجود أو تم حذفه مسبقاً');
-      }
-
-      await lockFinanceMonths(tx, [payment.yearMonth]);
-
-      const allocs = await tx
-        .select()
-        .from(paymentAllocations)
-        .where(eq(paymentAllocations.paymentId, paymentId));
-
-      const monthlyRows = await tx
-        .select()
-        .from(studentMonthlyRecords)
-        .where(
-          and(
-            eq(studentMonthlyRecords.studentId, payment.studentId),
-            eq(studentMonthlyRecords.yearMonth, payment.yearMonth),
-          ),
-        )
-        .for('update');
-
-      if (monthlyRows.some((r) => r.isClosed)) {
-        throw new ConflictException(
-          `الشهر المالي (${payment.yearMonth}) مغلق نهائياً ولا يمكن التراجع عن التحصيل فيه`,
-        );
-      }
-
-      await assertPaymentReversalDoesNotOverpayTeachers({
-        executor: tx,
-        paymentId,
-        yearMonth: payment.yearMonth,
-        allocations: allocs,
-      });
-
-      await tx.delete(payments).where(eq(payments.id, paymentId));
-
-      const remainingPaidRows = await tx
-        .select({
-          groupId: paymentAllocations.groupId,
-          paidSum: sql<string>`COALESCE(SUM(${paymentAllocations.allocatedAmount}), 0)`,
-        })
-        .from(paymentAllocations)
-        .innerJoin(payments, eq(payments.id, paymentAllocations.paymentId))
-        .where(
-          and(
-            eq(payments.studentId, payment.studentId),
-            eq(paymentAllocations.yearMonth, payment.yearMonth),
-          ),
-        )
-        .groupBy(paymentAllocations.groupId);
-
-      const exactPaidByGroup = new Map(
-        remainingPaidRows.map((r) => [r.groupId, parseMoney(r.paidSum)]),
-      );
-      const affectedGroupIds = new Set(allocs.map((a) => a.groupId));
-
-      for (const rec of monthlyRows) {
-        if (affectedGroupIds.size > 0 && !affectedGroupIds.has(rec.groupId)) continue;
-        const exactPaid = roundMoney(exactPaidByGroup.get(rec.groupId) ?? 0);
-        const newRemaining = roundMoney(Math.max(0, parseMoney(rec.totalDue) - exactPaid));
-        rec.totalPaid = toMoneyString(exactPaid);
-        rec.remainingBalance = toMoneyString(newRemaining);
-
-        await tx
-          .update(studentMonthlyRecords)
-          .set({
-            totalPaid: toMoneyString(exactPaid),
-            remainingBalance: toMoneyString(newRemaining),
-            updatedAt: now,
-          })
-          .where(eq(studentMonthlyRecords.id, rec.id));
-      }
-
+      const result = await this.paymentsRepository.reversePaymentTx(paymentId, input, tx,
+        (executor, yearMonth) => this.settlementService.recalculateMonthInTransaction(yearMonth, executor));
       return {
-        beforeData: { ...payment, allocations: allocs },
-        afterData: { deletedPaymentId: payment.id, receiptNumber: payment.receiptNumber },
-        affectedMonths: [payment.yearMonth],
+        beforeData: { ...result.payment, allocations: result.allocations },
+        afterData: { reversalId: result.reversalId, reversalDate: result.reversalDate, receiptNumber: result.payment.receiptNumber },
+        affectedMonths: [result.payment.yearMonth],
       };
     });
   }
 
-  async rollbackTeacherPayoutTx(payoutId: string, auditLogId: string) {
-    const now = new Date();
+  async rollbackTeacherPayoutTx(payoutId: string, auditLogId: string, input: MovementReversalInput = {}) {
     return this.db.transaction(async (tx) => {
       await this.assertNotRevertedTx(tx, auditLogId);
-
-      const [payout] = await tx
-        .select()
-        .from(teacherPayouts)
-        .where(eq(teacherPayouts.id, payoutId))
-        .limit(1);
-      if (!payout) {
-        throw new NotFoundException('سجل صرف المدرس غير موجود أو تم حذفه مسبقاً');
-      }
-
-      await lockFinanceMonths(tx, [payout.yearMonth]);
-
-      const [monthly] = await tx
-        .select()
-        .from(teacherMonthlyRecords)
-        .where(
-          and(
-            eq(teacherMonthlyRecords.teacherId, payout.teacherId),
-            eq(teacherMonthlyRecords.yearMonth, payout.yearMonth),
-          ),
-        )
-        .for('update');
-
-      if (monthly?.isClosed) {
-        throw new ConflictException(
-          `الشهر المالي (${payout.yearMonth}) مغلق نهائياً ولا يمكن التراجع عن الصرف فيه`,
-        );
-      }
-
-      await tx.delete(teacherPayouts).where(eq(teacherPayouts.id, payoutId));
-
-      const [remainingTeacherPaidAgg] = await tx
-        .select({
-          paidSum: sql<string>`COALESCE(SUM(${teacherPayouts.amount}), 0)`,
-        })
-        .from(teacherPayouts)
-        .where(
-          and(
-            eq(teacherPayouts.teacherId, payout.teacherId),
-            eq(teacherPayouts.yearMonth, payout.yearMonth),
-          ),
-        );
-
-      if (monthly) {
-        const newPaidOut = roundMoney(parseMoney(remainingTeacherPaidAgg?.paidSum));
-        const newRemaining = roundMoney(
-          Math.max(0, parseMoney(monthly.totalDues) - newPaidOut),
-        );
-        await tx
-          .update(teacherMonthlyRecords)
-          .set({
-            totalPaidOut: toMoneyString(newPaidOut),
-            remainingBalance: toMoneyString(newRemaining),
-            updatedAt: now,
-          })
-          .where(eq(teacherMonthlyRecords.id, monthly.id));
-      }
-
+      const result = await this.teacherPayoutsRepository.reverseTx(payoutId, input, tx);
       return {
-        beforeData: payout,
-        afterData: { deletedTeacherPayoutId: payout.id, referenceNumber: payout.referenceNumber },
-        affectedMonths: [payout.yearMonth],
+        beforeData: result.payout,
+        afterData: { reversalId: result.reversalId, reversalDate: result.reversalDate, referenceNumber: result.payout.referenceNumber },
+        affectedMonths: [result.payout.yearMonth],
       };
     });
   }
 
-  async rollbackAssistantPayoutTx(payoutId: string, auditLogId: string) {
-    const now = new Date();
+  async rollbackAssistantPayoutTx(payoutId: string, auditLogId: string, input: MovementReversalInput = {}) {
     return this.db.transaction(async (tx) => {
       await this.assertNotRevertedTx(tx, auditLogId);
-
-      const [payout] = await tx
-        .select()
-        .from(assistantPayouts)
-        .where(eq(assistantPayouts.id, payoutId))
-        .limit(1);
-      if (!payout) {
-        throw new NotFoundException('سجل صرف المساعد غير موجود أو تم حذفه مسبقاً');
-      }
-
-      await lockFinanceMonths(tx, [payout.yearMonth]);
-
-      const [monthly] = await tx
-        .select()
-        .from(assistantMonthlyRecords)
-        .where(
-          and(
-            eq(assistantMonthlyRecords.assistantId, payout.assistantId),
-            eq(assistantMonthlyRecords.yearMonth, payout.yearMonth),
-          ),
-        )
-        .for('update');
-
-      if (monthly?.isClosed) {
-        throw new ConflictException(
-          `الشهر المالي (${payout.yearMonth}) مغلق نهائياً ولا يمكن التراجع عن الصرف فيه`,
-        );
-      }
-
-      await tx.delete(assistantPayouts).where(eq(assistantPayouts.id, payoutId));
-
-      const [remainingAssistantPaidAgg] = await tx
-        .select({
-          paidSum: sql<string>`COALESCE(SUM(${assistantPayouts.amount}), 0)`,
-        })
-        .from(assistantPayouts)
-        .where(
-          and(
-            eq(assistantPayouts.assistantId, payout.assistantId),
-            eq(assistantPayouts.yearMonth, payout.yearMonth),
-          ),
-        );
-
-      if (monthly) {
-        const newPaidOut = roundMoney(parseMoney(remainingAssistantPaidAgg?.paidSum));
-        const newRemaining = roundMoney(
-          Math.max(0, parseMoney(monthly.totalDues) - newPaidOut),
-        );
-        await tx
-          .update(assistantMonthlyRecords)
-          .set({
-            totalPaidOut: toMoneyString(newPaidOut),
-            remainingBalance: toMoneyString(newRemaining),
-            updatedAt: now,
-          })
-          .where(eq(assistantMonthlyRecords.id, monthly.id));
-      }
-
+      const result = await this.assistantPayoutsRepository.reverseTx(payoutId, input, tx);
       return {
-        beforeData: payout,
-        afterData: { deletedAssistantPayoutId: payout.id, referenceNumber: payout.referenceNumber },
-        affectedMonths: [payout.yearMonth],
+        beforeData: result.payout,
+        afterData: { reversalId: result.reversalId, reversalDate: result.reversalDate, referenceNumber: result.payout.referenceNumber },
+        affectedMonths: [result.payout.yearMonth],
       };
     });
   }

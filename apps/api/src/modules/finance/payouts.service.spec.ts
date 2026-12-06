@@ -135,11 +135,10 @@ describe('PayoutsService', () => {
     expect(cache.invalidatePrefix).toHaveBeenCalledWith('finance:auto-synced:');
   });
 
-  it('reverses teacher payout, recalculates month, invalidates caches, and links AUDIT_ROLLBACK', async () => {
+  it('reverses teacher payout, invalidates caches, and links AUDIT_ROLLBACK', async () => {
     const res = await service.reverseTeacherPayout('tpy-1', 'صرف بالخطأ', actor);
 
-    expect(teacherRepo.reverseTx).toHaveBeenCalledWith('tpy-1');
-    expect(settlementService.recalculateMonth).toHaveBeenCalledWith('2026-12');
+    expect(teacherRepo.reverseTx).toHaveBeenCalledWith('tpy-1', { actorId: actor.id, reason: 'صرف بالخطأ' });
     expect(cache.invalidatePrefix).toHaveBeenCalledWith('finance:auto-synced:');
     expect(auditLogsService.record).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -159,8 +158,7 @@ describe('PayoutsService', () => {
   it('reverses assistant payout and logs FINANCE_REVERSE_ASSISTANT_PAYOUT when no original audit exists', async () => {
     const res = await service.reverseAssistantPayout('apy-1', 'تعديل الراتب', actor);
 
-    expect(assistantRepo.reverseTx).toHaveBeenCalledWith('apy-1');
-    expect(settlementService.recalculateMonth).toHaveBeenCalledWith('2026-12');
+    expect(assistantRepo.reverseTx).toHaveBeenCalledWith('apy-1', { actorId: actor.id, reason: 'تعديل الراتب' });
     expect(cache.invalidatePrefix).toHaveBeenCalledWith('finance:auto-synced:');
     expect(auditLogsService.record).toHaveBeenCalledWith(
       expect.objectContaining({

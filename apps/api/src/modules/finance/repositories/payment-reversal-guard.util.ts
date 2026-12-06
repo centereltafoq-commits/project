@@ -23,6 +23,8 @@ import { FinanceTransaction } from './finance-month-lock.util';
 export interface ReversalAllocationSlice {
   groupId: string;
   allocatedAmount: string | number;
+  teacherId?: string | null;
+  teacherAmount?: string | number | null;
 }
 
 export interface PaymentReversalGuardParams {
@@ -43,6 +45,10 @@ export async function checkPaymentReversalTeacherPayoutConflict(
   params: PaymentReversalGuardParams,
 ): Promise<string | null> {
   const { executor, paymentId, yearMonth, allocations } = params;
+
+  if (allocations.length && allocations.every((allocation) => allocation.teacherId)) {
+    return checkRecordedShareConflict(executor, yearMonth, allocations);
+  }
 
   const affectedGroupIds = Array.from(
     new Set(
@@ -254,6 +260,51 @@ export async function checkPaymentReversalTeacherPayoutConflict(
     }
   }
 
+  return null;
+}
+
+async function checkRecordedShareConflict(
+  executor: DrizzleDatabase | FinanceTransaction,
+  yearMonth: string,
+  allocations: ReversalAllocationSlice[],
+): Promise<string | null> {
+  const teacherIds = [...new Set(allocations.map((allocation) => allocation.teacherId!))];
+  const payouts = await executor.select({
+    teacherId: teacherPayouts.teacherId,
+    groupId: teacherPayouts.groupId,
+    amount: sql<string>`SUM(${teacherPayouts.amount})`,
+  }).from(teacherPayouts).where(and(
+    eq(teacherPayouts.yearMonth, yearMonth), inArray(teacherPayouts.teacherId, teacherIds),
+  )).groupBy(teacherPayouts.teacherId, teacherPayouts.groupId);
+  if (!payouts.length) return null;
+
+  const dues = await executor.select().from(teacherDues).where(and(
+    eq(teacherDues.yearMonth, yearMonth), inArray(teacherDues.teacherId, teacherIds),
+  ));
+  for (const teacherId of teacherIds) {
+    const teacherPayoutRows = payouts.filter((payout) => payout.teacherId === teacherId);
+    const totalPaidOut = roundMoney(teacherPayoutRows.reduce((sum, payout) => sum + parseMoney(payout.amount), 0));
+    if (totalPaidOut <= 0) continue;
+
+    let projectedDues = 0;
+    for (const due of dues.filter((entry) => entry.teacherId === teacherId)) {
+      const reversed = allocations.filter((allocation) => allocation.teacherId === teacherId &&
+        allocation.groupId === due.groupId);
+      const reversedGross = reversed.reduce((sum, row) => sum + parseMoney(row.allocatedAmount), 0);
+      const reversedShare = reversed.reduce((sum, row) => sum + parseMoney(row.teacherAmount), 0);
+      const newShare = roundMoney(Math.max(0, Math.min(
+        parseMoney(due.teacherAmount) - reversedShare, parseMoney(due.grossGroupRevenue) - reversedGross,
+      )));
+      const groupPaid = parseMoney(teacherPayoutRows.find((row) => row.groupId === due.groupId)?.amount);
+      if (groupPaid > newShare && reversed.length) {
+        return 'لا يمكن عكس التحصيل لأن مصروف المدرس على المجموعة يتجاوز النصيب بعد العكس';
+      }
+      projectedDues = roundMoney(projectedDues + newShare);
+    }
+    if (totalPaidOut > projectedDues) {
+      return 'لا يمكن عكس التحصيل لأن إجمالي المصروف للمدرس يتجاوز المستحق بعد العكس';
+    }
+  }
   return null;
 }
 

@@ -131,7 +131,7 @@ describe('calculateGroupRevenueSplit', () => {
     expect(result.grossGroupRevenue).toBe(2160);
   });
 
-  it('calculates teacher and center shares accurately even when executedSessionsCount is 0 for billed monthly revenue (except FIXED_PER_SESSION)', () => {
+  it('calculates teacher and center shares accurately even when executedSessionsCount is 0 for billed monthly revenue', () => {
     const fixedStudent = calculateGroupRevenueSplit({
       policy: {
         revenueSplitMethod: GroupRevenueSplitMethod.FIXED_PER_STUDENT,
@@ -192,7 +192,7 @@ describe('calculateGroupRevenueSplit', () => {
       executedSessionsCount: 0,
     });
     expect(perSession.teacherAmount).toBe(0);
-    expect(perSession.centerAmount).toBe(0);
+    expect(perSession.centerAmount).toBe(1500);
   });
 
   it('calculates FIXED_PER_SESSION and leaves remainder of revenue to the center', () => {
@@ -269,4 +269,18 @@ describe('calculateGroupRevenueSplit', () => {
     expect(ratioOmittedCenter.centerAmount).toBe(300);
     expect(ratioOmittedCenter.teacherAmount + ratioOmittedCenter.centerAmount).toBe(1000);
   });
+});
+
+it('accounts for advance revenue when the teacher is paid per executed session', () => {
+  const split = calculateGroupRevenueSplit({
+    policy: {
+      revenueSplitMethod: GroupRevenueSplitMethod.FIXED_PER_SESSION,
+      monthlyPrice: 200,
+      teacherSharePerStudent: 40,
+      centerSharePerStudent: 0,
+      teacherPercentage: 0,
+    },
+    grossGroupRevenue: 200, billedStudentsCount: 1, executedSessionsCount: 0,
+  });
+  expect([split.teacherAmount, split.centerAmount]).toEqual([0, 200]);
 });

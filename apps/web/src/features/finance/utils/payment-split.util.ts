@@ -43,6 +43,7 @@ export function computePaymentSplitPreview(
   policy: GroupPolicyPreviewSource | null | undefined,
   priority: PartialPaymentSplitPriority | string = PartialPaymentSplitPriority.CENTER_FIRST,
   alreadyPaidInGroup = 0,
+  allocatedTeacherAmount?: number,
 ): PaymentSplitPreviewResult | null {
   if (!policy) return null;
   const amount = Number.isFinite(rawAmount) && rawAmount > 0 ? round2(rawAmount) : 0;
@@ -54,7 +55,8 @@ export function computePaymentSplitPreview(
 
   if (method === GroupRevenueSplitMethod.CUSTOM_PERCENTAGE) {
     const pct = Math.min(100, Math.max(0, Number(policy.teacherPercentage ?? 0)));
-    const teacherAmount = round2((amount * pct) / 100);
+    const before = round2((alreadyPaidInGroup * pct) / 100);
+    const teacherAmount = round2(((alreadyPaidInGroup + amount) * pct) / 100 - before);
     const centerAmount = round2(amount - teacherAmount);
     return { teacherAmount, centerAmount, isPerSession: false };
   }
@@ -65,6 +67,14 @@ export function computePaymentSplitPreview(
     Number.isFinite(alreadyPaidInGroup) && alreadyPaidInGroup > 0
       ? round2(alreadyPaidInGroup)
       : 0;
+
+  if (allocatedTeacherAmount !== undefined) {
+    const priorCenter = round2(priorPaid - allocatedTeacherAmount);
+    const teacherAmount = priority === PartialPaymentSplitPriority.TEACHER_FIRST
+      ? Math.min(amount, Math.max(0, round2(teacherShare - allocatedTeacherAmount)))
+      : round2(amount - Math.min(amount, Math.max(0, round2(centerShare - priorCenter))));
+    return { teacherAmount, centerAmount: round2(amount - teacherAmount), isPerSession: false };
+  }
 
   const before = computeCumulativePrioritySplit(priorPaid, teacherShare, centerShare, priority);
   const after = computeCumulativePrioritySplit(

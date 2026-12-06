@@ -70,7 +70,7 @@ describe('AuditRollbackService', () => {
     );
   });
 
-  it('previews exact payment impact and executes transactional rollback + recalculation + AUDIT_ROLLBACK entry', async () => {
+  it('previews exact payment impact and executes transactional reversal and AUDIT_ROLLBACK entry', async () => {
     const logId = '550e8400-e29b-41d4-a716-446655440001';
     const paymentId = '550e8400-e29b-41d4-a716-446655440100';
 
@@ -113,14 +113,15 @@ describe('AuditRollbackService', () => {
 
     rollbackRepo.rollbackPaymentTx.mockResolvedValue({
       beforeData: { id: paymentId, amount: '300.00' },
-      afterData: { deletedPaymentId: paymentId },
+      afterData: { reversalId: 'pay-reversal' },
       affectedMonths: ['2026-11'],
     });
 
     const res = await service.executeRollback(logId, 'تم التحصيل لطالب بالخطأ', ownerActor);
     expect(res.success).toBe(true);
-    expect(rollbackRepo.rollbackPaymentTx).toHaveBeenCalledWith(paymentId, logId);
-    expect(settlementService.recalculateMonth).toHaveBeenCalledWith('2026-11');
+    expect(rollbackRepo.rollbackPaymentTx).toHaveBeenCalledWith(paymentId, logId, {
+      actorId: ownerActor.id, reason: 'تم التحصيل لطالب بالخطأ',
+    });
     expect(auditLogsService.record).toHaveBeenCalledWith(
       expect.objectContaining({
         action: 'AUDIT_ROLLBACK',
@@ -205,14 +206,13 @@ describe('AuditRollbackService', () => {
     });
     rollbackRepo.rollbackTeacherPayoutTx.mockResolvedValue({
       beforeData: { id: 'tpy-1' },
-      afterData: { deletedTeacherPayoutId: 'tpy-1' },
+      afterData: { reversalId: 'payout-reversal' },
       affectedMonths: ['2026-11'],
     });
 
     const res = await service.executeRollback(logId, 'صرف مكرر', ownerActor);
     expect(res.success).toBe(true);
-    expect(rollbackRepo.rollbackTeacherPayoutTx).toHaveBeenCalledWith('tpy-1', logId);
-    expect(settlementService.recalculateMonth).toHaveBeenCalledWith('2026-11');
+    expect(rollbackRepo.rollbackTeacherPayoutTx).toHaveBeenCalledWith('tpy-1', logId, { actorId: ownerActor.id, reason: 'صرف مكرر' });
   });
 
   it('blocks CREATE_ENROLLMENT rollback when linked student payments still exist', async () => {

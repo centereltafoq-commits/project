@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery } from '@tanstack/react-query';
 import { Banknote, Lock, RotateCcw, UserSearch } from 'lucide-react';
 import { DEFAULT_PAGE_SIZE, PaginatedResult, PERMISSIONS } from '@edu-center/shared';
 import {
@@ -8,16 +8,19 @@ import {
   Select,
   ServerDataTable,
   TableColumn,
+  useToast,
 } from '@/design-system';
 import { useAuth } from '@/features/auth/auth-context';
 import { useDebounce } from '@/hooks/use-debounce';
-import { apiClient } from '@/lib/api-client';
+import { apiClient, extractErrorMessage } from '@/lib/api-client';
 import { formatCurrency } from '@/lib/formatters';
 import {
   FinanceLookups,
+  GroupCollectionSheetResponse,
   PaymentRow,
   StudentMonthlyRecordRow,
 } from '../finance.types';
+import { ReversePaymentConfirmModal, ReversePaymentTarget } from '../modals/reverse-payment-confirm-modal';
 import { CollectPaymentModal } from '../modals/collect-payment-modal';
 
 interface StudentBillingTabProps {
@@ -43,6 +46,25 @@ export function StudentBillingTab({
   const debouncedSearch = useDebounce(search, 300);
   const [groupId, setGroupId] = React.useState('');
   const [onlyUnpaid, setOnlyUnpaid] = React.useState(false);
+
+  const { notify } = useToast();
+  const [reverseTarget, setReverseTarget] = React.useState<ReversePaymentTarget | null>(null);
+  const { mutate: loadReversiblePayments, isPending: isLoadingReversal } = useMutation({
+    mutationFn: async (record: StudentMonthlyRecordRow) => {
+      const { data: sheet } = await apiClient.get<GroupCollectionSheetResponse>('/finance/group-collection', {
+        params: { groupId: record.groupId, yearMonth: record.yearMonth },
+      });
+      const student = sheet.students.find((row) => row.studentId === record.studentId);
+      const payments = (student?.payments ?? []).filter((payment) =>
+        payment.amount > 0 && !payment.isReversed && (!record.isClosed || payment.isClosedAdjustment));
+      return { studentName: record.studentName, studentCode: record.studentCode, groupName: record.groupName, payments };
+    },
+    onSuccess: (target) => {
+      if (target.payments.length) setReverseTarget(target);
+      else notify('لا توجد إيصالات قابلة للتراجع لهذا الطالب في المجموعة والشهر المحددين.', 'error');
+    },
+    onError: (error) => notify(extractErrorMessage(error), 'error'),
+  });
 
   const [collectOpen, setCollectOpen] = React.useState(false);
   const [selectedRecord, setSelectedRecord] =
@@ -210,13 +232,25 @@ export function StudentBillingTab({
                 {r.isClosed ? 'متأخرات' : 'تحصيل'}
               </Button>
             )}
+            {canCollect && r.totalPaid > 0 && (
+              <Button
+                size="sm"
+                variant="outline"
+                className="h-8 gap-1 px-2 text-xs"
+                isLoading={isLoadingReversal}
+                onClick={() => loadReversiblePayments(r)}
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+                تراجع عن تحصيل
+              </Button>
+            )}
           </div>
         ),
       });
     }
 
     return cols;
-  }, [canCollect, onInspectStudent]);
+  }, [canCollect, onInspectStudent, isLoadingReversal, loadReversiblePayments]);
 
   return (
     <div className="space-y-4">
@@ -313,6 +347,8 @@ export function StudentBillingTab({
           ) : null
         }
       />
+
+      <ReversePaymentConfirmModal target={reverseTarget} onClose={() => setReverseTarget(null)} />
 
       <CollectPaymentModal
         open={collectOpen}

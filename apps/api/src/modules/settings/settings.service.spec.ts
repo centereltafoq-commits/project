@@ -137,7 +137,7 @@ describe('SettingsService', () => {
     it('executes backup, purges operational data, advances academic year, and invalidates caches when PIN is valid', async () => {
       const dto = {
         pin: '123456',
-        purgeStudents: true,
+        purgeStudents: false,
         newAcademicYear: '2027 / 2028',
       };
       const userId = '00000000-0000-4000-8000-000000000001';
@@ -145,7 +145,7 @@ describe('SettingsService', () => {
       const result = await service.resetAcademicYear(dto, userId);
 
       expect(backupsService.createBackup).toHaveBeenCalledWith('MANUAL');
-      expect(settingsRepository.clearOperationalData).toHaveBeenCalledWith(true);
+      expect(settingsRepository.clearOperationalData).toHaveBeenCalledWith(false);
       expect(settingsRepository.upsertSettings).toHaveBeenCalledWith(
         expect.objectContaining({ academicYear: '2027 / 2028' }),
         userId,
