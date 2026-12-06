@@ -1,7 +1,15 @@
 import * as React from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Calendar, CheckCircle2, Loader2, Lock } from 'lucide-react';
-import { GroupRevenueSplitMethod, PaymentMethod } from '@edu-center/shared';
+import {
+  PartialPaymentSplitPriority,
+  PaymentMethod,
+} from '@edu-center/shared';
+import { useCenterSettings } from '@/features/settings/center-settings-context';
+import {
+  computePaymentSplitPreview,
+  GroupPolicyPreviewSource,
+} from '../utils/payment-split.util';
 import {
   Badge,
   Button,
@@ -46,14 +54,6 @@ interface CollectPaymentModalProps {
   onReceiptCreated: (receipt: PaymentRow) => void;
 }
 
-interface GroupPolicyPreviewSource {
-  monthlyPrice?: string | number | null;
-  revenueSplitMethod?: string | null;
-  teacherSharePerStudent?: string | number | null;
-  centerSharePerStudent?: string | number | null;
-  teacherPercentage?: string | number | null;
-}
-
 interface StudentDuesPreviewResponse {
   yearMonth: string;
   monthTotals: {
@@ -77,63 +77,6 @@ interface StudentDuesPreviewResponse {
   }>;
 }
 
-function round2(v: number): number {
-  return Math.round(v * 100) / 100;
-}
-
-function computePaymentSplitPreview(
-  rawAmount: number,
-  policy: GroupPolicyPreviewSource | null | undefined,
-): { teacherAmount: number; centerAmount: number; isPerSession: boolean } | null {
-  if (!policy) return null;
-  const amount = Number.isFinite(rawAmount) && rawAmount > 0 ? round2(rawAmount) : 0;
-  const method = policy.revenueSplitMethod || GroupRevenueSplitMethod.ACTUAL_ATTENDANCE_RATIO;
-
-  if (method === GroupRevenueSplitMethod.FIXED_PER_SESSION) {
-    return { teacherAmount: 0, centerAmount: 0, isPerSession: true };
-  }
-
-  if (method === GroupRevenueSplitMethod.CUSTOM_PERCENTAGE) {
-    const pct = Math.min(100, Math.max(0, Number(policy.teacherPercentage ?? 0)));
-    const teacherAmount = round2((amount * pct) / 100);
-    const centerAmount = round2(amount - teacherAmount);
-    return { teacherAmount, centerAmount, isPerSession: false };
-  }
-
-  const teacherShare = Math.max(0, Number(policy.teacherSharePerStudent ?? 0));
-  const centerShare = Math.max(0, Number(policy.centerSharePerStudent ?? 0));
-  const monthlyPrice = Math.max(0, Number(policy.monthlyPrice ?? 0));
-  const sharesSum = round2(teacherShare + centerShare);
-
-  if (method === GroupRevenueSplitMethod.FIXED_PER_STUDENT) {
-    if (sharesSum > 0 && amount >= sharesSum - 0.01) {
-      const teacherAmount = Math.min(amount, round2(teacherShare));
-      const centerAmount = round2(Math.max(0, amount - teacherAmount));
-      return { teacherAmount, centerAmount, isPerSession: false };
-    }
-    const base = sharesSum > 0 ? sharesSum : monthlyPrice;
-    if (base <= 0) {
-      return { teacherAmount: 0, centerAmount: amount, isPerSession: false };
-    }
-    const teacherAmount = Math.min(amount, round2((amount * teacherShare) / base));
-    const centerAmount = round2(Math.max(0, amount - teacherAmount));
-    return { teacherAmount, centerAmount, isPerSession: false };
-  }
-
-  const denominator = monthlyPrice > 0 ? monthlyPrice : sharesSum;
-
-  if (denominator <= 0) {
-    return { teacherAmount: 0, centerAmount: amount, isPerSession: false };
-  }
-
-  const teacherAmount = Math.min(amount, round2((amount * teacherShare) / denominator));
-  const centerAmount =
-    centerShare <= 0 || Math.abs(sharesSum - denominator) < 0.01
-      ? round2(Math.max(0, amount - teacherAmount))
-      : round2((amount * centerShare) / denominator);
-  return { teacherAmount, centerAmount, isPerSession: false };
-}
-
 export function CollectPaymentModal({
   open,
   onOpenChange,
@@ -145,6 +88,11 @@ export function CollectPaymentModal({
 }: CollectPaymentModalProps) {
   const queryClient = useQueryClient();
   const { notify } = useToast();
+  const { settings } = useCenterSettings();
+  const partialSplitPriority =
+    settings?.partialPaymentSplitPriority === PartialPaymentSplitPriority.TEACHER_FIRST
+      ? PartialPaymentSplitPriority.TEACHER_FIRST
+      : PartialPaymentSplitPriority.CENTER_FIRST;
 
   const [studentId, setStudentId] = React.useState('');
   const [groupId, setGroupId] = React.useState('');
@@ -314,9 +262,20 @@ export function CollectPaymentModal({
   });
 
   const activeGroupPolicy = groupFromLookups ?? fetchedGroupDetail ?? null;
+  const alreadyPaidInGroup = liveGroupDue
+    ? liveGroupDue.totalPaid
+    : isSameInitialMonth && presetRecord && presetRecord.groupId === effectiveGroupId
+      ? presetRecord.totalPaid
+      : 0;
   const splitPreview = React.useMemo(
-    () => computePaymentSplitPreview(Number(amount), activeGroupPolicy),
-    [amount, activeGroupPolicy],
+    () =>
+      computePaymentSplitPreview(
+        Number(amount),
+        activeGroupPolicy,
+        partialSplitPriority,
+        alreadyPaidInGroup,
+      ),
+    [amount, activeGroupPolicy, partialSplitPriority, alreadyPaidInGroup],
   );
 
   const collectMutation = useMutation({
@@ -685,8 +644,13 @@ export function CollectPaymentModal({
             <div className="flex items-start gap-1.5 text-[11px] font-medium text-muted-foreground">
               <Lock className="h-3.5 w-3.5 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
               <span>
-                توزيع نصيب المدرس والسنتر للعرض فقط ولا يمكن تعديله من هنا، لأنه محدد داخل إعدادات
-                المجموعة نفسها — لتعديله يرجى تغيير إعدادات المجموعة.
+                توزيع نصيب المدرس والسنتر للعرض فقط حسب إعدادات المجموعة ونظام{' '}
+                <strong>
+                  {partialSplitPriority === PartialPaymentSplitPriority.TEACHER_FIRST
+                    ? 'أولوية المدرس أولاً'
+                    : 'أولوية السنتر أولاً'}
+                </strong>{' '}
+                (يمكن تغييره من الإعدادات).
               </span>
             </div>
           </div>

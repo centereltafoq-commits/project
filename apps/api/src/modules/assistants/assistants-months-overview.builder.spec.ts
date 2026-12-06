@@ -102,4 +102,52 @@ describe('buildAssistantMonthsOverview', () => {
       executedSessionsCount: 0,
     });
   });
+
+  it('computes SESSION_COMMISSION_PERCENT from actual collected group revenue rather than attendance when provided', () => {
+    const overview = buildAssistantMonthsOverview({
+      requestedYearMonth: '2026-12',
+      currentYearMonth: '2026-12',
+      assistant: {
+        calculationMethod: AssistantCalculationMethod.SESSION_COMMISSION_PERCENT,
+        rateValue: '10',
+        createdAt: new Date('2026-12-01T00:00:00.000Z'),
+      },
+      bundle: {
+        linkedGroups: [
+          {
+            linkId: 'link-1',
+            groupId: 'grp-1',
+            groupCode: 'G-1',
+            groupName: 'كيمياء 3ث',
+            subject: 'كيمياء',
+            gradeLevel: 'الثالث الثانوي',
+            teacherName: 'أ. محمود',
+            monthlySessionsCount: 4,
+            monthlyPrice: '300',
+            calculatedSessionPrice: '75.00',
+            isActive: true,
+            overrideCalculationMethod: null,
+            overrideRateValue: null,
+            activeStudentsCount: 20,
+          },
+        ],
+        storedDues: [],
+        storedMonthlyRecord: null,
+        payouts: [],
+        sessionCounts: [{ groupId: 'grp-1', executedCount: 2, executedMinutes: 240 }],
+        attendanceCounts: [{ groupId: 'grp-1', presentEntries: 40 }],
+        groupCollectedRevenue: [{ groupId: 'grp-1', collectedSum: '1500.00' }],
+        allStoredDues: [],
+        allStoredMonthlyRecords: [],
+        allSessionCounts: [{ groupId: 'grp-1', yearMonth: '2026-12', executedCount: 2, executedMinutes: 240 }],
+        allAttendanceCounts: [{ groupId: 'grp-1', yearMonth: '2026-12', presentEntries: 40 }],
+        allGroupCollectedRevenue: [{ groupId: 'grp-1', yearMonth: '2026-12', collectedSum: '1500.00' }],
+      } as never,
+    });
+
+    const dec = overview.find((m) => m.yearMonth === '2026-12')!;
+    // 10% of actual collected 1500 = 150 (NOT 10% of 40 attendances * 75 = 300!)
+    expect(dec.totalDues).toBe(150);
+    expect(dec.remainingBalance).toBe(150);
+  });
 });

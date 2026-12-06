@@ -6,6 +6,7 @@ import {
   eq,
   ilike,
   inArray,
+  isNull,
   or,
   sql,
   SQL,
@@ -199,8 +200,9 @@ export class StaffRecordsRepository {
     ]);
 
     const groupIds = [...new Set(rows.map((r) => r.groupId))];
+    const teacherIds = [...new Set(rows.map((r) => r.teacherId))];
     const months = [...new Set(rows.map((r) => r.yearMonth))];
-    const [payoutAggRows, expectedAggRows] =
+    const [payoutAggRows, generalPayoutAggRows, teacherMonthlyRows, expectedAggRows] =
       groupIds.length > 0 && months.length > 0
         ? await Promise.all([
             this.db
@@ -224,6 +226,34 @@ export class StaffRecordsRepository {
               ),
             this.db
               .select({
+                teacherId: teacherPayouts.teacherId,
+                yearMonth: teacherPayouts.yearMonth,
+                paidSum: sql<string>`COALESCE(SUM(${teacherPayouts.amount}), 0)`,
+              })
+              .from(teacherPayouts)
+              .where(
+                and(
+                  inArray(teacherPayouts.teacherId, teacherIds),
+                  inArray(teacherPayouts.yearMonth, months),
+                  isNull(teacherPayouts.groupId),
+                ),
+              )
+              .groupBy(teacherPayouts.teacherId, teacherPayouts.yearMonth),
+            this.db
+              .select({
+                teacherId: teacherMonthlyRecords.teacherId,
+                yearMonth: teacherMonthlyRecords.yearMonth,
+                remainingBalance: teacherMonthlyRecords.remainingBalance,
+              })
+              .from(teacherMonthlyRecords)
+              .where(
+                and(
+                  inArray(teacherMonthlyRecords.teacherId, teacherIds),
+                  inArray(teacherMonthlyRecords.yearMonth, months),
+                ),
+              ),
+            this.db
+              .select({
                 groupId: studentMonthlyRecords.groupId,
                 yearMonth: studentMonthlyRecords.yearMonth,
                 dueSum: sql<string>`COALESCE(SUM(${studentMonthlyRecords.totalDue}), 0)`,
@@ -237,13 +267,26 @@ export class StaffRecordsRepository {
               )
               .groupBy(studentMonthlyRecords.groupId, studentMonthlyRecords.yearMonth),
           ])
-        : [[], []];
+        : [[], [], [], []];
 
     const paidMap = new Map<string, number>();
     for (const p of payoutAggRows) {
       if (p.groupId) {
         paidMap.set(`${p.teacherId}:${p.groupId}:${p.yearMonth}`, parseMoney(p.paidSum));
       }
+    }
+
+    const generalPaidMap = new Map<string, number>();
+    for (const gp of generalPayoutAggRows) {
+      generalPaidMap.set(`${gp.teacherId}:${gp.yearMonth}`, parseMoney(gp.paidSum));
+    }
+
+    const teacherMonthlyRemainingMap = new Map<string, number>();
+    for (const tm of teacherMonthlyRows) {
+      teacherMonthlyRemainingMap.set(
+        `${tm.teacherId}:${tm.yearMonth}`,
+        parseMoney(tm.remainingBalance),
+      );
     }
 
     const expectedMap = new Map<string, number>();
@@ -254,7 +297,15 @@ export class StaffRecordsRepository {
     const mapped = rows.map((r) => {
       const teacherAmount = parseMoney(r.teacherAmount);
       const totalPaidOut = paidMap.get(`${r.teacherId}:${r.groupId}:${r.yearMonth}`) ?? 0;
-      const remainingBalance = roundMoney(Math.max(0, teacherAmount - totalPaidOut));
+      const rawGroupRemaining = roundMoney(Math.max(0, teacherAmount - totalPaidOut));
+      const teacherMonthlyRemaining = teacherMonthlyRemainingMap.get(
+        `${r.teacherId}:${r.yearMonth}`,
+      );
+      const remainingBalance =
+        teacherMonthlyRemaining !== undefined
+          ? roundMoney(Math.min(rawGroupRemaining, teacherMonthlyRemaining))
+          : rawGroupRemaining;
+      const generalTeacherPaidOut = generalPaidMap.get(`${r.teacherId}:${r.yearMonth}`) ?? 0;
       const expectedGroupRevenue = expectedMap.get(`${r.groupId}:${r.yearMonth}`) ?? 0;
       return {
         ...r,
@@ -264,6 +315,8 @@ export class StaffRecordsRepository {
         centerAmount: parseMoney(r.centerAmount),
         totalPaidOut,
         remainingBalance,
+        generalTeacherPaidOut,
+        teacherMonthlyRemaining: teacherMonthlyRemaining ?? remainingBalance,
       };
     });
 

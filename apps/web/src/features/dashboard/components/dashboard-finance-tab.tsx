@@ -72,7 +72,7 @@ export function DashboardFinanceTab({ data }: DashboardFinanceTabProps) {
                   {formatCurrency(data.netCenterResult)}
                 </p>
                 <p className="mt-1.5 text-xs text-muted-foreground">
-                  إجمالي نصيب السنتر عن الطلاب من المجموعات (دون خصم المساعدين أو المصروفات)
+                  نصيب السنتر (من المحصّل الفعلي) - مستحقات المساعدين - المصروفات التشغيلية
                 </p>
               </div>
               <div

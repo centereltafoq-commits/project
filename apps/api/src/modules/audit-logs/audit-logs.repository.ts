@@ -139,6 +139,33 @@ export class AuditLogsRepository {
         sql`CAST(${auditLogs.beforeData} AS text) ILIKE ${pattern}`,
         sql`CAST(${auditLogs.afterData} AS text) ILIKE ${pattern}`,
         sql`CAST(${auditLogs.metadata} AS text) ILIKE ${pattern}`,
+        sql`EXISTS (
+          SELECT 1 FROM ${students} s
+          WHERE (
+            s.id::text = ${auditLogs.entityId}
+            OR s.id::text = ${auditLogs.afterData}->>'studentId'
+            OR s.id::text = ${auditLogs.beforeData}->>'studentId'
+          )
+          AND (s.full_name ILIKE ${pattern} OR s.student_code ILIKE ${pattern})
+        )`,
+        sql`EXISTS (
+          SELECT 1 FROM ${teachers} t
+          WHERE (
+            t.id::text = ${auditLogs.entityId}
+            OR t.id::text = ${auditLogs.afterData}->>'teacherId'
+            OR t.id::text = ${auditLogs.beforeData}->>'teacherId'
+          )
+          AND (t.full_name ILIKE ${pattern} OR t.teacher_code ILIKE ${pattern})
+        )`,
+        sql`EXISTS (
+          SELECT 1 FROM ${assistants} a
+          WHERE (
+            a.id::text = ${auditLogs.entityId}
+            OR a.id::text = ${auditLogs.afterData}->>'assistantId'
+            OR a.id::text = ${auditLogs.beforeData}->>'assistantId'
+          )
+          AND (a.full_name ILIKE ${pattern} OR a.assistant_code ILIKE ${pattern})
+        )`,
       ];
 
       const synonyms = getSearchTermEquivalents(query.search.trim());

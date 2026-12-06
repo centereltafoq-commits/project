@@ -54,4 +54,36 @@ describe('FinanceOverviewRepository - fetchMonthExecutiveSummary', () => {
     // Cash flow still reflects actual treasury inflows minus actual outflows
     expect(summary.netCashFlow).toBe(1200);
   });
+
+  it('derives open-month paid totals strictly from actual payments/payouts rather than stale monthly records', async () => {
+    const byTable = new Map<unknown, unknown[]>([
+      [
+        studentMonthlyRecords,
+        [{ totalDue: '1000.00', totalPaid: '950.00', remaining: '50.00', closedCount: 0, openCount: 3 }],
+      ],
+      [payments, [{ totalCollected: '600.00' }]],
+      [
+        teacherMonthlyRecords,
+        [{ totalDues: '400.00', totalPaidOut: '350.00', remaining: '50.00', closedCount: 0, openCount: 1 }],
+      ],
+      [teacherPayouts, [{ totalPaidOut: '200.00' }]],
+      [
+        assistantMonthlyRecords,
+        [{ totalDues: '100.00', totalPaidOut: '100.00', remaining: '0.00', closedCount: 0, openCount: 1 }],
+      ],
+      [assistantPayouts, [{ totalPaidOut: '50.00' }]],
+      [expenses, [{ totalExpenses: '100.00' }]],
+      [teacherDues, [{ totalCenterShare: '200.00' }]],
+    ]);
+
+    const repo = new FinanceOverviewRepository(createMockDb(byTable) as any);
+    const summary = await repo.fetchMonthExecutiveSummary('2026-12');
+
+    expect(summary.isMonthClosed).toBe(false);
+    expect(summary.students.totalPaid).toBe(600);
+    expect(summary.teachers.totalPaidOut).toBe(200);
+    expect(summary.assistants.totalPaidOut).toBe(50);
+    // 600 collected - 200 teacher - 50 assistant - 100 expense = 250
+    expect(summary.netCashFlow).toBe(250);
+  });
 });

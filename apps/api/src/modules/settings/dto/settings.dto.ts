@@ -1,6 +1,7 @@
 import { Transform } from 'class-transformer';
 import {
   IsBoolean,
+  IsEnum,
   IsNotEmpty,
   IsOptional,
   IsString,
@@ -11,6 +12,7 @@ import {
   ValidateIf,
   ValidationOptions,
 } from 'class-validator';
+import { PartialPaymentSplitPriority } from '@edu-center/shared';
 
 const ACADEMIC_YEAR_REGEX = /^(\d{4})\s*[\/\-]\s*(\d{4})$/;
 
@@ -132,6 +134,12 @@ export class UpdateSettingsDto {
     typeof value === 'string' ? value.trim() : value,
   )
   currencySymbol?: string;
+
+  @IsOptional()
+  @IsEnum(PartialPaymentSplitPriority, {
+    message: 'أولوية توزيع الدفعات الجزئية يجب أن تكون CENTER_FIRST أو TEACHER_FIRST',
+  })
+  partialPaymentSplitPriority?: PartialPaymentSplitPriority;
 }
 
 export class ResetAcademicYearDto {

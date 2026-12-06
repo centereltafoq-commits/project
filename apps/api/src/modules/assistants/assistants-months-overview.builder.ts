@@ -85,6 +85,7 @@ export function computeAssistantMonthlyBreakdown(params: {
   payouts: AssistantBundle['payouts'];
   sessionCounts: Array<{ groupId: string; executedCount: number; executedMinutes?: number }>;
   attendanceCounts: Array<{ groupId: string; presentEntries: number }>;
+  groupCollectedRevenue?: Array<{ groupId: string; collectedSum: string | number }>;
 }): AssistantMonthlyBreakdownResult {
   const {
     yearMonth,
@@ -95,6 +96,7 @@ export function computeAssistantMonthlyBreakdown(params: {
     payouts,
     sessionCounts,
     attendanceCounts,
+    groupCollectedRevenue,
   } = params;
 
   const execByGroup = new Map(sessionCounts.map((s) => [s.groupId, Number(s.executedCount || 0)]));
@@ -103,6 +105,10 @@ export function computeAssistantMonthlyBreakdown(params: {
   );
   const presentByGroup = new Map(
     attendanceCounts.map((a) => [a.groupId, Number(a.presentEntries || 0)]),
+  );
+  const hasCollectedRevenueSource = Array.isArray(groupCollectedRevenue);
+  const collectedByGroup = new Map(
+    (groupCollectedRevenue ?? []).map((r) => [r.groupId, round2(Number(r.collectedSum || 0))]),
   );
   const storedByGroup = new Map(storedDues.filter((d) => d.groupId).map((d) => [d.groupId!, d]));
 
@@ -141,8 +147,9 @@ export function computeAssistantMonthlyBreakdown(params: {
       amount = (hoursCount > 0 ? hoursCount : sessionsCount * 2) * rate;
     } else if (method === AssistantCalculationMethod.SESSION_COMMISSION_PERCENT) {
       const clampedRate = Math.min(100, Math.max(0, rate));
-      const rev =
-        presentEntries > 0
+      const rev = hasCollectedRevenueSource
+        ? (collectedByGroup.get(grp.groupId) ?? 0)
+        : presentEntries > 0
           ? presentEntries * sessionPrice
           : studentsCount * sessionsCount * sessionPrice;
       amount = (rev * clampedRate) / 100;
@@ -319,6 +326,12 @@ export function buildAssistantMonthsOverview(params: {
       };
     }
 
+    const groupCollectedRevenue = bundle.allGroupCollectedRevenue
+      ? bundle.allGroupCollectedRevenue.filter((r) => r.yearMonth === ym)
+      : ym === requestedYearMonth && bundle.groupCollectedRevenue
+        ? bundle.groupCollectedRevenue
+        : undefined;
+
     const breakdown = computeAssistantMonthlyBreakdown({
       yearMonth: ym,
       assistant,
@@ -328,6 +341,7 @@ export function buildAssistantMonthsOverview(params: {
       payouts: bundle.payouts,
       sessionCounts,
       attendanceCounts,
+      groupCollectedRevenue,
     });
 
     return {

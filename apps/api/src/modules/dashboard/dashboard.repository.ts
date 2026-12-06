@@ -158,7 +158,11 @@ export class DashboardRepository {
           todayCount: sql<number>`COUNT(*)::int`,
         })
         .from(payments)
-        .where(and(eq(payments.paymentDate, todayDate), eq(payments.yearMonth, yearMonth))),
+        .where(
+          todayDate.slice(0, 7) === yearMonth
+            ? eq(payments.paymentDate, todayDate)
+            : and(eq(payments.paymentDate, todayDate), eq(payments.yearMonth, yearMonth)),
+        ),
       this.db.execute<{ total_dues: string; total_center_share: string }>(sql`
         SELECT
           COALESCE(
@@ -231,8 +235,10 @@ export class DashboardRepository {
     const totalTeacherPaidOut = Number(teacherPaidRow?.totalPaidOut ?? 0);
     const totalAssistantPaidOut = Number(assistantPaidRow?.totalPaidOut ?? 0);
     const totalExpenses = Number(expensesRow?.totalExpenses ?? 0);
-    // صافي ربح السنتر يعتمد على إجمالي نصيب السنتر من المجموعات فقط دون خصم المساعدين أو المصروفات
-    const netCenterResult = Number(totalCenterShare.toFixed(2));
+    // صافي ربح السنتر = نصيب السنتر من المحصّل الفعلي - مستحقات المساعدين - المصروفات التشغيلية (مطابق لشاشة الحسابات والتقارير)
+    const netCenterResult = Number(
+      (totalCenterShare - totalAssistantDues - totalExpenses).toFixed(2),
+    );
     const netCashFlow = Number(
       (totalCollectedPayments - totalTeacherPaidOut - totalAssistantPaidOut - totalExpenses).toFixed(2),
     );
@@ -243,7 +249,9 @@ export class DashboardRepository {
     const collectionRateSessions =
       totalBillableSessions > 0
         ? Math.min(100, Math.round((totalPaidSessions / totalBillableSessions) * 100))
-        : 0;
+        : totalRevenue > 0
+          ? Math.min(100, Math.round((totalCollectedPayments / totalRevenue) * 100))
+          : 0;
 
     let paidStudentsCount = 0;
     let unpaidStudentsCount = 0;
@@ -317,6 +325,7 @@ export class DashboardRepository {
       totalTeacherPaidOut,
       totalAssistantPaidOut,
       totalExpenses,
+      totalCenterShare,
       netCenterResult,
       netCashFlow,
       classroomsSummary: roomsSnapshot.classroomsSummary,

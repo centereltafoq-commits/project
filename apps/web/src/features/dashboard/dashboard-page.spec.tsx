@@ -339,7 +339,9 @@ describe('DashboardPage Bento Executive UX', () => {
     await waitFor(() => {
       expect(screen.getByText('الجانب الدائن: الإيرادات والتحصيل')).toBeInTheDocument();
       expect(screen.getByText('الجانب المدين: الالتزامات والمصروفات')).toBeInTheDocument();
-      expect(screen.getByText(/إجمالي نصيب السنتر عن الطلاب من المجموعات/i)).toBeInTheDocument();
+      expect(
+        screen.getByText(/نصيب السنتر \(من المحصّل الفعلي\) - مستحقات المساعدين - المصروفات التشغيلية/i),
+      ).toBeInTheDocument();
     });
 
     // Activate Academic Tab

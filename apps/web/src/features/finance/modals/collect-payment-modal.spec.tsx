@@ -87,14 +87,14 @@ describe('CollectPaymentModal - read-only teacher/center split preview', () => {
     expect(teacherInput.value).toContain('100');
     expect(centerInput.value).toContain('50');
     expect(
-      screen.getByText(/لأنه محدد داخل إعدادات المجموعة نفسها/i),
+      screen.getByText(/أولوية السنتر أولاً/i),
     ).toBeInTheDocument();
 
-    // Changing collected amount dynamically updates the read-only split preview (e.g. 75 -> 50 / 25)
+    // Changing collected amount to partial 75 under default CENTER_FIRST (50 center / 100 teacher) -> 50 center / 25 teacher (no decimals)
     const amountInput = screen.getByLabelText(/المبلغ المحصّل/i);
     fireEvent.change(amountInput, { target: { value: '75' } });
-    expect(teacherInput.value).toContain('50');
-    expect(centerInput.value).toContain('25');
+    expect(teacherInput.value).toContain('25');
+    expect(centerInput.value).toContain('50');
   });
 
   it('does not sum multiple unpaid groups on month switch and requires selecting a specific group', async () => {

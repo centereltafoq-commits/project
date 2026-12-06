@@ -1,5 +1,6 @@
 import * as React from 'react';
 import { useQuery } from '@tanstack/react-query';
+import { PartialPaymentSplitPriority } from '@edu-center/shared';
 import { settingsApi, SystemSettings } from './settings-api';
 
 interface CenterSettingsContextValue {
@@ -17,6 +18,7 @@ const DEFAULT_SETTINGS: SystemSettings = {
   address: null,
   academicYear: '2026 / 2027',
   currencySymbol: 'ج.م',
+  partialPaymentSplitPriority: PartialPaymentSplitPriority.CENTER_FIRST,
   updatedAt: new Date().toISOString(),
   updatedBy: null,
 };

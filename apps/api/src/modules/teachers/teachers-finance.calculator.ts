@@ -29,6 +29,23 @@ export function computeTeacherMonthlySummary(
   const presentByGroup = new Map(
     bundle.monthAttendanceCounts.map((a) => [a.groupId, Number(a.presentEntries || 0)]),
   );
+  const sessionsWithAttendance = new Set(
+    (bundle.allAttendanceCountsBySession ?? [])
+      .filter((r) => r.yearMonth === yearMonth)
+      .map((r) => r.sessionId),
+  );
+  const hasCollectedPaymentsSource = Array.isArray(bundle.allGroupStudentPayments);
+  const collectedByGroup = new Map<string, number[]>();
+  if (hasCollectedPaymentsSource) {
+    for (const row of bundle.allGroupStudentPayments) {
+      if (row.yearMonth !== yearMonth) continue;
+      const amt = roundMoney(Number(row.paidSum || 0));
+      if (amt <= 0) continue;
+      const list = collectedByGroup.get(row.groupId) ?? [];
+      list.push(amt);
+      collectedByGroup.set(row.groupId, list);
+    }
+  }
   const paidByGroup = new Map<string, number>();
   for (const p of bundle.payouts) {
     if (p.yearMonth === yearMonth && (p as any).groupId) {
@@ -42,11 +59,17 @@ export function computeTeacherMonthlySummary(
   for (const grp of bundle.assignedGroups) {
     const grpSessions = bundle.monthSessions.filter((s) => s.groupId === grp.id);
     const executedSessionsCount = grpSessions.filter(
-      (s) => s.status === SessionStatus.COMPLETED,
+      (s) =>
+        s.status === SessionStatus.COMPLETED ||
+        (hasCollectedPaymentsSource && sessionsWithAttendance.has(s.id)),
     ).length;
 
     const stored = storedByGroup.get(grp.id);
-    if (stored && (stored.isLocked || stored.executedSessionsCount === executedSessionsCount)) {
+    if (
+      stored &&
+      (stored.isLocked ||
+        (!hasCollectedPaymentsSource && stored.executedSessionsCount === executedSessionsCount))
+    ) {
       const teacherShare = Number(stored.teacherAmount);
       const groupPaidOut = paidByGroup.get(grp.id) ?? 0;
       groupsBreakdown.push({
@@ -65,7 +88,7 @@ export function computeTeacherMonthlySummary(
       continue;
     }
 
-    if (!grp.isActive) continue;
+    if (!grp.isActive && !stored) continue;
     const studentsCount = Number(grp.activeStudentsCount || 0);
     const monthlySessionsCount = Math.max(1, Number(grp.monthlySessionsCount || 1));
     const sessionPrice = Number(grp.calculatedSessionPrice || 0);
@@ -76,7 +99,14 @@ export function computeTeacherMonthlySummary(
     const teacherPct = Number(grp.teacherPercentage || 0);
 
     let grossRevenue = 0;
-    if (executedSessionsCount > 0) {
+    let billedStudentsCount = studentsCount;
+    let studentPaidAmounts: number[] | undefined;
+
+    if (hasCollectedPaymentsSource) {
+      studentPaidAmounts = collectedByGroup.get(grp.id) ?? [];
+      grossRevenue = roundMoney(studentPaidAmounts.reduce((sum, v) => sum + v, 0));
+      billedStudentsCount = studentPaidAmounts.length;
+    } else if (executedSessionsCount > 0) {
       const presentEntries = presentByGroup.get(grp.id) ?? 0;
       if (presentEntries > 0 && sessionPrice > 0) {
         grossRevenue = roundMoney(presentEntries * sessionPrice);
@@ -97,8 +127,10 @@ export function computeTeacherMonthlySummary(
         teacherPercentage: teacherPct,
       },
       grossGroupRevenue: grossRevenue,
-      billedStudentsCount: studentsCount,
+      billedStudentsCount,
       executedSessionsCount,
+      partialPaymentSplitPriority: bundle.partialPaymentSplitPriority,
+      studentPaidAmounts,
     });
 
     const teacherShare = split.teacherAmount;
@@ -109,7 +141,7 @@ export function computeTeacherMonthlySummary(
       groupId: grp.id,
       groupName: grp.name,
       executedSessionsCount,
-      studentsCount,
+      studentsCount: hasCollectedPaymentsSource ? billedStudentsCount : studentsCount,
       grossRevenue,
       teacherShare,
       centerShare,
@@ -136,6 +168,18 @@ export function computeTeacherMonthlySummary(
     ? Number(bundle.storedMonthlyRecord.totalPaidOut)
     : monthPayoutsTotal;
   const remainingBalance = Math.max(0, round2(totalDues - totalPayouts));
+
+  const generalPayoutsTotal = round2(
+    bundle.payouts
+      .filter((p) => p.yearMonth === yearMonth && !(p as any).groupId)
+      .reduce((sum, p) => sum + Number(p.amount || 0), 0),
+  );
+
+  if (generalPayoutsTotal > 0.009) {
+    for (const grp of groupsBreakdown) {
+      grp.remainingBalance = Math.min(grp.remainingBalance, remainingBalance);
+    }
+  }
 
   return {
     groups: groupsBreakdown,

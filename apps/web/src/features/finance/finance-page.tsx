@@ -6,6 +6,7 @@ import {
   Building2,
   CalendarDays,
   GraduationCap,
+  Layers,
   Lock,
   Receipt,
   TrendingUp,
@@ -48,12 +49,14 @@ import { StudentFinanceAuditModal } from './modals/student-finance-audit-modal';
 import { AssistantDuesTab } from './tabs/assistant-dues-tab';
 import { DailyLedgerTab } from './tabs/daily-ledger-tab';
 import { ExpensesTab } from './tabs/expenses-tab';
+import { GroupCollectionTab } from './tabs/group-collection-tab';
 import { PaymentsHistoryTab } from './tabs/payments-history-tab';
 import { StudentBillingTab } from './tabs/student-billing-tab';
 import { TeacherDuesTab } from './tabs/teacher-dues-tab';
 
 const VALID_FINANCE_TABS = new Set([
   'student-billing',
+  'group-collection',
   'daily-ledger',
   'payments-history',
   'teacher-dues',
@@ -76,7 +79,10 @@ export function FinancePage() {
 
   const allowedTabs = React.useMemo(() => {
     const list: string[] = [];
-    if (canViewCollections) list.push('student-billing');
+    if (canViewCollections) {
+      list.push('student-billing');
+      list.push('group-collection');
+    }
     if (canViewDailyLedger) list.push('daily-ledger');
     if (canViewCollections) list.push('payments-history');
     if (canViewPayouts) {
@@ -110,7 +116,26 @@ export function FinancePage() {
   };
 
   const [yearMonth, setYearMonth] = React.useState(initialYearMonth);
+  const [selectedGroupId, setSelectedGroupId] = React.useState(
+    () => searchParams.get('groupId') ?? '',
+  );
   const [selectedDate, setSelectedDate] = React.useState('');
+
+  const handleSelectCollectionGroup = (nextGroupId: string) => {
+    setSelectedGroupId(nextGroupId);
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        if (nextGroupId) {
+          next.set('groupId', nextGroupId);
+        } else {
+          next.delete('groupId');
+        }
+        return next;
+      },
+      { replace: true },
+    );
+  };
   const [closeConfirmOpen, setCloseConfirmOpen] = React.useState(false);
   const [activeReceipt, setActiveReceipt] = React.useState<PaymentRow | null>(null);
   const [auditOpen, setAuditOpen] = React.useState(false);
@@ -391,10 +416,16 @@ export function FinancePage() {
       <Tabs value={activeTab} onValueChange={handleTabChange}>
         <TabsList className="no-print">
           {canViewCollections && (
-            <TabsTrigger value="student-billing">
-              <GraduationCap className="h-4 w-4" />
-              تحصيل ومستحقات الطلاب
-            </TabsTrigger>
+            <>
+              <TabsTrigger value="student-billing">
+                <GraduationCap className="h-4 w-4" />
+                تحصيل ومستحقات الطلاب
+              </TabsTrigger>
+              <TabsTrigger value="group-collection">
+                <Layers className="h-4 w-4" />
+                تحصيل مجموعة (جماعي)
+              </TabsTrigger>
+            </>
           )}
           {canViewDailyLedger && (
             <TabsTrigger value="daily-ledger">
@@ -429,18 +460,33 @@ export function FinancePage() {
         </TabsList>
 
         {canViewCollections && (
-          <TabsContent value="student-billing">
-            <StudentBillingTab
-              yearMonth={yearMonth}
-              isMonthClosed={Boolean(summary?.isMonthClosed)}
-              lookups={lookups}
-              onShowReceipt={(r) => setActiveReceipt(r)}
-              onInspectStudent={(studentId) => {
-                setAuditStudentId(studentId);
-                setAuditOpen(true);
-              }}
-            />
-          </TabsContent>
+          <>
+            <TabsContent value="student-billing">
+              <StudentBillingTab
+                yearMonth={yearMonth}
+                isMonthClosed={Boolean(summary?.isMonthClosed)}
+                lookups={lookups}
+                onShowReceipt={(r) => setActiveReceipt(r)}
+                onInspectStudent={(studentId) => {
+                  setAuditStudentId(studentId);
+                  setAuditOpen(true);
+                }}
+              />
+            </TabsContent>
+            <TabsContent value="group-collection">
+              <GroupCollectionTab
+                yearMonth={yearMonth}
+                selectedGroupId={selectedGroupId}
+                onSelectGroup={handleSelectCollectionGroup}
+                lookups={lookups}
+                onShowReceipt={(r) => setActiveReceipt(r)}
+                onInspectStudent={(studentId) => {
+                  setAuditStudentId(studentId);
+                  setAuditOpen(true);
+                }}
+              />
+            </TabsContent>
+          </>
         )}
         {canViewDailyLedger && (
           <TabsContent value="daily-ledger">
@@ -455,6 +501,7 @@ export function FinancePage() {
           <TabsContent value="payments-history">
             <PaymentsHistoryTab
               yearMonth={yearMonth}
+              isMonthClosed={Boolean(summary?.isMonthClosed)}
               selectedDate={selectedDate}
               onClearDate={() => setSelectedDate('')}
               onShowReceipt={(r) => setActiveReceipt(r)}

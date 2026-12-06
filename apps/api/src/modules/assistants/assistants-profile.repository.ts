@@ -9,6 +9,7 @@ import {
   enrollments,
   groupAssistants,
   groups,
+  paymentAllocations,
   sessions,
   teachers,
 } from '../../database/schemas';
@@ -77,7 +78,7 @@ export class AssistantsProfileRepository {
     ]);
 
     const groupIds = linkedGroups.map((g) => g.groupId);
-    const [allSessionCounts, allAttendanceCounts] =
+    const [allSessionCounts, allAttendanceCounts, allGroupCollectedRevenue] =
       groupIds.length > 0
         ? await Promise.all([
             this.db
@@ -102,14 +103,26 @@ export class AssistantsProfileRepository {
               .innerJoin(sessions, eq(attendance.sessionId, sessions.id))
               .where(inArray(sessions.groupId, groupIds))
               .groupBy(sessions.groupId, sessions.yearMonth),
+            this.db
+              .select({
+                groupId: paymentAllocations.groupId,
+                yearMonth: paymentAllocations.yearMonth,
+                collectedSum: sql<string>`COALESCE(SUM(${paymentAllocations.allocatedAmount}), 0)`,
+              })
+              .from(paymentAllocations)
+              .where(inArray(paymentAllocations.groupId, groupIds))
+              .groupBy(paymentAllocations.groupId, paymentAllocations.yearMonth),
           ])
-        : [[], []];
+        : [[], [], []];
 
     const storedDues = allStoredDues.filter((d) => d.yearMonth === yearMonth);
     const storedMonthlyRecord =
       allStoredMonthlyRecords.find((r) => r.yearMonth === yearMonth) ?? null;
     const sessionCounts = allSessionCounts.filter((s) => s.yearMonth === yearMonth);
     const attendanceCounts = allAttendanceCounts.filter((a) => a.yearMonth === yearMonth);
+    const groupCollectedRevenue = allGroupCollectedRevenue.filter(
+      (r) => r.yearMonth === yearMonth,
+    );
 
     return {
       linkedGroups,
@@ -118,10 +131,12 @@ export class AssistantsProfileRepository {
       payouts,
       sessionCounts,
       attendanceCounts,
+      groupCollectedRevenue,
       allStoredDues,
       allStoredMonthlyRecords,
       allSessionCounts,
       allAttendanceCounts,
+      allGroupCollectedRevenue,
     };
   }
 }

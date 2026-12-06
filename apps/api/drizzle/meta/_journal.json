@@ -43,6 +43,13 @@
       "when": 1795975000000,
       "tag": "0005_teacher_payouts_group_id",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796560000000,
+      "tag": "0006_partial_payment_split_priority",
+      "breakpoints": true
     }
   ]
 }

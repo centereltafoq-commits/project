@@ -151,6 +151,74 @@ export interface PaymentRow {
   allocations: PaymentAllocationView[];
 }
 
+export interface GroupCollectionStudentPayment {
+  paymentId: string;
+  receiptNumber: string;
+  amount: number;
+  allocatedAmount: number;
+  paymentDate: string;
+  paymentMethod: string;
+  receivedByName: string | null;
+  notes: string | null;
+  createdAt: string;
+}
+
+export interface GroupCollectionStudentRow {
+  recordId: string;
+  studentId: string;
+  studentCode: string;
+  studentName: string;
+  studentPhone: string | null;
+  guardianPhone: string | null;
+  totalDue: number;
+  totalPaid: number;
+  remainingBalance: number;
+  isClosed: boolean;
+  status: 'PAID' | 'PARTIAL' | 'UNPAID';
+  payments: GroupCollectionStudentPayment[];
+}
+
+export interface GroupCollectionSheetResponse {
+  group: {
+    id: string;
+    code: string;
+    name: string;
+    subject: string;
+    gradeLevel: string;
+    teacherName: string | null;
+    monthlyPrice: number;
+    monthlySessionsCount: number;
+    calculatedSessionPrice: number;
+    isActive: boolean;
+    revenueSplitMethod: string | null;
+    teacherSharePerStudent: number;
+    centerSharePerStudent: number;
+    teacherPercentage: number;
+  };
+  yearMonth: string;
+  isMonthClosed: boolean;
+  summary: {
+    totalStudents: number;
+    paidStudentsCount: number;
+    partialStudentsCount: number;
+    unpaidStudentsCount: number;
+    totalDue: number;
+    totalPaid: number;
+    remainingBalance: number;
+  };
+  students: GroupCollectionStudentRow[];
+}
+
+export interface BatchGroupPaymentResult {
+  groupId: string;
+  groupName: string;
+  groupCode: string;
+  yearMonth: string;
+  count: number;
+  totalCollected: number;
+  receipts: PaymentRow[];
+}
+
 export interface TeacherGroupDueRow {
   id: string;
   teacherId: string;
@@ -169,6 +237,8 @@ export interface TeacherGroupDueRow {
   centerAmount: number;
   totalPaidOut: number;
   remainingBalance: number;
+  generalTeacherPaidOut?: number;
+  teacherMonthlyRemaining?: number;
   calculationBreakdown: string | null;
   isLocked: boolean;
 }

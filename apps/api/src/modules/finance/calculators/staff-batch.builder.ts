@@ -62,8 +62,15 @@ export function buildStaffSettlementBatch(
   for (const grp of snap.allGroups) {
     const execCount = (studentBatch.executedSessionsByGroup.get(grp.id) ?? []).length;
     const enrolledCount = studentBatch.groupEnrolledStudentsMap.get(grp.id) ?? 0;
+    const groupRevenue = studentBatch.groupRevenueMap.get(grp.id) ?? 0;
     const existingDue = existingTeacherDueMap.get(`${grp.primaryTeacherId}:${grp.id}`);
-    if (!grp.isActive && execCount === 0 && enrolledCount === 0 && !existingDue?.isLocked) {
+    if (
+      !grp.isActive &&
+      execCount === 0 &&
+      enrolledCount === 0 &&
+      groupRevenue <= 0 &&
+      !existingDue?.isLocked
+    ) {
       continue;
     }
 
@@ -80,6 +87,8 @@ export function buildStaffSettlementBatch(
       grossGroupRevenue: studentBatch.groupRevenueMap.get(grp.id) ?? 0,
       billedStudentsCount: studentBatch.groupBilledStudentsMap.get(grp.id) ?? 0,
       executedSessionsCount: execCount,
+      partialPaymentSplitPriority: snap.partialPaymentSplitPriority,
+      studentPaidAmounts: studentBatch.groupStudentPaymentsMap.get(grp.id) ?? [],
       existingDue: existingDue
         ? {
             isLocked: existingDue.isLocked,
@@ -188,8 +197,10 @@ export function buildStaffSettlementBatch(
   const openAssistantIdsToRefreshDues: string[] = [];
   const assistantDueRows: NewAssistantDueRow[] = [];
   const assistantMonthlyRows: NewAssistantMonthlyRow[] = [];
+  const handledAssistantIds = new Set<string>();
 
   for (const asst of snap.activeAssistants) {
+    handledAssistantIds.add(asst.id);
     if (existingAssistantMonthlyMap.get(asst.id)?.isClosed) continue;
     openAssistantIdsToRefreshDues.push(asst.id);
 
@@ -288,6 +299,41 @@ export function buildStaffSettlementBatch(
       totalPaidOut: toMoneyString(paidOut),
       remainingBalance: toMoneyString(Math.max(0, roundMoney(totalDues - paidOut))),
       detailsNote: breakdownNotes.join(' | ') || asst.customFormulaNote || null,
+      isClosed: false,
+    });
+  }
+
+  // Reconcile any deactivated/inactive assistants that still have open monthly records or payouts in this month
+  const orphanedAssistantIds = new Set<string>();
+  for (const rec of snap.existingAssistantRecords) {
+    if (!rec.isClosed && !handledAssistantIds.has(rec.assistantId)) {
+      orphanedAssistantIds.add(rec.assistantId);
+    }
+  }
+  for (const [assistantId] of assistantPayoutMap) {
+    if (
+      !handledAssistantIds.has(assistantId) &&
+      !existingAssistantMonthlyMap.get(assistantId)?.isClosed
+    ) {
+      orphanedAssistantIds.add(assistantId);
+    }
+  }
+  for (const assistantId of orphanedAssistantIds) {
+    openAssistantIdsToRefreshDues.push(assistantId);
+    const existingRec = existingAssistantMonthlyMap.get(assistantId);
+    const lockedDuesSum = snap.existingAssistantDues
+      .filter((d) => d.assistantId === assistantId && d.isLocked)
+      .reduce((acc, d) => roundMoney(acc + parseMoney(d.amount)), 0);
+    const paidOut = assistantPayoutMap.get(assistantId) ?? 0;
+    assistantMonthlyRows.push({
+      assistantId,
+      yearMonth,
+      calculationMethodSnapshot:
+        existingRec?.calculationMethodSnapshot ?? AssistantCalculationMethod.FIXED_MONTHLY,
+      totalDues: toMoneyString(lockedDuesSum),
+      totalPaidOut: toMoneyString(paidOut),
+      remainingBalance: toMoneyString(Math.max(0, roundMoney(lockedDuesSum - paidOut))),
+      detailsNote: lockedDuesSum > 0 ? existingRec?.detailsNote ?? null : 'مساعد غير نشط — لا مستحقات جارية',
       isClosed: false,
     });
   }

@@ -110,10 +110,7 @@ export function computeStudentMonthlyBreakdown(
         ((s.status as string) === SessionStatus.COMPLETED || sessionIdsWithAttendance.has(s.id)),
     );
     const groupAtt = bundle.monthAttendance.filter((a) => a.groupId === groupId);
-    const currentPaid = Math.max(
-      allocatedByGroup.get(groupId) ?? 0,
-      stored ? Number(stored.totalPaid || 0) : 0,
-    );
+    const currentPaid = allocatedByGroup.get(groupId) ?? 0;
 
     const liveGroupMonthlyPrice = Number((enr as { groupMonthlyPrice?: string | number | null }).groupMonthlyPrice || 0);
     const liveGroupSessionsCount = Number((enr as { groupMonthlySessionsCount?: number | null }).groupMonthlySessionsCount || 0);

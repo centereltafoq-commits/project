@@ -57,25 +57,34 @@ export class StaffStatementsRepository {
           SELECT COALESCE(SUM(td.teacher_amount), 0) FROM teacher_dues td
           WHERE td.teacher_id = ${teachers.id} AND td.year_month = ${yearMonth}
         ))`;
+    const monthlyPaidForScopeExpr = query.groupId
+      ? sql`(
+          SELECT COALESCE(SUM(tp.amount), 0) FROM teacher_payouts tp
+          WHERE tp.teacher_id = ${teachers.id} AND tp.group_id = ${query.groupId} AND tp.year_month = ${yearMonth}
+        )`
+      : sql`COALESCE(${teacherMonthlyRecords.totalPaidOut}, (
+          SELECT COALESCE(SUM(tp.amount), 0) FROM teacher_payouts tp
+          WHERE tp.teacher_id = ${teachers.id} AND tp.year_month = ${yearMonth}
+        ))`;
     const paidExpr = query.groupId
       ? query.date
         ? sql`(
             SELECT COALESCE(SUM(tp.amount), 0) FROM teacher_payouts tp
             WHERE tp.teacher_id = ${teachers.id} AND tp.group_id = ${query.groupId} AND tp.payout_date = ${query.date}
           )`
-        : sql`(
-            SELECT COALESCE(SUM(tp.amount), 0) FROM teacher_payouts tp
-            WHERE tp.teacher_id = ${teachers.id} AND tp.group_id = ${query.groupId} AND tp.year_month = ${yearMonth}
-          )`
+        : monthlyPaidForScopeExpr
       : query.date
         ? sql`(
             SELECT COALESCE(SUM(tp.amount), 0) FROM teacher_payouts tp
             WHERE tp.teacher_id = ${teachers.id} AND tp.payout_date = ${query.date}
           )`
-        : sql`COALESCE(${teacherMonthlyRecords.totalPaidOut}, (
-            SELECT COALESCE(SUM(tp.amount), 0) FROM teacher_payouts tp
-            WHERE tp.teacher_id = ${teachers.id} AND tp.year_month = ${yearMonth}
-          ))`;
+        : monthlyPaidForScopeExpr;
+    const teacherMonthlyRemExpr = sql`COALESCE(${teacherMonthlyRecords.remainingBalance}, GREATEST(0, (${dueExpr}) - (${monthlyPaidForScopeExpr})))`;
+    const remExpr = query.groupId
+      ? sql`LEAST(GREATEST(0, (${dueExpr}) - (${monthlyPaidForScopeExpr})), ${teacherMonthlyRemExpr})`
+      : query.date
+        ? teacherMonthlyRemExpr
+        : sql`GREATEST(0, (${dueExpr}) - (${monthlyPaidForScopeExpr}))`;
     const sessionsCountExpr = query.groupId
       ? query.date
         ? sql<number>`(
@@ -111,6 +120,7 @@ export class StaffStatementsRepository {
           executedSessionsCount: sessionsCountExpr,
           totalDues: sql<string>`(${dueExpr})::text`,
           totalPaidOut: sql<string>`(${paidExpr})::text`,
+          remainingBalance: sql<string>`(${remExpr})::text`,
         })
         .from(teachers)
         .leftJoin(
@@ -129,6 +139,7 @@ export class StaffStatementsRepository {
           totalCount: sql<number>`COUNT(*)::int`,
           duesSum: sql<string>`COALESCE(SUM(${dueExpr}), 0)::text`,
           paidSum: sql<string>`COALESCE(SUM(${paidExpr}), 0)::text`,
+          remSum: sql<string>`COALESCE(SUM(${remExpr}), 0)::text`,
         })
         .from(teachers)
         .leftJoin(
@@ -144,22 +155,24 @@ export class StaffStatementsRepository {
     const mapped = rows.map((r) => {
       const dues = Number(r.totalDues);
       const paid = Number(r.totalPaidOut);
+      const rem = Math.max(0, Number(Number(r.remainingBalance).toFixed(2)));
       return {
         ...r,
         yearMonth,
         totalDues: dues,
         totalPaidOut: paid,
-        remainingBalance: Math.max(0, Number((dues - paid).toFixed(2))),
+        remainingBalance: rem,
       };
     });
 
     const duesSum = Number(kpi?.duesSum ?? 0);
     const paidSum = Number(kpi?.paidSum ?? 0);
+    const remSum = Math.max(0, Number(Number(kpi?.remSum ?? 0).toFixed(2)));
     const summary: ReportSummaryKpi[] = [
       { key: 'teachers', label: 'عدد المدرسين', value: Number(kpi?.totalCount ?? 0), tone: 'purple' },
       { key: 'dues', label: 'إجمالي المستحقات', value: duesSum, format: 'currency', tone: 'primary' },
       { key: 'paid', label: 'إجمالي المنصرف', value: paidSum, format: 'currency', tone: 'success' },
-      { key: 'rem', label: 'المتبقي للمدرسين', value: Math.max(0, Number((duesSum - paidSum).toFixed(2))), format: 'currency', tone: 'warning' },
+      { key: 'rem', label: 'المتبقي للمدرسين', value: remSum, format: 'currency', tone: 'warning' },
     ];
     return { ...createPaginatedResult(mapped, Number(kpi?.totalCount ?? 0), pg.page, pg.limit), summary };
   }
@@ -185,15 +198,19 @@ export class StaffStatementsRepository {
       SELECT COALESCE(SUM(ad.amount), 0) FROM assistant_dues ad
       WHERE ad.assistant_id = ${assistants.id} AND ad.year_month = ${yearMonth}
     ))`;
+    const monthlyPaidExpr = sql`COALESCE(${assistantMonthlyRecords.totalPaidOut}, (
+      SELECT COALESCE(SUM(ap.amount), 0) FROM assistant_payouts ap
+      WHERE ap.assistant_id = ${assistants.id} AND ap.year_month = ${yearMonth}
+    ))`;
     const paidExpr = query.date
       ? sql`(
           SELECT COALESCE(SUM(ap.amount), 0) FROM assistant_payouts ap
           WHERE ap.assistant_id = ${assistants.id} AND ap.payout_date = ${query.date}
         )`
-      : sql`COALESCE(${assistantMonthlyRecords.totalPaidOut}, (
-          SELECT COALESCE(SUM(ap.amount), 0) FROM assistant_payouts ap
-          WHERE ap.assistant_id = ${assistants.id} AND ap.year_month = ${yearMonth}
-        ))`;
+      : monthlyPaidExpr;
+    const remExpr = query.date
+      ? sql`COALESCE(${assistantMonthlyRecords.remainingBalance}, GREATEST(0, (${dueExpr}) - (${monthlyPaidExpr})))`
+      : sql`GREATEST(0, (${dueExpr}) - (${monthlyPaidExpr}))`;
 
     const [rows, [kpi]] = await Promise.all([
       this.db
@@ -204,6 +221,7 @@ export class StaffStatementsRepository {
           calculationMethod: sql<string>`COALESCE(${assistantMonthlyRecords.calculationMethodSnapshot}, ${assistants.calculationMethod})`,
           totalDues: sql<string>`(${dueExpr})::text`,
           totalPaidOut: sql<string>`(${paidExpr})::text`,
+          remainingBalance: sql<string>`(${remExpr})::text`,
         })
         .from(assistants)
         .leftJoin(
@@ -222,6 +240,7 @@ export class StaffStatementsRepository {
           totalCount: sql<number>`COUNT(*)::int`,
           duesSum: sql<string>`COALESCE(SUM(${dueExpr}), 0)::text`,
           paidSum: sql<string>`COALESCE(SUM(${paidExpr}), 0)::text`,
+          remSum: sql<string>`COALESCE(SUM(${remExpr}), 0)::text`,
         })
         .from(assistants)
         .leftJoin(
@@ -237,23 +256,25 @@ export class StaffStatementsRepository {
     const mapped = rows.map((r) => {
       const dues = Number(r.totalDues);
       const paid = Number(r.totalPaidOut);
+      const rem = Math.max(0, Number(Number(r.remainingBalance).toFixed(2)));
       return {
         ...r,
         yearMonth,
         calculationMethodAr: ASSISTANT_METHOD_AR[r.calculationMethod] || r.calculationMethod,
         totalDues: dues,
         totalPaidOut: paid,
-        remainingBalance: Math.max(0, Number((dues - paid).toFixed(2))),
+        remainingBalance: rem,
       };
     });
 
     const duesSum = Number(kpi?.duesSum ?? 0);
     const paidSum = Number(kpi?.paidSum ?? 0);
+    const remSum = Math.max(0, Number(Number(kpi?.remSum ?? 0).toFixed(2)));
     const summary: ReportSummaryKpi[] = [
       { key: 'assistants', label: 'عدد المساعدين', value: Number(kpi?.totalCount ?? 0), tone: 'purple' },
       { key: 'dues', label: 'إجمالي المستحقات', value: duesSum, format: 'currency', tone: 'primary' },
       { key: 'paid', label: 'إجمالي المنصرف', value: paidSum, format: 'currency', tone: 'success' },
-      { key: 'rem', label: 'المتبقي للمساعدين', value: Math.max(0, Number((duesSum - paidSum).toFixed(2))), format: 'currency', tone: 'warning' },
+      { key: 'rem', label: 'المتبقي للمساعدين', value: remSum, format: 'currency', tone: 'warning' },
     ];
     return { ...createPaginatedResult(mapped, Number(kpi?.totalCount ?? 0), pg.page, pg.limit), summary };
   }

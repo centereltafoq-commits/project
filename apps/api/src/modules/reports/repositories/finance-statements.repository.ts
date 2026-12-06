@@ -5,7 +5,6 @@ import {
   groups,
   studentMonthlyRecords,
   students,
-  teacherDues,
   teachers,
 } from '../../../database/schemas';
 import { createPaginatedResult } from '../../../common/utils/pagination.util';
@@ -126,6 +125,29 @@ export class FinanceStatementsRepository {
     }
     const whereClause = conds.length > 0 ? and(...conds) : undefined;
 
+    const groupStudentsExpr = sql<number>`COALESCE((
+      SELECT SUM(td.students_count)::int FROM teacher_dues td
+      WHERE td.group_id = ${groups.id} AND td.year_month = ${yearMonth}
+    ), (
+      SELECT COUNT(*)::int FROM student_monthly_records smr
+      WHERE smr.group_id = ${groups.id} AND smr.year_month = ${yearMonth} AND smr.total_paid > 0
+    ))`;
+    const groupGrossExpr = sql`COALESCE((
+      SELECT SUM(td.gross_group_revenue) FROM teacher_dues td
+      WHERE td.group_id = ${groups.id} AND td.year_month = ${yearMonth}
+    ), (
+      SELECT COALESCE(SUM(smr.total_paid), 0) FROM student_monthly_records smr
+      WHERE smr.group_id = ${groups.id} AND smr.year_month = ${yearMonth}
+    ))`;
+    const groupTeacherShareExpr = sql`COALESCE((
+      SELECT SUM(td.teacher_amount) FROM teacher_dues td
+      WHERE td.group_id = ${groups.id} AND td.year_month = ${yearMonth}
+    ), 0)`;
+    const groupCenterShareExpr = sql`COALESCE((
+      SELECT SUM(td.center_amount) FROM teacher_dues td
+      WHERE td.group_id = ${groups.id} AND td.year_month = ${yearMonth}
+    ), 0)`;
+
     const [rows, [kpi]] = await Promise.all([
       this.db
         .select({
@@ -135,27 +157,13 @@ export class FinanceStatementsRepository {
           subject: groups.subject,
           gradeLevel: groups.gradeLevel,
           teacherName: teachers.fullName,
-          studentsCount: sql<number>`COALESCE(${teacherDues.studentsCount}, (
-            SELECT COUNT(*)::int FROM student_monthly_records smr
-            WHERE smr.group_id = ${groups.id} AND smr.year_month = ${yearMonth} AND smr.total_paid > 0
-          ))`,
-          grossRevenue: sql<string>`COALESCE(${teacherDues.grossGroupRevenue}, (
-            SELECT COALESCE(SUM(smr.total_paid), 0) FROM student_monthly_records smr
-            WHERE smr.group_id = ${groups.id} AND smr.year_month = ${yearMonth}
-          ))::text`,
-          teacherShare: sql<string>`COALESCE(${teacherDues.teacherAmount}, 0)::text`,
-          centerShare: sql<string>`COALESCE(${teacherDues.centerAmount}, 0)::text`,
+          studentsCount: groupStudentsExpr,
+          grossRevenue: sql<string>`(${groupGrossExpr})::text`,
+          teacherShare: sql<string>`(${groupTeacherShareExpr})::text`,
+          centerShare: sql<string>`(${groupCenterShareExpr})::text`,
         })
         .from(groups)
         .innerJoin(teachers, eq(groups.primaryTeacherId, teachers.id))
-        .leftJoin(
-          teacherDues,
-          and(
-            eq(teacherDues.groupId, groups.id),
-            eq(teacherDues.teacherId, groups.primaryTeacherId),
-            eq(teacherDues.yearMonth, yearMonth),
-          ),
-        )
         .where(whereClause)
         .orderBy(asc(groups.groupCode))
         .limit(pg.limit)
@@ -163,23 +171,12 @@ export class FinanceStatementsRepository {
       this.db
         .select({
           totalCount: sql<number>`COUNT(*)::int`,
-          grossSum: sql<string>`COALESCE(SUM(COALESCE(${teacherDues.grossGroupRevenue}, (
-            SELECT COALESCE(SUM(smr.total_paid), 0) FROM student_monthly_records smr
-            WHERE smr.group_id = ${groups.id} AND smr.year_month = ${yearMonth}
-          ))), 0)::text`,
-          teacherSum: sql<string>`COALESCE(SUM(COALESCE(${teacherDues.teacherAmount}, 0)), 0)::text`,
-          centerSum: sql<string>`COALESCE(SUM(COALESCE(${teacherDues.centerAmount}, 0)), 0)::text`,
+          grossSum: sql<string>`COALESCE(SUM(${groupGrossExpr}), 0)::text`,
+          teacherSum: sql<string>`COALESCE(SUM(${groupTeacherShareExpr}), 0)::text`,
+          centerSum: sql<string>`COALESCE(SUM(${groupCenterShareExpr}), 0)::text`,
         })
         .from(groups)
         .innerJoin(teachers, eq(groups.primaryTeacherId, teachers.id))
-        .leftJoin(
-          teacherDues,
-          and(
-            eq(teacherDues.groupId, groups.id),
-            eq(teacherDues.teacherId, groups.primaryTeacherId),
-            eq(teacherDues.yearMonth, yearMonth),
-          ),
-        )
         .where(whereClause),
     ]);
 

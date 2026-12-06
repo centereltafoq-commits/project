@@ -22,14 +22,17 @@ import { DailyLedgerQueryDto } from './dto/daily-ledger.dto';
 import {
   CreateExpenseDto,
   ExpensesQueryDto,
-  UpdateExpenseDto,
+  UpdateExpenseDto,                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   
 } from './dto/expenses.dto';
 import {
   AssistantPayoutsQueryDto,
+  BatchGroupPaymentDto,
   CreateAssistantPayoutDto,
   CreatePaymentDto,
   CreateTeacherPayoutDto,
+  GroupCollectionQueryDto,
   PaymentsQueryDto,
+  ReversePaymentDto,
   TeacherPayoutsQueryDto,
 } from './dto/payments-payouts.dto';
 import { ExpensesService } from './expenses.service';
@@ -75,6 +78,31 @@ export class FinanceTransactionsController {
     return this.paymentsService.collectPayment(dto, actor);
   }
 
+  @Get('group-collection')
+  @RequireAnyPermissions(PERMISSIONS.FINANCE_VIEW, PERMISSIONS.FINANCE_COLLECT_PAYMENT)
+  async getGroupCollection(@Query() query: GroupCollectionQueryDto) {
+    return this.paymentsService.getGroupCollection(query);
+  }
+
+  @Post('payments/batch-group')
+  @RequirePermissions(PERMISSIONS.FINANCE_COLLECT_PAYMENT)
+  async collectGroupBatch(
+    @Body() dto: BatchGroupPaymentDto,
+    @CurrentUser() actor: AuthenticatedUser,
+  ) {
+    return this.paymentsService.collectGroupBatch(dto, actor);
+  }
+
+  @Delete('payments/:id')
+  @RequirePermissions(PERMISSIONS.FINANCE_COLLECT_PAYMENT)
+  async reversePayment(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: ReversePaymentDto,
+    @CurrentUser() actor: AuthenticatedUser,
+  ) {
+    return this.paymentsService.reversePayment(id, dto?.reason, actor);
+  }
+
   @Get('teacher-payouts')
   @RequireAnyPermissions(PERMISSIONS.FINANCE_VIEW, PERMISSIONS.FINANCE_PAYOUTS)
   async listTeacherPayouts(@Query() query: TeacherPayoutsQueryDto) {
@@ -90,6 +118,16 @@ export class FinanceTransactionsController {
     return this.payoutsService.recordTeacherPayout(dto, actor);
   }
 
+  @Delete('teacher-payouts/:id')
+  @RequirePermissions(PERMISSIONS.FINANCE_PAYOUTS)
+  async reverseTeacherPayout(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: ReversePaymentDto,
+    @CurrentUser() actor: AuthenticatedUser,
+  ) {
+    return this.payoutsService.reverseTeacherPayout(id, dto?.reason, actor);
+  }
+
   @Get('assistant-payouts')
   @RequireAnyPermissions(PERMISSIONS.FINANCE_VIEW, PERMISSIONS.FINANCE_PAYOUTS)
   async listAssistantPayouts(@Query() query: AssistantPayoutsQueryDto) {
@@ -103,6 +141,16 @@ export class FinanceTransactionsController {
     @CurrentUser() actor: AuthenticatedUser,
   ) {
     return this.payoutsService.recordAssistantPayout(dto, actor);
+  }
+
+  @Delete('assistant-payouts/:id')
+  @RequirePermissions(PERMISSIONS.FINANCE_PAYOUTS)
+  async reverseAssistantPayout(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: ReversePaymentDto,
+    @CurrentUser() actor: AuthenticatedUser,
+  ) {
+    return this.payoutsService.reverseAssistantPayout(id, dto?.reason, actor);
   }
 
   @Get('expenses')

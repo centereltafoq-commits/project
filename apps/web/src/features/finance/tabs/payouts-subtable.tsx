@@ -1,17 +1,24 @@
 import * as React from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { DEFAULT_PAGE_SIZE, PaginatedResult } from '@edu-center/shared';
-import { Badge, ServerDataTable, TableColumn } from '@/design-system';
+import { RotateCcw } from 'lucide-react';
+import { DEFAULT_PAGE_SIZE, PaginatedResult, PERMISSIONS } from '@edu-center/shared';
+import { Badge, Button, ServerDataTable, TableColumn } from '@/design-system';
+import { useAuth } from '@/features/auth/auth-context';
 import { useDebounce } from '@/hooks/use-debounce';
 import { apiClient } from '@/lib/api-client';
 import { formatCurrency, formatDateAr, formatDateTimeAr } from '@/lib/formatters';
 import { PAYMENT_METHOD_LABELS } from '../finance.types';
+import {
+  ReversePayoutConfirmModal,
+  ReversePayoutTarget,
+} from '../modals/reverse-payout-confirm-modal';
 
 interface GenericPayoutRow {
   id: string;
   referenceNumber: string;
   teacherName?: string;
   teacherCode?: string;
+  groupName?: string | null;
   assistantName?: string;
   assistantCode?: string;
   amount: number;
@@ -24,6 +31,7 @@ interface PayoutsSubtableProps {
   mode: 'teacher' | 'assistant';
   yearMonth: string;
   selectedDate?: string;
+  isMonthClosed?: boolean;
   filters?: React.ReactNode;
 }
 
@@ -31,12 +39,17 @@ export function PayoutsSubtable({
   mode,
   yearMonth,
   selectedDate,
+  isMonthClosed = false,
   filters,
 }: PayoutsSubtableProps) {
+  const { hasPermission } = useAuth();
+  const canReverse = hasPermission(PERMISSIONS.FINANCE_PAYOUTS) && !isMonthClosed;
+
   const [page, setPage] = React.useState(1);
   const [limit, setLimit] = React.useState(DEFAULT_PAGE_SIZE);
   const [search, setSearch] = React.useState('');
   const debouncedSearch = useDebounce(search, 300);
+  const [reverseTarget, setReverseTarget] = React.useState<ReversePayoutTarget | null>(null);
 
   const isTeacher = mode === 'teacher';
   const endpoint = isTeacher ? '/finance/teacher-payouts' : '/finance/assistant-payouts';
@@ -85,9 +98,9 @@ export function PayoutsSubtable({
           <span className="font-mono text-[11px] text-muted-foreground mr-1.5">
             ({r.teacherCode ?? r.assistantCode})
           </span>
-          {(r as any).groupName && (
+          {r.groupName && (
             <div className="text-[11px] font-semibold text-primary mt-0.5">
-              {(r as any).groupName}
+              {r.groupName}
             </div>
           )}
         </div>
@@ -123,36 +136,76 @@ export function PayoutsSubtable({
     },
   ];
 
+  if (canReverse) {
+    columns.push({
+      key: 'actions',
+      header: 'إجراءات',
+      className: 'whitespace-nowrap text-left pl-2',
+      render: (r) => (
+        <div className="flex items-center justify-end" onClick={(e) => e.stopPropagation()}>
+          <Button
+            size="sm"
+            variant="outline"
+            className="h-7 gap-1 border-rose-500/40 px-2 text-xs text-rose-600 hover:bg-rose-500/10 dark:text-rose-400"
+            onClick={() =>
+              setReverseTarget({
+                id: r.id,
+                referenceNumber: r.referenceNumber,
+                recipientName: r.teacherName ?? r.assistantName ?? '—',
+                recipientCode: r.teacherCode ?? r.assistantCode,
+                groupName: r.groupName ?? null,
+                amount: r.amount,
+                payoutDate: r.payoutDate,
+              })
+            }
+            title="التراجع عن إذن الصرف"
+          >
+            <RotateCcw className="h-3.5 w-3.5" />
+            تراجع
+          </Button>
+        </div>
+      ),
+    });
+  }
+
   return (
-    <ServerDataTable
-      columns={columns}
-      data={data?.data ?? []}
-      meta={data?.meta}
-      isLoading={isLoading}
-      rowKey={(r) => r.id}
-      searchPlaceholder={
-        isTeacher
-          ? 'ابحث برقم المرجع أو اسم المدرس...'
-          : 'ابحث برقم المرجع أو اسم المساعد...'
-      }
-      searchValue={search}
-      onSearchChange={(val) => {
-        setSearch(val);
-        setPage(1);
-      }}
-      page={page}
-      onPageChange={setPage}
-      limit={limit}
-      onLimitChange={(l) => {
-        setLimit(l);
-        setPage(1);
-      }}
-      emptyTitle={
-        selectedDate
-          ? `لا توجد حركات صرف مسجلة في يوم ${formatDateAr(selectedDate)}`
-          : 'لا توجد حركات صرف مسجلة في هذا الشهر'
-      }
-      filters={filters}
-    />
+    <>
+      <ServerDataTable
+        columns={columns}
+        data={data?.data ?? []}
+        meta={data?.meta}
+        isLoading={isLoading}
+        rowKey={(r) => r.id}
+        searchPlaceholder={
+          isTeacher
+            ? 'ابحث برقم المرجع أو اسم المدرس...'
+            : 'ابحث برقم المرجع أو اسم المساعد...'
+        }
+        searchValue={search}
+        onSearchChange={(val) => {
+          setSearch(val);
+          setPage(1);
+        }}
+        page={page}
+        onPageChange={setPage}
+        limit={limit}
+        onLimitChange={(l) => {
+          setLimit(l);
+          setPage(1);
+        }}
+        emptyTitle={
+          selectedDate
+            ? `لا توجد حركات صرف مسجلة في يوم ${formatDateAr(selectedDate)}`
+            : 'لا توجد حركات صرف مسجلة في هذا الشهر'
+        }
+        filters={filters}
+      />
+
+      <ReversePayoutConfirmModal
+        mode={mode}
+        target={reverseTarget}
+        onClose={() => setReverseTarget(null)}
+      />
+    </>
   );
 }

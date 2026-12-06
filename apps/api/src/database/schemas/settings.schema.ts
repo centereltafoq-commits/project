@@ -10,6 +10,9 @@ export const systemSettings = pgTable('system_settings', {
   address: varchar('address', { length: 255 }),
   academicYear: varchar('academic_year', { length: 50 }).default('2026 / 2027'),
   currencySymbol: varchar('currency_symbol', { length: 20 }).default('ج.م'),
+  partialPaymentSplitPriority: varchar('partial_payment_split_priority', { length: 32 })
+    .notNull()
+    .default('CENTER_FIRST'),
   updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
   updatedBy: uuid('updated_by').references(() => users.id, { onDelete: 'set null' }),
 });

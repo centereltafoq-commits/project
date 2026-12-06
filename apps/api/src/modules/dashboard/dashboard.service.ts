@@ -130,6 +130,7 @@ export class DashboardService {
             totalTeacherPaidOut: 0,
             totalAssistantPaidOut: 0,
             totalExpenses: 0,
+            totalCenterShare: 0,
             netCenterResult: 0,
             netCashFlow: 0,
           }),

@@ -27,6 +27,11 @@ export enum GroupRevenueSplitMethod {
   CUSTOM_PERCENTAGE = 'CUSTOM_PERCENTAGE',
 }
 
+export enum PartialPaymentSplitPriority {
+  CENTER_FIRST = 'CENTER_FIRST',
+  TEACHER_FIRST = 'TEACHER_FIRST',
+}
+
 export enum FullMonthAbsencePolicy {
   EXEMPT_FULL_ABSENCE = 'EXEMPT_FULL_ABSENCE',
   CHARGE_FULL_SUBSCRIPTION = 'CHARGE_FULL_SUBSCRIPTION',

@@ -183,6 +183,21 @@ export class AuditRollbackService {
       };
     }
 
+    if (this.rollbackRepo.checkPaymentReversalTeacherPayoutConflict) {
+      const payoutConflict = await this.rollbackRepo.checkPaymentReversalTeacherPayoutConflict(
+        payment.id,
+        payment.yearMonth,
+        payment.allocations,
+      );
+      if (payoutConflict) {
+        return {
+          ...base,
+          affectedMonths: [payment.yearMonth],
+          blockedReason: payoutConflict,
+        };
+      }
+    }
+
     const totalCurrentPaid = roundMoney(
       payment.monthlyRows.reduce((s, r) => s + parseMoney(r.totalPaid), 0),
     );
@@ -835,6 +850,7 @@ export class AuditRollbackService {
       await Promise.all([
         this.cache?.invalidatePrefix('dashboard:summary:'),
         this.cache?.invalidatePrefix('reports:'),
+        this.cache?.invalidatePrefix('finance:auto-synced:'),
         ...(log.action === 'CREATE_ENROLLMENT' ||
         log.action === 'UPDATE_ENROLLMENT' ||
         log.action === 'UPDATE_STUDENT' ||

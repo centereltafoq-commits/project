@@ -30,6 +30,7 @@ interface AssistantDuesTabProps {
 export function AssistantDuesTab({
   yearMonth,
   selectedDate,
+  isMonthClosed,
   lookups,
 }: AssistantDuesTabProps) {
   const { hasPermission } = useAuth();
@@ -254,6 +255,7 @@ export function AssistantDuesTab({
           mode="assistant"
           yearMonth={yearMonth}
           selectedDate={selectedDate}
+          isMonthClosed={isMonthClosed}
           filters={toolbarFilters}
         />
       )}

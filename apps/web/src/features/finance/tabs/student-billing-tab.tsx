@@ -136,14 +136,31 @@ export function StudentBillingTab({
       {
         key: 'remaining',
         header: 'المتبقي',
-        render: (r) =>
-          r.remainingBalance > 0 ? (
-            <Badge variant="danger" className="font-bold">
-              {formatCurrency(r.remainingBalance)}
-            </Badge>
-          ) : (
-            <Badge variant="success">خالص</Badge>
-          ),
+        render: (r) => {
+          const creditBalance = Math.round((r.totalPaid - r.totalDue) * 100) / 100;
+          if (r.remainingBalance > 0) {
+            return (
+              <Badge variant="danger" className="font-bold">
+                {formatCurrency(r.remainingBalance)}
+              </Badge>
+            );
+          }
+          if (creditBalance > 0.009) {
+            return (
+              <Badge
+                variant="warning"
+                className="font-bold"
+                title="المبلغ المدفوع يتجاوز المستحق (رصيد دائن / دفعة على اشتراك ملغي)"
+              >
+                فائض +{formatCurrency(creditBalance)}
+              </Badge>
+            );
+          }
+          if (r.totalDue <= 0.009 && r.totalPaid <= 0.009) {
+            return <Badge variant="neutral">معفى / 0</Badge>;
+          }
+          return <Badge variant="success">خالص</Badge>;
+        },
       },
       {
         key: 'state',

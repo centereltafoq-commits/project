@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { GroupRevenueSplitMethod, SessionStatus } from '@edu-center/shared';
+import {
+  GroupRevenueSplitMethod,
+  PartialPaymentSplitPriority,
+  SessionStatus,
+} from '@edu-center/shared';
 import {
   buildTeacherMonthSessions,
   buildTeacherMonthsOverview,
@@ -273,6 +277,56 @@ describe('computeTeacherMonthlySummary', () => {
     expect(grp2.teacherShare).toBe(700);
     expect(grp2.paidOut).toBe(1500);
     expect(grp2.remainingBalance).toBe(0);
+  });
+
+  it('uses actual collected payments + partialPaymentSplitPriority when allGroupStudentPayments is supplied and caps group remaining by general payouts', () => {
+    // Subscription 150 (Center 120, Teacher 30). Student paid 100 with CENTER_FIRST -> Center 100, Teacher 0.
+    // Second student paid 150 -> Center 120, Teacher 30. Total collected = 250 -> Center 220, Teacher 30.
+    // General teacher payout (groupId = null) = 20 -> remaining balance capped to 10.
+    const bundle: any = {
+      storedDues: [],
+      storedMonthlyRecord: null,
+      payouts: [{ id: 'p-gen', yearMonth: '2026-12', groupId: null, amount: '20.00' }],
+      monthSessions: [
+        { id: 's-1', groupId: 'grp-1', status: SessionStatus.SCHEDULED, teacherId: 't-1' },
+      ],
+      monthAttendanceCounts: [{ groupId: 'grp-1', presentEntries: 15 }],
+      allAttendanceCountsBySession: [
+        { sessionId: 's-1', groupId: 'grp-1', yearMonth: '2026-12', presentEntries: 15 },
+      ],
+      allGroupStudentPayments: [
+        { groupId: 'grp-1', yearMonth: '2026-12', studentId: 'stu-1', paidSum: '100.00' },
+        { groupId: 'grp-1', yearMonth: '2026-12', studentId: 'stu-2', paidSum: '150.00' },
+      ],
+      partialPaymentSplitPriority: PartialPaymentSplitPriority.CENTER_FIRST,
+      assignedGroups: [
+        {
+          id: 'grp-1',
+          name: 'Chemistry 3Sec',
+          isActive: true,
+          activeStudentsCount: 15,
+          monthlySessionsCount: 4,
+          monthlyPrice: 150,
+          calculatedSessionPrice: 37.5,
+          revenueSplitMethod: GroupRevenueSplitMethod.ACTUAL_ATTENDANCE_RATIO,
+          teacherSharePerStudent: 30,
+          centerSharePerStudent: 120,
+          teacherPercentage: 0,
+        },
+      ],
+    };
+
+    const result = computeTeacherMonthlySummary('2026-12', bundle);
+    const grp = result.groups[0]!;
+    expect(grp.executedSessionsCount).toBe(1);
+    expect(grp.studentsCount).toBe(2);
+    expect(grp.grossRevenue).toBe(250);
+    expect(grp.centerShare).toBe(220);
+    expect(grp.teacherShare).toBe(30);
+    expect(grp.remainingBalance).toBe(10);
+    expect(result.totals.totalDues).toBe(30);
+    expect(result.totals.totalPayouts).toBe(20);
+    expect(result.totals.remainingBalance).toBe(10);
   });
 });
 

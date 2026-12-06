@@ -1,4 +1,6 @@
 import * as React from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { PartialPaymentSplitPriority } from '@edu-center/shared';
 import {
   Building2,
   Save,
@@ -44,6 +46,7 @@ import { useCenterSettings } from './center-settings-context';
 import { NewAcademicYearModal } from './components/new-academic-year-modal';
 
 export function SettingsPage() {
+  const queryClient = useQueryClient();
   const { notify } = useToast();
   const { settings, refetch, isLoading } = useCenterSettings();
   const {
@@ -65,6 +68,7 @@ export function SettingsPage() {
     address: '',
     academicYear: '',
     currencySymbol: '',
+    partialPaymentSplitPriority: PartialPaymentSplitPriority.CENTER_FIRST as PartialPaymentSplitPriority,
   });
 
   const [isSaving, setIsSaving] = React.useState(false);
@@ -89,6 +93,10 @@ export function SettingsPage() {
         address: settings.address || '',
         academicYear: settings.academicYear || '',
         currencySymbol: settings.currencySymbol || '',
+        partialPaymentSplitPriority:
+          settings.partialPaymentSplitPriority === PartialPaymentSplitPriority.TEACHER_FIRST
+            ? PartialPaymentSplitPriority.TEACHER_FIRST
+            : PartialPaymentSplitPriority.CENTER_FIRST,
       });
       setLogoPreviewError(false);
     }
@@ -269,9 +277,13 @@ export function SettingsPage() {
         address: form.address.trim() || null,
         academicYear: `${yearMatch[1]} / ${yearMatch[2]}`,
         currencySymbol: form.currencySymbol.trim() || undefined,
+        partialPaymentSplitPriority: form.partialPaymentSplitPriority,
       });
 
       await refetch();
+      queryClient.invalidateQueries({ queryKey: ['finance'] });
+      queryClient.invalidateQueries({ queryKey: ['dashboard-summary'] });
+      queryClient.invalidateQueries({ queryKey: ['report-data'] });
       notify('تم تحديث هوية وبيانات السنتر بنجاح وانعكاسها على النظام', 'success');
     } catch (err) {
       notify(extractErrorMessage(err), 'error');
@@ -499,6 +511,90 @@ export function SettingsPage() {
                     onChange={(e) => handleChange('currencySymbol', e.target.value)}
                     disabled={isLoading || isSaving}
                   />
+                </div>
+
+                {/* Partial Payment Split Priority Setting */}
+                <div className="space-y-2.5 rounded-xl border border-border bg-muted/20 p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <label className="text-sm font-bold text-foreground">
+                      أولوية توزيع الدفعات الجزئية (المدرس / السنتر)
+                    </label>
+                    <Badge variant="info" className="text-[11px]">
+                      بدون كسور عشرية
+                    </Badge>
+                  </div>
+                  <p className="text-xs text-muted-foreground leading-relaxed">
+                    حدد الطرف الذي يحصل على نصيبه الثابت أولاً عند دفع الطالب مبلغاً جزئياً من الاشتراك الشهري، ويذهب باقي المبلغ تلقائياً للطرف الآخر.
+                  </p>
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 pt-1">
+                    <label
+                      className={cn(
+                        'flex cursor-pointer items-start gap-2.5 rounded-xl border p-3 transition-colors',
+                        form.partialPaymentSplitPriority === PartialPaymentSplitPriority.CENTER_FIRST
+                          ? 'border-primary bg-primary/10'
+                          : 'border-border bg-card hover:border-primary/40',
+                      )}
+                    >
+                      <input
+                        type="radio"
+                        name="partialPaymentSplitPriority"
+                        value={PartialPaymentSplitPriority.CENTER_FIRST}
+                        checked={
+                          form.partialPaymentSplitPriority === PartialPaymentSplitPriority.CENTER_FIRST
+                        }
+                        onChange={() =>
+                          handleChange(
+                            'partialPaymentSplitPriority',
+                            PartialPaymentSplitPriority.CENTER_FIRST,
+                          )
+                        }
+                        disabled={isLoading || isSaving}
+                        className="mt-1 h-4 w-4 accent-primary"
+                      />
+                      <div className="space-y-0.5">
+                        <span className="block text-xs font-bold text-foreground">
+                          أولوية السنتر أولاً
+                        </span>
+                        <span className="block text-[11px] text-muted-foreground leading-relaxed">
+                          السنتر يأخذ نصيبه الثابت أولاً والباقي للمدرس (مثال: 40 سنتر + 110 مدرس، عند دفع 100 ← 40 سنتر و 60 مدرس).
+                        </span>
+                      </div>
+                    </label>
+
+                    <label
+                      className={cn(
+                        'flex cursor-pointer items-start gap-2.5 rounded-xl border p-3 transition-colors',
+                        form.partialPaymentSplitPriority === PartialPaymentSplitPriority.TEACHER_FIRST
+                          ? 'border-primary bg-primary/10'
+                          : 'border-border bg-card hover:border-primary/40',
+                      )}
+                    >
+                      <input
+                        type="radio"
+                        name="partialPaymentSplitPriority"
+                        value={PartialPaymentSplitPriority.TEACHER_FIRST}
+                        checked={
+                          form.partialPaymentSplitPriority === PartialPaymentSplitPriority.TEACHER_FIRST
+                        }
+                        onChange={() =>
+                          handleChange(
+                            'partialPaymentSplitPriority',
+                            PartialPaymentSplitPriority.TEACHER_FIRST,
+                          )
+                        }
+                        disabled={isLoading || isSaving}
+                        className="mt-1 h-4 w-4 accent-primary"
+                      />
+                      <div className="space-y-0.5">
+                        <span className="block text-xs font-bold text-foreground">
+                          أولوية المدرس أولاً
+                        </span>
+                        <span className="block text-[11px] text-muted-foreground leading-relaxed">
+                          المدرس يأخذ نصيبه الثابت أولاً والباقي للسنتر (مثال: 30 مدرس + 120 سنتر، عند دفع 100 ← 30 مدرس و 70 سنتر).
+                        </span>
+                      </div>
+                    </label>
+                  </div>
                 </div>
 
                 <div className="flex justify-end pt-3">

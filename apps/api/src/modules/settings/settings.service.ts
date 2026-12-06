@@ -80,6 +80,18 @@ export class SettingsService {
 
     const updated = await this.repository.upsertSettings(dto, actorUserId);
     await this.cacheService.invalidatePrefix('settings');
+    if (
+      dto.partialPaymentSplitPriority !== undefined &&
+      dto.partialPaymentSplitPriority !== previous.partialPaymentSplitPriority
+    ) {
+      try {
+        await Promise.all([
+          this.cacheService.invalidatePrefix('dashboard:summary:'),
+          this.cacheService.invalidatePrefix('reports:'),
+          this.cacheService.invalidatePrefix('finance:auto-synced:'),
+        ]);
+      } catch {}
+    }
 
     await this.auditLogsService.record({
       actorUserId,

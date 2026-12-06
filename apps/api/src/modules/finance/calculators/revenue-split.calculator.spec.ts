@@ -1,8 +1,50 @@
 import { describe, expect, it } from 'vitest';
-import { GroupRevenueSplitMethod } from '@edu-center/shared';
+import { GroupRevenueSplitMethod, PartialPaymentSplitPriority } from '@edu-center/shared';
 import { calculateGroupRevenueSplit } from './revenue-split.calculator';
 
 describe('calculateGroupRevenueSplit', () => {
+  it('applies CENTER_FIRST priority on partial payments with zero decimals and per-student isolation', () => {
+    const result = calculateGroupRevenueSplit({
+      policy: {
+        revenueSplitMethod: GroupRevenueSplitMethod.ACTUAL_ATTENDANCE_RATIO,
+        monthlyPrice: 150,
+        teacherSharePerStudent: 110,
+        centerSharePerStudent: 40,
+        teacherPercentage: 0,
+      },
+      grossGroupRevenue: 270, // Student A paid 100, Student B paid 150, Student C paid 20
+      billedStudentsCount: 3,
+      executedSessionsCount: 4,
+      partialPaymentSplitPriority: PartialPaymentSplitPriority.CENTER_FIRST,
+      studentPaidAmounts: [100, 150, 20],
+    });
+
+    // A: 40 center / 60 teacher; B: 40 center / 110 teacher; C: 20 center / 0 teacher => 100 center / 170 teacher
+    expect(result.centerAmount).toBe(100);
+    expect(result.teacherAmount).toBe(170);
+    expect(result.teacherAmount + result.centerAmount).toBe(270);
+  });
+
+  it('applies TEACHER_FIRST priority on partial payments with zero decimals (100 of 150 with 30 teacher / 120 center)', () => {
+    const result = calculateGroupRevenueSplit({
+      policy: {
+        revenueSplitMethod: GroupRevenueSplitMethod.ACTUAL_ATTENDANCE_RATIO,
+        monthlyPrice: 150,
+        teacherSharePerStudent: 30,
+        centerSharePerStudent: 120,
+        teacherPercentage: 0,
+      },
+      grossGroupRevenue: 100,
+      billedStudentsCount: 1,
+      executedSessionsCount: 4,
+      partialPaymentSplitPriority: PartialPaymentSplitPriority.TEACHER_FIRST,
+      studentPaidAmounts: [100],
+    });
+
+    expect(result.teacherAmount).toBe(30);
+    expect(result.centerAmount).toBe(70);
+    expect(result.teacherAmount + result.centerAmount).toBe(100);
+  });
   it('splits ACTUAL_ATTENDANCE_RATIO proportionally (7/10 sessions = 126 EGP -> 70 teacher / 56 center)', () => {
     const result = calculateGroupRevenueSplit({
       policy: {

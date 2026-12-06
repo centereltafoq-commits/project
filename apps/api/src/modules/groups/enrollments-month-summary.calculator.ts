@@ -110,10 +110,9 @@ export function buildEnrollmentMonthSummary(
       }
     : null;
 
-  const currentTotalPaid = Math.max(
-    bundle.allocatedByStudent.get(row.studentId) ?? 0,
-    stored ? Number(stored.totalPaid || 0) : 0,
-  );
+  const currentTotalPaid = stored?.isClosed
+    ? Number(stored.totalPaid || 0)
+    : (bundle.allocatedByStudent.get(row.studentId) ?? 0);
 
   const studentAttendances = bundle.attendanceRows.filter((a) => a.studentId === row.studentId);
   const explicitAmount = bundle.explicitBillingsByStudent?.get(row.studentId) ?? null;

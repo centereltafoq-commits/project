@@ -56,12 +56,7 @@ export class ExpensesService {
       afterData: created,
     });
 
-    try {
-      await Promise.all([
-        this.cache.invalidatePrefix('dashboard:summary:'),
-        this.cache.invalidatePrefix('reports:'),
-      ]);
-    } catch {}
+    await this.invalidateFinanceReadCaches();
 
     return created;
   }
@@ -103,12 +98,7 @@ export class ExpensesService {
       afterData: updated,
     });
 
-    try {
-      await Promise.all([
-        this.cache.invalidatePrefix('dashboard:summary:'),
-        this.cache.invalidatePrefix('reports:'),
-      ]);
-    } catch {}
+    await this.invalidateFinanceReadCaches();
 
     return updated;
   }
@@ -132,13 +122,18 @@ export class ExpensesService {
       beforeData: { ...existing, amount: parseMoney(existing.amount) },
     });
 
+    await this.invalidateFinanceReadCaches();
+
+    return { deleted: true, id };
+  }
+
+  private async invalidateFinanceReadCaches(): Promise<void> {
     try {
       await Promise.all([
         this.cache.invalidatePrefix('dashboard:summary:'),
         this.cache.invalidatePrefix('reports:'),
+        this.cache.invalidatePrefix('finance:auto-synced:'),
       ]);
     } catch {}
-
-    return { deleted: true, id };
   }
 }

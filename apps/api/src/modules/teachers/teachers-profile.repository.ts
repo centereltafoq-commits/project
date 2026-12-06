@@ -1,6 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { and, asc, desc, eq, inArray, ne, or, sql } from 'drizzle-orm';
 import { DRIZZLE_DB, DrizzleDatabase } from '../../database/database.module';
+import { PartialPaymentSplitPriority } from '@edu-center/shared';
 import {
   attendance,
   classrooms,
@@ -8,7 +9,10 @@ import {
   financialPolicies,
   groups,
   groupTeachers,
+  paymentAllocations,
+  payments,
   sessions,
+  systemSettings,
   teacherAvailability,
   teacherDues,
   teacherMonthlyRecords,
@@ -32,6 +36,7 @@ export class TeachersProfileRepository {
       allStoredDues,
       allStoredMonthlyRecords,
       payouts,
+      settingsRows,
     ] = await Promise.all([
       this.db
         .select({
@@ -93,7 +98,18 @@ export class TeachersProfileRepository {
         .from(teacherPayouts)
         .where(eq(teacherPayouts.teacherId, teacherId))
         .orderBy(desc(teacherPayouts.payoutDate), desc(teacherPayouts.createdAt)),
+
+      this.db
+        .select({
+          partialPaymentSplitPriority: systemSettings.partialPaymentSplitPriority,
+        })
+        .from(systemSettings)
+        .limit(1),
     ]);
+
+    const partialPaymentSplitPriority =
+      settingsRows[0]?.partialPaymentSplitPriority ??
+      PartialPaymentSplitPriority.CENTER_FIRST;
 
     const dedupGroupsMap = new Map<string, (typeof assignedGroupsRaw)[number]>();
     for (const g of assignedGroupsRaw) {
@@ -102,7 +118,7 @@ export class TeachersProfileRepository {
     const assignedGroups = Array.from(dedupGroupsMap.values());
     const groupIds = assignedGroups.map((g) => g.id);
 
-    const [allGroupSessions, allAttendanceCountsBySession] =
+    const [allGroupSessions, allAttendanceCountsBySession, allGroupStudentPayments] =
       groupIds.length > 0
         ? await Promise.all([
             this.db
@@ -133,8 +149,23 @@ export class TeachersProfileRepository {
               .innerJoin(sessions, eq(attendance.sessionId, sessions.id))
               .where(and(inArray(sessions.groupId, groupIds), ne(sessions.status, 'CANCELLED')))
               .groupBy(attendance.sessionId, sessions.groupId, sessions.yearMonth),
+            this.db
+              .select({
+                groupId: paymentAllocations.groupId,
+                yearMonth: paymentAllocations.yearMonth,
+                studentId: payments.studentId,
+                paidSum: sql<string>`COALESCE(SUM(${paymentAllocations.allocatedAmount}), 0)`,
+              })
+              .from(paymentAllocations)
+              .innerJoin(payments, eq(payments.id, paymentAllocations.paymentId))
+              .where(inArray(paymentAllocations.groupId, groupIds))
+              .groupBy(
+                paymentAllocations.groupId,
+                paymentAllocations.yearMonth,
+                payments.studentId,
+              ),
           ])
-        : [[], []];
+        : [[], [], []];
 
     const storedDues = allStoredDues.filter((d) => d.yearMonth === yearMonth);
     const storedMonthlyRecord =
@@ -165,6 +196,8 @@ export class TeachersProfileRepository {
       allStoredMonthlyRecords,
       allGroupSessions,
       allAttendanceCountsBySession,
+      allGroupStudentPayments,
+      partialPaymentSplitPriority,
     };
   }
 }

@@ -4,6 +4,7 @@ import { CacheService } from '../../common/cache/cache.module';
 import { AuthenticatedUser } from '../../common/decorators/current-user.decorator';
 import { createPaginatedResult } from '../../common/utils/pagination.util';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
+import { MonthlySettlementService } from '../finance/monthly-settlement.service';
 import {
   AssistantQueryDto,
   CreateAssistantDto,
@@ -23,6 +24,7 @@ export class AssistantsService {
     private readonly profileRepository: AssistantsProfileRepository,
     private readonly audit: AuditLogsService,
     @Optional() private readonly cache?: CacheService,
+    @Optional() private readonly settlementService?: MonthlySettlementService,
   ) {}
 
   private canSeeCompensation(actor?: AuthenticatedUser): boolean {
@@ -103,7 +105,8 @@ export class AssistantsService {
       afterData: created,
     });
 
-    await this.cache?.invalidateRosterViews();
+    await this.settlementService?.recalculateMonth(this.getCurrentYearMonth());
+    await this.invalidateAssistantFinanceCaches();
     return created;
   }
 
@@ -133,7 +136,14 @@ export class AssistantsService {
       afterData: updated,
     });
 
-    await this.cache?.invalidateRosterViews();
+    if (
+      dto.calculationMethod !== undefined ||
+      dto.rateValue !== undefined ||
+      dto.status !== undefined
+    ) {
+      await this.settlementService?.recalculateMonth(this.getCurrentYearMonth());
+    }
+    await this.invalidateAssistantFinanceCaches();
     return updated;
   }
 
@@ -141,6 +151,9 @@ export class AssistantsService {
     const rawAssistant = await this.getById(id);
     const assistant = this.maskAssistantRow(rawAssistant, actor);
     const yearMonth = requestedYearMonth || this.getCurrentYearMonth();
+    if (this.settlementService?.ensureOpenMonthSynced) {
+      await this.settlementService.ensureOpenMonthSynced(yearMonth);
+    }
     const bundle = await this.profileRepository.fetchProfileBundle(id, yearMonth);
     const canViewFinance =
       !actor ||
@@ -192,6 +205,7 @@ export class AssistantsService {
       payouts: bundle.payouts,
       sessionCounts: bundle.sessionCounts,
       attendanceCounts: bundle.attendanceCounts,
+      groupCollectedRevenue: bundle.groupCollectedRevenue,
     });
 
     return {
@@ -212,6 +226,17 @@ export class AssistantsService {
       if (!existing) return candidate;
     }
     return `AST-${Date.now().toString().slice(-5)}`;
+  }
+
+  private async invalidateAssistantFinanceCaches(): Promise<void> {
+    try {
+      await Promise.all([
+        this.cache?.invalidateRosterViews(),
+        this.cache?.invalidatePrefix('dashboard:summary:'),
+        this.cache?.invalidatePrefix('reports:'),
+        this.cache?.invalidatePrefix('finance:auto-synced:'),
+      ]);
+    } catch {}
   }
 
   private getCurrentYearMonth(): string {

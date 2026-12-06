@@ -1,5 +1,5 @@
 import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common';
-import { and, count, eq, or, sql } from 'drizzle-orm';
+import { and, count, eq, gte, inArray, or, sql } from 'drizzle-orm';
 import { EnrollmentStatus, FullMonthAbsencePolicy, SessionStatus } from '@edu-center/shared';
 import { DRIZZLE_DB, DrizzleDatabase } from '../../database/database.module';
 import {
@@ -10,6 +10,7 @@ import {
   GroupScheduleSlot,
   groupTeachers,
   paymentAllocations,
+  payments,
   sessions,
   studentMonthBillings,
   studentMonthlyRecords,
@@ -327,23 +328,91 @@ export class GroupsMutationRepository {
 
   async cancelGroupTx(groupId: string, todayIso: string): Promise<{
     cancelledEnrollmentsCount: number;
+    completedPaidEnrollmentsCount: number;
     cancelledSessionsCount: number;
   }> {
+    const currentYm = todayIso.slice(0, 7);
     return this.db.transaction(async (tx) => {
       await tx
         .update(groups)
         .set({ isActive: false, updatedAt: new Date() })
         .where(eq(groups.id, groupId));
 
-      const cancelledEnrs = await tx
-        .update(enrollments)
-        .set({
-          status: EnrollmentStatus.CANCELLED,
-          endDate: todayIso,
-          updatedAt: new Date(),
-        })
-        .where(and(eq(enrollments.groupId, groupId), eq(enrollments.status, EnrollmentStatus.ACTIVE)))
-        .returning({ id: enrollments.id });
+      const activeEnrs = await tx
+        .select({ id: enrollments.id, studentId: enrollments.studentId })
+        .from(enrollments)
+        .where(
+          and(
+            eq(enrollments.groupId, groupId),
+            eq(enrollments.status, EnrollmentStatus.ACTIVE),
+          ),
+        );
+
+      const paidStudentRows =
+        activeEnrs.length > 0
+          ? await tx
+              .select({
+                studentId: payments.studentId,
+                paidSum: sql<string>`COALESCE(SUM(${paymentAllocations.allocatedAmount}), 0)`,
+              })
+              .from(paymentAllocations)
+              .innerJoin(payments, eq(payments.id, paymentAllocations.paymentId))
+              .where(
+                and(
+                  eq(paymentAllocations.groupId, groupId),
+                  gte(paymentAllocations.yearMonth, currentYm),
+                  inArray(
+                    payments.studentId,
+                    activeEnrs.map((e) => e.studentId),
+                  ),
+                ),
+              )
+              .groupBy(payments.studentId)
+          : [];
+
+      const paidStudentIds = new Set(
+        paidStudentRows
+          .filter((r) => Number(r.paidSum || 0) > 0.009)
+          .map((r) => r.studentId),
+      );
+
+      const unpaidEnrollmentIds = activeEnrs
+        .filter((e) => !paidStudentIds.has(e.studentId))
+        .map((e) => e.id);
+      const paidEnrollmentIds = activeEnrs
+        .filter((e) => paidStudentIds.has(e.studentId))
+        .map((e) => e.id);
+
+      const now = new Date();
+      let cancelledEnrollmentsCount = 0;
+      let completedPaidEnrollmentsCount = 0;
+
+      if (unpaidEnrollmentIds.length > 0) {
+        const cancelledEnrs = await tx
+          .update(enrollments)
+          .set({
+            status: EnrollmentStatus.CANCELLED,
+            endDate: todayIso,
+            updatedAt: now,
+          })
+          .where(inArray(enrollments.id, unpaidEnrollmentIds))
+          .returning({ id: enrollments.id });
+        cancelledEnrollmentsCount = cancelledEnrs.length;
+      }
+
+      // Preserve current-month billing balance for students who already paid in this month
+      if (paidEnrollmentIds.length > 0) {
+        const completedEnrs = await tx
+          .update(enrollments)
+          .set({
+            status: EnrollmentStatus.COMPLETED,
+            endDate: todayIso,
+            updatedAt: now,
+          })
+          .where(inArray(enrollments.id, paidEnrollmentIds))
+          .returning({ id: enrollments.id });
+        completedPaidEnrollmentsCount = completedEnrs.length;
+      }
 
       const cancelledSess = await tx
         .update(sessions)
@@ -352,7 +421,8 @@ export class GroupsMutationRepository {
         .returning({ id: sessions.id });
 
       return {
-        cancelledEnrollmentsCount: cancelledEnrs.length,
+        cancelledEnrollmentsCount: cancelledEnrollmentsCount + completedPaidEnrollmentsCount,
+        completedPaidEnrollmentsCount,
         cancelledSessionsCount: cancelledSess.length,
       };
     });

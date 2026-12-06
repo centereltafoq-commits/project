@@ -11,6 +11,7 @@ import {
   eq,
   ilike,
   or,
+  sql,
   SQL,
 } from 'drizzle-orm';
 import { DRIZZLE_DB, DrizzleDatabase } from '../../../database/database.module';
@@ -18,6 +19,7 @@ import {
   assistantMonthlyRecords,
   assistantPayouts,
   assistants,
+  auditLogs,
   users,
 } from '../../../database/schemas';
 import { normalizePagination } from '../../../common/utils/pagination.util';
@@ -49,7 +51,11 @@ export class AssistantPayoutsRepository {
     const { page, limit, offset } = normalizePagination(query.page, query.limit);
     const conditions: SQL[] = [];
 
-    if (query.yearMonth) conditions.push(eq(assistantPayouts.yearMonth, query.yearMonth));
+    const isExactCalendarDayDrawer =
+      Boolean(query.date) && (!query.yearMonth || query.date!.slice(0, 7) === query.yearMonth);
+    if (query.yearMonth && !isExactCalendarDayDrawer) {
+      conditions.push(eq(assistantPayouts.yearMonth, query.yearMonth));
+    }
     if (query.date) conditions.push(eq(assistantPayouts.payoutDate, query.date));
     if (query.assistantId) {
       conditions.push(eq(assistantPayouts.assistantId, query.assistantId));
@@ -187,6 +193,101 @@ export class AssistantPayoutsRepository {
         amount: parseMoney(created!.amount),
         assistantName: assistant.fullName,
         assistantCode: assistant.assistantCode,
+      };
+    });
+  }
+
+  async reverseTx(payoutId: string) {
+    const now = new Date();
+    return this.db.transaction(async (tx) => {
+      const [payout] = await tx
+        .select({
+          id: assistantPayouts.id,
+          referenceNumber: assistantPayouts.referenceNumber,
+          assistantId: assistantPayouts.assistantId,
+          assistantName: assistants.fullName,
+          assistantCode: assistants.assistantCode,
+          yearMonth: assistantPayouts.yearMonth,
+          amount: assistantPayouts.amount,
+          payoutDate: assistantPayouts.payoutDate,
+          paymentMethod: assistantPayouts.paymentMethod,
+          notes: assistantPayouts.notes,
+        })
+        .from(assistantPayouts)
+        .innerJoin(assistants, eq(assistants.id, assistantPayouts.assistantId))
+        .where(eq(assistantPayouts.id, payoutId))
+        .limit(1);
+
+      if (!payout) {
+        throw new NotFoundException('سجل صرف المساعد غير موجود أو تم التراجع عنه بالفعل');
+      }
+
+      await lockFinanceMonths(tx, [payout.yearMonth]);
+
+      const [monthly] = await tx
+        .select()
+        .from(assistantMonthlyRecords)
+        .where(
+          and(
+            eq(assistantMonthlyRecords.assistantId, payout.assistantId),
+            eq(assistantMonthlyRecords.yearMonth, payout.yearMonth),
+          ),
+        )
+        .for('update');
+
+      if (monthly?.isClosed) {
+        throw new ConflictException(
+          `الشهر المالي (${payout.yearMonth}) مغلق نهائياً ولا يمكن التراجع عن الصرف فيه`,
+        );
+      }
+
+      await tx.delete(assistantPayouts).where(eq(assistantPayouts.id, payoutId));
+
+      const [remainingPaidAgg] = await tx
+        .select({
+          paidSum: sql<string>`COALESCE(SUM(${assistantPayouts.amount}), 0)`,
+        })
+        .from(assistantPayouts)
+        .where(
+          and(
+            eq(assistantPayouts.assistantId, payout.assistantId),
+            eq(assistantPayouts.yearMonth, payout.yearMonth),
+          ),
+        );
+
+      if (monthly) {
+        const exactPaidOut = roundMoney(parseMoney(remainingPaidAgg?.paidSum));
+        const newRemaining = roundMoney(
+          Math.max(0, parseMoney(monthly.totalDues) - exactPaidOut),
+        );
+        await tx
+          .update(assistantMonthlyRecords)
+          .set({
+            totalPaidOut: toMoneyString(exactPaidOut),
+            remainingBalance: toMoneyString(newRemaining),
+            updatedAt: now,
+          })
+          .where(eq(assistantMonthlyRecords.id, monthly.id));
+      }
+
+      const [originalAudit] = await tx
+        .select({ id: auditLogs.id })
+        .from(auditLogs)
+        .where(
+          and(
+            eq(auditLogs.action, 'FINANCE_ASSISTANT_PAYOUT'),
+            eq(auditLogs.entityId, payoutId),
+          ),
+        )
+        .orderBy(desc(auditLogs.createdAt))
+        .limit(1);
+
+      return {
+        payout: {
+          ...payout,
+          amount: parseMoney(payout.amount),
+        },
+        originalAuditLogId: originalAudit?.id ?? null,
       };
     });
   }

@@ -1,11 +1,17 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable, Optional } from '@nestjs/common';
 import { PaymentMethod } from '@edu-center/shared';
 import { AuthenticatedUser } from '../../common/decorators/current-user.decorator';
 import { CacheService } from '../../common/cache/cache.module';
 import { createPaginatedResult } from '../../common/utils/pagination.util';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
-import { CreatePaymentDto, PaymentsQueryDto } from './dto/payments-payouts.dto';
+import {
+  BatchGroupPaymentDto,
+  CreatePaymentDto,
+  GroupCollectionQueryDto,
+  PaymentsQueryDto,
+} from './dto/payments-payouts.dto';
 import { MonthlySettlementService } from './monthly-settlement.service';
+import { GroupCollectionRepository } from './repositories/group-collection.repository';
 import { PaymentsQueryRepository } from './repositories/payments-query.repository';
 import { PaymentsRepository } from './repositories/payments.repository';
 import { generateReferenceCode, roundMoney } from './utils/money.util';
@@ -18,11 +24,20 @@ export class PaymentsService {
     private readonly monthlySettlementService: MonthlySettlementService,
     private readonly auditLogsService: AuditLogsService,
     private readonly cache: CacheService,
+    @Optional() private readonly groupCollectionRepo?: GroupCollectionRepository,
   ) {}
 
   async list(query: PaymentsQueryDto) {
     const { rows, total, page, limit } = await this.queryRepo.findPaginated(query);
     return createPaginatedResult(rows, total, page, limit);
+  }
+
+  async getGroupCollection(query: GroupCollectionQueryDto) {
+    await this.monthlySettlementService.ensureOpenMonthSynced(query.yearMonth);
+    if (!this.groupCollectionRepo) {
+      throw new BadRequestException('خدمة تحصيل المجموعة غير متاحة حالياً');
+    }
+    return this.groupCollectionRepo.getGroupCollectionSheet(query.groupId, query.yearMonth);
   }
 
   async collectPayment(dto: CreatePaymentDto, actor: AuthenticatedUser) {
@@ -76,6 +91,8 @@ export class PaymentsService {
       afterData: {
         receiptNumber: created.receiptNumber,
         studentId: created.studentId,
+        studentName: created.studentName,
+        studentCode: created.studentCode,
         yearMonth: created.yearMonth,
         amount: created.amount,
         paymentMethod: created.paymentMethod,
@@ -83,16 +100,171 @@ export class PaymentsService {
       },
     });
 
-    try {
-      await Promise.all([
-        this.cache.invalidatePrefix('dashboard:summary:'),
-        this.cache.invalidatePrefix('reports:'),
-      ]);
-    } catch {}
+    await this.invalidateFinanceReadCaches();
 
     return {
       ...created,
       receivedByName: actor.fullName,
     };
+  }
+
+  async collectGroupBatch(dto: BatchGroupPaymentDto, actor: AuthenticatedUser) {
+    const normalizedItems = dto.items.map((item) => ({
+      studentId: item.studentId,
+      amount: roundMoney(item.amount),
+      notes: item.notes?.trim() || undefined,
+    }));
+
+    if (normalizedItems.some((item) => item.amount <= 0)) {
+      throw new BadRequestException('المبلغ المحصل لكل طالب يجب أن يكون أكبر من صفر');
+    }
+
+    await this.monthlySettlementService.recalculateMonth(dto.yearMonth);
+
+    const paymentDate = dto.paymentDate || new Date().toISOString().slice(0, 10);
+    const batchResult = await this.writeRepo.createBatchGroupPayments({
+      groupId: dto.groupId,
+      yearMonth: dto.yearMonth,
+      paymentDate,
+      paymentMethod: dto.paymentMethod ?? PaymentMethod.CASH,
+      receivedByUserId: actor.id,
+      notes: dto.notes?.trim() || undefined,
+      items: normalizedItems,
+    });
+
+    await this.monthlySettlementService.recalculateMonth(dto.yearMonth);
+
+    for (const receipt of batchResult.receipts) {
+      await this.auditLogsService.record({
+        actorUserId: actor.id,
+        actorName: actor.fullName,
+        action: 'FINANCE_COLLECT_PAYMENT',
+        entityType: 'payment',
+        entityId: receipt.id,
+        afterData: {
+          receiptNumber: receipt.receiptNumber,
+          studentId: receipt.studentId,
+          studentName: receipt.studentName,
+          studentCode: receipt.studentCode,
+          yearMonth: receipt.yearMonth,
+          amount: receipt.amount,
+          paymentMethod: receipt.paymentMethod,
+          allocations: receipt.allocations,
+        },
+        metadata: {
+          source: 'GROUP_BATCH_COLLECTION',
+          groupId: batchResult.groupId,
+          groupName: batchResult.groupName,
+        },
+      });
+    }
+
+    await this.invalidateFinanceReadCaches();
+
+    const totalCollected = roundMoney(
+      batchResult.receipts.reduce((sum, r) => sum + r.amount, 0),
+    );
+
+    return {
+      groupId: batchResult.groupId,
+      groupName: batchResult.groupName,
+      groupCode: batchResult.groupCode,
+      yearMonth: batchResult.yearMonth,
+      count: batchResult.receipts.length,
+      totalCollected,
+      receipts: batchResult.receipts.map((r) => ({
+        ...r,
+        receivedByName: actor.fullName,
+      })),
+    };
+  }
+
+  async reversePayment(
+    paymentId: string,
+    reason: string | undefined,
+    actor: AuthenticatedUser,
+  ) {
+    const reversed = await this.writeRepo.reversePaymentTx(paymentId);
+
+    await this.monthlySettlementService.recalculateMonth(reversed.payment.yearMonth);
+    await this.invalidateFinanceReadCaches();
+
+    const cleanReason = reason?.trim() || null;
+
+    if (reversed.originalAuditLogId) {
+      await this.auditLogsService.record({
+        actorUserId: actor.id,
+        actorName: actor.fullName,
+        action: 'AUDIT_ROLLBACK',
+        entityType: 'payment',
+        entityId: paymentId,
+        beforeData: {
+          ...reversed.payment,
+          allocations: reversed.allocations,
+        },
+        afterData: {
+          deletedPaymentId: reversed.payment.id,
+          receiptNumber: reversed.payment.receiptNumber,
+          studentId: reversed.payment.studentId,
+          studentName: reversed.payment.studentName,
+          studentCode: reversed.payment.studentCode,
+        },
+        metadata: {
+          revertedAuditLogId: reversed.originalAuditLogId,
+          revertedAction: 'FINANCE_COLLECT_PAYMENT',
+          revertedActionAr: 'تحصيل مدفوعات طالب',
+          source: 'DIRECT_PAYMENT_REVERSE',
+          reason: cleanReason,
+          affectedMonths: [reversed.payment.yearMonth],
+        },
+      });
+    } else {
+      await this.auditLogsService.record({
+        actorUserId: actor.id,
+        actorName: actor.fullName,
+        action: 'FINANCE_REVERSE_PAYMENT',
+        entityType: 'payment',
+        entityId: paymentId,
+        beforeData: {
+          ...reversed.payment,
+          allocations: reversed.allocations,
+        },
+        afterData: {
+          deletedPaymentId: reversed.payment.id,
+          receiptNumber: reversed.payment.receiptNumber,
+          studentId: reversed.payment.studentId,
+          studentName: reversed.payment.studentName,
+          studentCode: reversed.payment.studentCode,
+        },
+        metadata: {
+          source: 'DIRECT_PAYMENT_REVERSE',
+          reason: cleanReason,
+          affectedMonths: [reversed.payment.yearMonth],
+        },
+      });
+    }
+
+    return {
+      reversed: true,
+      paymentId: reversed.payment.id,
+      receiptNumber: reversed.payment.receiptNumber,
+      studentId: reversed.payment.studentId,
+      studentName: reversed.payment.studentName,
+      studentCode: reversed.payment.studentCode,
+      yearMonth: reversed.payment.yearMonth,
+      amount: reversed.payment.amount,
+      allocations: reversed.allocations,
+      message: `تم التراجع عن إيصال التحصيل (${reversed.payment.receiptNumber}) بقيمة ${reversed.payment.amount} ج.م بنجاح`,
+    };
+  }
+
+  private async invalidateFinanceReadCaches(): Promise<void> {
+    try {
+      await Promise.all([
+        this.cache.invalidatePrefix('dashboard:summary:'),
+        this.cache.invalidatePrefix('reports:'),
+        this.cache.invalidatePrefix('finance:auto-synced:'),
+      ]);
+    } catch {}
   }
 }

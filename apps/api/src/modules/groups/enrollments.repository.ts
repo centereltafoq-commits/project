@@ -5,7 +5,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { and, asc, count, desc, eq, ilike, inArray, ne, or, SQL, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, gte, ilike, inArray, isNull, ne, or, SQL, sql } from 'drizzle-orm';
 import { EnrollmentStatus, SessionStatus } from '@edu-center/shared';
 import { DRIZZLE_DB, DrizzleDatabase } from '../../database/database.module';
 import {
@@ -382,6 +382,54 @@ export class EnrollmentsRepository {
             maxStudents!,
             id,
           );
+        }
+
+        const isTransitioningToWaivedExit =
+          (updates.status === EnrollmentStatus.CANCELLED ||
+            updates.status === EnrollmentStatus.PAUSED) &&
+          existing.status !== EnrollmentStatus.CANCELLED &&
+          existing.status !== EnrollmentStatus.PAUSED;
+
+        if (isTransitioningToWaivedExit) {
+          const effectiveEndDate =
+            updates.endDate !== undefined ? updates.endDate : existing.endDate;
+          const exitYm = (effectiveEndDate || existing.startDate).slice(0, 7);
+
+          const openPaidRows = await tx
+            .select({
+              yearMonth: paymentAllocations.yearMonth,
+              paidSum: sql<string>`COALESCE(SUM(${paymentAllocations.allocatedAmount}), 0)`,
+            })
+            .from(paymentAllocations)
+            .innerJoin(payments, eq(payments.id, paymentAllocations.paymentId))
+            .leftJoin(
+              studentMonthlyRecords,
+              and(
+                eq(studentMonthlyRecords.studentId, payments.studentId),
+                eq(studentMonthlyRecords.groupId, paymentAllocations.groupId),
+                eq(studentMonthlyRecords.yearMonth, paymentAllocations.yearMonth),
+              ),
+            )
+            .where(
+              and(
+                eq(payments.studentId, existing.studentId),
+                eq(paymentAllocations.groupId, existing.groupId),
+                gte(paymentAllocations.yearMonth, exitYm),
+                or(
+                  isNull(studentMonthlyRecords.id),
+                  eq(studentMonthlyRecords.isClosed, false),
+                )!,
+              ),
+            )
+            .groupBy(paymentAllocations.yearMonth);
+
+          const paidMonth = openPaidRows.find((r) => Number(r.paidSum || 0) > 0.009);
+          if (paidMonth) {
+            const paidAmount = Math.round(Number(paidMonth.paidSum) * 100) / 100;
+            throw new ConflictException(
+              `لا يمكن إلغاء أو إيقاف اشتراك الطالب في شهر (${paidMonth.yearMonth}) لأنه تم تحصيل مبلغ (${paidAmount} ج.م) عنه بالفعل. إذا أردت رد المبلغ للطالب، تراجع عن إيصال الدفع أولاً؛ أو اختر حالة «منتهي / مكتمل» للاحتفاظ بتحصيل الشهر وإنهاء الاشتراك من الشهر القادم.`,
+            );
+          }
         }
 
         const [updated] = await tx

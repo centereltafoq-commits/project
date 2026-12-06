@@ -1,7 +1,7 @@
 import * as React from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Printer, RotateCcw } from 'lucide-react';
-import { DEFAULT_PAGE_SIZE, PaginatedResult } from '@edu-center/shared';
+import { DEFAULT_PAGE_SIZE, PaginatedResult, PERMISSIONS } from '@edu-center/shared';
 import {
   Badge,
   Button,
@@ -9,6 +9,7 @@ import {
   ServerDataTable,
   TableColumn,
 } from '@/design-system';
+import { useAuth } from '@/features/auth/auth-context';
 import { useDebounce } from '@/hooks/use-debounce';
 import { apiClient } from '@/lib/api-client';
 import { formatCurrency, formatDateAr, formatTimeAr } from '@/lib/formatters';
@@ -17,9 +18,14 @@ import {
   PAYMENT_METHOD_OPTIONS,
   PaymentRow,
 } from '../finance.types';
+import {
+  ReversePaymentConfirmModal,
+  ReversePaymentTarget,
+} from '../modals/reverse-payment-confirm-modal';
 
 interface PaymentsHistoryTabProps {
   yearMonth: string;
+  isMonthClosed?: boolean;
   selectedDate?: string;
   onClearDate?: () => void;
   onShowReceipt: (receipt: PaymentRow) => void;
@@ -27,10 +33,14 @@ interface PaymentsHistoryTabProps {
 
 export function PaymentsHistoryTab({
   yearMonth,
+  isMonthClosed = false,
   selectedDate,
   onClearDate,
   onShowReceipt,
 }: PaymentsHistoryTabProps) {
+  const { hasPermission } = useAuth();
+  const canCollect = hasPermission(PERMISSIONS.FINANCE_COLLECT_PAYMENT);
+  const [reverseTarget, setReverseTarget] = React.useState<ReversePaymentTarget | null>(null);
   const [page, setPage] = React.useState(1);
   const [limit, setLimit] = React.useState(DEFAULT_PAGE_SIZE);
   const [search, setSearch] = React.useState('');
@@ -149,7 +159,32 @@ export function PaymentsHistoryTab({
       header: 'إجراءات',
       className: 'whitespace-nowrap text-left pl-4',
       render: (r) => (
-        <div className="flex items-center justify-end" onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-center justify-end gap-1.5" onClick={(e) => e.stopPropagation()}>
+          {canCollect && !isMonthClosed && (
+            <Button
+              size="sm"
+              variant="outline"
+              className="h-8 gap-1 border-rose-500/40 px-2.5 text-xs font-bold text-rose-600 hover:bg-rose-500/10 hover:text-rose-700 dark:text-rose-400"
+              onClick={() =>
+                setReverseTarget({
+                  studentName: r.studentName,
+                  studentCode: r.studentCode,
+                  groupName: r.allocations.map((a) => a.groupName).join('، ') || undefined,
+                  payments: [
+                    {
+                      paymentId: r.id,
+                      receiptNumber: r.receiptNumber,
+                      amount: r.amount,
+                      paymentDate: r.paymentDate,
+                    },
+                  ],
+                })
+              }
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              تراجع
+            </Button>
+          )}
           <Button
             size="sm"
             variant="outline"
@@ -165,7 +200,8 @@ export function PaymentsHistoryTab({
   ];
 
   return (
-    <ServerDataTable
+    <>
+      <ServerDataTable
       columns={columns}
       data={data?.data ?? []}
       meta={data?.meta}
@@ -234,6 +270,12 @@ export function PaymentsHistoryTab({
           )}
         </div>
       }
-    />
+      />
+
+      <ReversePaymentConfirmModal
+        target={reverseTarget}
+        onClose={() => setReverseTarget(null)}
+      />
+    </>
   );
 }

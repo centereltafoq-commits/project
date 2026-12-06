@@ -31,6 +31,11 @@ import {
   FinanceTransaction,
   lockFinanceMonths,
 } from '../finance/repositories/finance-month-lock.util';
+import {
+  assertPaymentReversalDoesNotOverpayTeachers,
+  checkPaymentReversalTeacherPayoutConflict,
+  ReversalAllocationSlice,
+} from '../finance/repositories/payment-reversal-guard.util';
 import { parseMoney, roundMoney, toMoneyString } from '../finance/utils/money.util';
 
 export interface RevertedAuditMeta {
@@ -378,6 +383,19 @@ export class AuditRollbackRepository {
     }
   }
 
+  async checkPaymentReversalTeacherPayoutConflict(
+    paymentId: string,
+    yearMonth: string,
+    allocations: ReversalAllocationSlice[],
+  ): Promise<string | null> {
+    return checkPaymentReversalTeacherPayoutConflict({
+      executor: this.db,
+      paymentId,
+      yearMonth,
+      allocations,
+    });
+  }
+
   async rollbackPaymentTx(paymentId: string, auditLogId: string) {
     const now = new Date();
     return this.db.transaction(async (tx) => {
@@ -416,33 +434,51 @@ export class AuditRollbackRepository {
         );
       }
 
-      const recordByGroup = new Map(monthlyRows.map((r) => [r.groupId, r]));
-      const allocByRecordId = new Map(monthlyRows.map((r) => [r.id, r]));
+      await assertPaymentReversalDoesNotOverpayTeachers({
+        executor: tx,
+        paymentId,
+        yearMonth: payment.yearMonth,
+        allocations: allocs,
+      });
 
-      for (const alloc of allocs) {
-        const rec =
-          (alloc.studentMonthlyRecordId ? allocByRecordId.get(alloc.studentMonthlyRecordId) : undefined) ??
-          recordByGroup.get(alloc.groupId);
-        if (!rec) continue;
+      await tx.delete(payments).where(eq(payments.id, paymentId));
 
-        const newTotalPaid = roundMoney(
-          Math.max(0, parseMoney(rec.totalPaid) - parseMoney(alloc.allocatedAmount)),
-        );
-        const newRemaining = roundMoney(Math.max(0, parseMoney(rec.totalDue) - newTotalPaid));
-        rec.totalPaid = toMoneyString(newTotalPaid);
+      const remainingPaidRows = await tx
+        .select({
+          groupId: paymentAllocations.groupId,
+          paidSum: sql<string>`COALESCE(SUM(${paymentAllocations.allocatedAmount}), 0)`,
+        })
+        .from(paymentAllocations)
+        .innerJoin(payments, eq(payments.id, paymentAllocations.paymentId))
+        .where(
+          and(
+            eq(payments.studentId, payment.studentId),
+            eq(paymentAllocations.yearMonth, payment.yearMonth),
+          ),
+        )
+        .groupBy(paymentAllocations.groupId);
+
+      const exactPaidByGroup = new Map(
+        remainingPaidRows.map((r) => [r.groupId, parseMoney(r.paidSum)]),
+      );
+      const affectedGroupIds = new Set(allocs.map((a) => a.groupId));
+
+      for (const rec of monthlyRows) {
+        if (affectedGroupIds.size > 0 && !affectedGroupIds.has(rec.groupId)) continue;
+        const exactPaid = roundMoney(exactPaidByGroup.get(rec.groupId) ?? 0);
+        const newRemaining = roundMoney(Math.max(0, parseMoney(rec.totalDue) - exactPaid));
+        rec.totalPaid = toMoneyString(exactPaid);
         rec.remainingBalance = toMoneyString(newRemaining);
 
         await tx
           .update(studentMonthlyRecords)
           .set({
-            totalPaid: toMoneyString(newTotalPaid),
+            totalPaid: toMoneyString(exactPaid),
             remainingBalance: toMoneyString(newRemaining),
             updatedAt: now,
           })
           .where(eq(studentMonthlyRecords.id, rec.id));
       }
-
-      await tx.delete(payments).where(eq(payments.id, paymentId));
 
       return {
         beforeData: { ...payment, allocations: allocs },
@@ -485,10 +521,22 @@ export class AuditRollbackRepository {
         );
       }
 
-      if (monthly) {
-        const newPaidOut = roundMoney(
-          Math.max(0, parseMoney(monthly.totalPaidOut) - parseMoney(payout.amount)),
+      await tx.delete(teacherPayouts).where(eq(teacherPayouts.id, payoutId));
+
+      const [remainingTeacherPaidAgg] = await tx
+        .select({
+          paidSum: sql<string>`COALESCE(SUM(${teacherPayouts.amount}), 0)`,
+        })
+        .from(teacherPayouts)
+        .where(
+          and(
+            eq(teacherPayouts.teacherId, payout.teacherId),
+            eq(teacherPayouts.yearMonth, payout.yearMonth),
+          ),
         );
+
+      if (monthly) {
+        const newPaidOut = roundMoney(parseMoney(remainingTeacherPaidAgg?.paidSum));
         const newRemaining = roundMoney(
           Math.max(0, parseMoney(monthly.totalDues) - newPaidOut),
         );
@@ -501,8 +549,6 @@ export class AuditRollbackRepository {
           })
           .where(eq(teacherMonthlyRecords.id, monthly.id));
       }
-
-      await tx.delete(teacherPayouts).where(eq(teacherPayouts.id, payoutId));
 
       return {
         beforeData: payout,
@@ -545,10 +591,22 @@ export class AuditRollbackRepository {
         );
       }
 
-      if (monthly) {
-        const newPaidOut = roundMoney(
-          Math.max(0, parseMoney(monthly.totalPaidOut) - parseMoney(payout.amount)),
+      await tx.delete(assistantPayouts).where(eq(assistantPayouts.id, payoutId));
+
+      const [remainingAssistantPaidAgg] = await tx
+        .select({
+          paidSum: sql<string>`COALESCE(SUM(${assistantPayouts.amount}), 0)`,
+        })
+        .from(assistantPayouts)
+        .where(
+          and(
+            eq(assistantPayouts.assistantId, payout.assistantId),
+            eq(assistantPayouts.yearMonth, payout.yearMonth),
+          ),
         );
+
+      if (monthly) {
+        const newPaidOut = roundMoney(parseMoney(remainingAssistantPaidAgg?.paidSum));
         const newRemaining = roundMoney(
           Math.max(0, parseMoney(monthly.totalDues) - newPaidOut),
         );
@@ -561,8 +619,6 @@ export class AuditRollbackRepository {
           })
           .where(eq(assistantMonthlyRecords.id, monthly.id));
       }
-
-      await tx.delete(assistantPayouts).where(eq(assistantPayouts.id, payoutId));
 
       return {
         beforeData: payout,

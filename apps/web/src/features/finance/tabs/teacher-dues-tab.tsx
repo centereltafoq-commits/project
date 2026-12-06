@@ -27,6 +27,7 @@ interface TeacherDuesTabProps {
 export function TeacherDuesTab({
   yearMonth,
   selectedDate,
+  isMonthClosed,
   lookups,
 }: TeacherDuesTabProps) {
   const { hasPermission } = useAuth();
@@ -129,7 +130,19 @@ export function TeacherDuesTab({
         key: 'paidOut',
         header: 'تم صرفه',
         className: 'whitespace-nowrap font-semibold text-emerald-600 dark:text-emerald-400 text-xs',
-        render: (r) => formatCurrency(r.totalPaidOut),
+        render: (r) => (
+          <div>
+            <div>{formatCurrency(r.totalPaidOut)}</div>
+            {(r.generalTeacherPaidOut ?? 0) > 0 && (
+              <div
+                className="text-[10px] font-medium text-muted-foreground"
+                title="صرف عام مسجل على حساب المدرس بالكامل دون تحديد مجموعة"
+              >
+                + صرف عام: {formatCurrency(r.generalTeacherPaidOut ?? 0)}
+              </div>
+            )}
+          </div>
+        ),
       },
       {
         key: 'remaining',
@@ -299,6 +312,7 @@ export function TeacherDuesTab({
           mode="teacher"
           yearMonth={yearMonth}
           selectedDate={selectedDate}
+          isMonthClosed={isMonthClosed}
           filters={toolbarFilters}
         />
       )}

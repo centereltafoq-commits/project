@@ -112,17 +112,29 @@ function createMockDb(capturedPaymentWheres?: string[]) {
 }
 
 describe('DashboardRepository - Center Net Profit', () => {
-  it('sets netCenterResult directly to SUM(teacher_dues.center_amount) without deducting assistant dues or expenses', async () => {
+  it('computes netCenterResult consistently with Finance & Reports (centerShare - assistantDues - expenses)', async () => {
     const repo = new DashboardRepository(createMockDb() as any);
     const summary = await repo.fetchExecutiveSummary('2026-11', '2026-11-27', '12:00');
 
-    expect(summary.netCenterResult).toBe(2750.25);
+    expect(summary.totalCenterShare).toBe(2750.25);
+    expect(summary.netCenterResult).toBe(-549.75);
     expect(summary.totalAssistantDues).toBe(1800);
     expect(summary.totalExpenses).toBe(1500);
     expect(summary.netCashFlow).toBe(1300);
   });
 
-  it('scopes todayCollectedPayments strictly to the requested yearMonth so month 11/12 payments do not leak into month 10', async () => {
+  it('includes cross-month arrears collected today when viewing the current month cash drawer', async () => {
+    const capturedPaymentWheres: string[] = [];
+    const repo = new DashboardRepository(createMockDb(capturedPaymentWheres) as any);
+    await repo.fetchExecutiveSummary('2026-11', '2026-11-27', '12:00');
+
+    expect(capturedPaymentWheres).toHaveLength(2);
+    expect(capturedPaymentWheres[1]).toContain('payment_date');
+    expect(capturedPaymentWheres[1]).toContain('2026-11-27');
+    expect(capturedPaymentWheres[1]).not.toContain('year_month');
+  });
+
+  it('scopes todayCollectedPayments strictly to the requested yearMonth when inspecting a different historical month', async () => {
     const capturedPaymentWheres: string[] = [];
     const repo = new DashboardRepository(createMockDb(capturedPaymentWheres) as any);
     await repo.fetchExecutiveSummary('2026-10', '2026-11-27', '12:00');

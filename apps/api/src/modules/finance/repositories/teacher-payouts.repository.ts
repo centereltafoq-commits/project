@@ -17,6 +17,7 @@ import {
 } from 'drizzle-orm';
 import { DRIZZLE_DB, DrizzleDatabase } from '../../../database/database.module';
 import {
+  auditLogs,
   groups,
   teacherDues,
   teacherMonthlyRecords,
@@ -54,7 +55,11 @@ export class TeacherPayoutsRepository {
     const { page, limit, offset } = normalizePagination(query.page, query.limit);
     const conditions: SQL[] = [];
 
-    if (query.yearMonth) conditions.push(eq(teacherPayouts.yearMonth, query.yearMonth));
+    const isExactCalendarDayDrawer =
+      Boolean(query.date) && (!query.yearMonth || query.date!.slice(0, 7) === query.yearMonth);
+    if (query.yearMonth && !isExactCalendarDayDrawer) {
+      conditions.push(eq(teacherPayouts.yearMonth, query.yearMonth));
+    }
     if (query.date) conditions.push(eq(teacherPayouts.payoutDate, query.date));
     if (query.teacherId) conditions.push(eq(teacherPayouts.teacherId, query.teacherId));
     if (query.groupId) conditions.push(eq(teacherPayouts.groupId, query.groupId));
@@ -154,10 +159,15 @@ export class TeacherPayoutsRepository {
 
       assertPayoutWithinRemainingBalance(monthly, input.amount);
 
+      let resolvedGroupName: string | null = null;
       if (input.groupId) {
         const [groupDue] = await tx
-          .select({ teacherAmount: teacherDues.teacherAmount })
+          .select({
+            teacherAmount: teacherDues.teacherAmount,
+            groupName: groups.name,
+          })
           .from(teacherDues)
+          .innerJoin(groups, eq(groups.id, teacherDues.groupId))
           .where(
             and(
               eq(teacherDues.teacherId, input.teacherId),
@@ -167,32 +177,38 @@ export class TeacherPayoutsRepository {
           )
           .limit(1);
 
-        if (groupDue) {
-          const [paidAgg] = await tx
-            .select({
-              paidSum: sql<string>`COALESCE(SUM(${teacherPayouts.amount}), 0)`,
-            })
-            .from(teacherPayouts)
-            .where(
-              and(
-                eq(teacherPayouts.teacherId, input.teacherId),
-                eq(teacherPayouts.groupId, input.groupId),
-                eq(teacherPayouts.yearMonth, input.yearMonth),
-              ),
-            );
-          const groupRemaining = roundMoney(
-            Math.max(0, parseMoney(groupDue.teacherAmount) - parseMoney(paidAgg?.paidSum)),
+        if (!groupDue) {
+          throw new BadRequestException(
+            'لا توجد مستحقات مسجلة لهذا المدرس على هذه المجموعة في هذا الشهر',
           );
-          if (groupRemaining <= 0) {
-            throw new BadRequestException(
-              'لا توجد مبالغ متبقية للصرف على هذه المجموعة في هذا الشهر (تمت التصفية بالكامل)',
-            );
-          }
-          if (input.amount > groupRemaining + 0.001) {
-            throw new BadRequestException(
-              `مبلغ الصرف (${input.amount} ج.م) يتجاوز المتبقي للصرف لهذه المجموعة (${groupRemaining} ج.م)`,
-            );
-          }
+        }
+
+        resolvedGroupName = groupDue.groupName;
+
+        const [paidAgg] = await tx
+          .select({
+            paidSum: sql<string>`COALESCE(SUM(${teacherPayouts.amount}), 0)`,
+          })
+          .from(teacherPayouts)
+          .where(
+            and(
+              eq(teacherPayouts.teacherId, input.teacherId),
+              eq(teacherPayouts.groupId, input.groupId),
+              eq(teacherPayouts.yearMonth, input.yearMonth),
+            ),
+          );
+        const groupRemaining = roundMoney(
+          Math.max(0, parseMoney(groupDue.teacherAmount) - parseMoney(paidAgg?.paidSum)),
+        );
+        if (groupRemaining <= 0) {
+          throw new BadRequestException(
+            'لا توجد مبالغ متبقية للصرف على هذه المجموعة في هذا الشهر (تمت التصفية بالكامل)',
+          );
+        }
+        if (input.amount > groupRemaining + 0.001) {
+          throw new BadRequestException(
+            `مبلغ الصرف (${input.amount} ج.م) يتجاوز المتبقي للصرف لهذه المجموعة (${groupRemaining} ج.م)`,
+          );
         }
       }
 
@@ -242,6 +258,105 @@ export class TeacherPayoutsRepository {
         amount: parseMoney(created!.amount),
         teacherName: teacher.fullName,
         teacherCode: teacher.teacherCode,
+        groupName: resolvedGroupName,
+      };
+    });
+  }
+
+  async reverseTx(payoutId: string) {
+    const now = new Date();
+    return this.db.transaction(async (tx) => {
+      const [payout] = await tx
+        .select({
+          id: teacherPayouts.id,
+          referenceNumber: teacherPayouts.referenceNumber,
+          teacherId: teacherPayouts.teacherId,
+          teacherName: teachers.fullName,
+          teacherCode: teachers.teacherCode,
+          groupId: teacherPayouts.groupId,
+          groupName: groups.name,
+          yearMonth: teacherPayouts.yearMonth,
+          amount: teacherPayouts.amount,
+          payoutDate: teacherPayouts.payoutDate,
+          paymentMethod: teacherPayouts.paymentMethod,
+          notes: teacherPayouts.notes,
+        })
+        .from(teacherPayouts)
+        .innerJoin(teachers, eq(teachers.id, teacherPayouts.teacherId))
+        .leftJoin(groups, eq(groups.id, teacherPayouts.groupId))
+        .where(eq(teacherPayouts.id, payoutId))
+        .limit(1);
+
+      if (!payout) {
+        throw new NotFoundException('سجل صرف المدرس غير موجود أو تم التراجع عنه بالفعل');
+      }
+
+      await lockFinanceMonths(tx, [payout.yearMonth]);
+
+      const [monthly] = await tx
+        .select()
+        .from(teacherMonthlyRecords)
+        .where(
+          and(
+            eq(teacherMonthlyRecords.teacherId, payout.teacherId),
+            eq(teacherMonthlyRecords.yearMonth, payout.yearMonth),
+          ),
+        )
+        .for('update');
+
+      if (monthly?.isClosed) {
+        throw new ConflictException(
+          `الشهر المالي (${payout.yearMonth}) مغلق نهائياً ولا يمكن التراجع عن الصرف فيه`,
+        );
+      }
+
+      await tx.delete(teacherPayouts).where(eq(teacherPayouts.id, payoutId));
+
+      const [remainingPaidAgg] = await tx
+        .select({
+          paidSum: sql<string>`COALESCE(SUM(${teacherPayouts.amount}), 0)`,
+        })
+        .from(teacherPayouts)
+        .where(
+          and(
+            eq(teacherPayouts.teacherId, payout.teacherId),
+            eq(teacherPayouts.yearMonth, payout.yearMonth),
+          ),
+        );
+
+      if (monthly) {
+        const exactPaidOut = roundMoney(parseMoney(remainingPaidAgg?.paidSum));
+        const newRemaining = roundMoney(
+          Math.max(0, parseMoney(monthly.totalDues) - exactPaidOut),
+        );
+        await tx
+          .update(teacherMonthlyRecords)
+          .set({
+            totalPaidOut: toMoneyString(exactPaidOut),
+            remainingBalance: toMoneyString(newRemaining),
+            updatedAt: now,
+          })
+          .where(eq(teacherMonthlyRecords.id, monthly.id));
+      }
+
+      const [originalAudit] = await tx
+        .select({ id: auditLogs.id })
+        .from(auditLogs)
+        .where(
+          and(
+            eq(auditLogs.action, 'FINANCE_TEACHER_PAYOUT'),
+            eq(auditLogs.entityId, payoutId),
+          ),
+        )
+        .orderBy(desc(auditLogs.createdAt))
+        .limit(1);
+
+      return {
+        payout: {
+          ...payout,
+          amount: parseMoney(payout.amount),
+        },
+        originalAuditLogId: originalAudit?.id ?? null,
       };
     });
   }

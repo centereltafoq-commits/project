@@ -172,21 +172,29 @@ export class FinanceOverviewRepository {
       Number(teacherAgg?.openCount ?? 0) +
       Number(assistantAgg?.openCount ?? 0);
 
+    const isMonthClosed = closedTotal > 0 && openTotal === 0;
+
     const studentTotalDue = parseMoney(studentAgg?.totalDue);
-    const studentTotalPaid = Math.max(
-      parseMoney(studentAgg?.totalPaid),
-      parseMoney(paymentsAgg?.totalCollected),
-    );
+    const studentTotalPaid = isMonthClosed
+      ? Math.max(
+          parseMoney(studentAgg?.totalPaid),
+          parseMoney(paymentsAgg?.totalCollected),
+        )
+      : parseMoney(paymentsAgg?.totalCollected);
     const teacherTotalDues = parseMoney(teacherAgg?.totalDues);
-    const teacherTotalPaidOut = Math.max(
-      parseMoney(teacherAgg?.totalPaidOut),
-      parseMoney(teacherPayoutAgg?.totalPaidOut),
-    );
+    const teacherTotalPaidOut = isMonthClosed
+      ? Math.max(
+          parseMoney(teacherAgg?.totalPaidOut),
+          parseMoney(teacherPayoutAgg?.totalPaidOut),
+        )
+      : parseMoney(teacherPayoutAgg?.totalPaidOut);
     const assistantTotalDues = parseMoney(assistantAgg?.totalDues);
-    const assistantTotalPaidOut = Math.max(
-      parseMoney(assistantAgg?.totalPaidOut),
-      parseMoney(assistantPayoutAgg?.totalPaidOut),
-    );
+    const assistantTotalPaidOut = isMonthClosed
+      ? Math.max(
+          parseMoney(assistantAgg?.totalPaidOut),
+          parseMoney(assistantPayoutAgg?.totalPaidOut),
+        )
+      : parseMoney(assistantPayoutAgg?.totalPaidOut);
     const totalExpenses = parseMoney(expenseAgg?.totalExpenses);
 
     // مستحقات السنتر = إجمالي نصيب السنتر من اشتراكات الطلاب بالمجموعات
@@ -201,7 +209,7 @@ export class FinanceOverviewRepository {
 
     return {
       yearMonth,
-      isMonthClosed: closedTotal > 0 && openTotal === 0,
+      isMonthClosed,
       students: {
         totalDue: studentTotalDue,
         totalPaid: studentTotalPaid,

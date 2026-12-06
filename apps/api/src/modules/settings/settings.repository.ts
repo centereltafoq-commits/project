@@ -73,6 +73,9 @@ export class SettingsRepository {
       updatePayload.address = dto.address ? dto.address.trim() : null;
     if (dto.academicYear !== undefined) updatePayload.academicYear = dto.academicYear;
     if (dto.currencySymbol !== undefined) updatePayload.currencySymbol = dto.currencySymbol;
+    if (dto.partialPaymentSplitPriority !== undefined) {
+      updatePayload.partialPaymentSplitPriority = dto.partialPaymentSplitPriority;
+    }
 
     const [result] = await this.db
       .insert(systemSettings)

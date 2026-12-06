@@ -64,23 +64,97 @@ export class PayoutsService {
       afterData: {
         referenceNumber: created.referenceNumber,
         teacherId: created.teacherId,
+        teacherName: created.teacherName,
+        teacherCode: created.teacherCode,
         groupId: created.groupId ?? undefined,
+        groupName: created.groupName ?? undefined,
         yearMonth: created.yearMonth,
         amount: created.amount,
         paymentMethod: created.paymentMethod,
       },
     });
 
-    try {
-      await Promise.all([
-        this.cache.invalidatePrefix('dashboard:summary:'),
-        this.cache.invalidatePrefix('reports:'),
-      ]);
-    } catch {}
+    await this.invalidateFinanceReadCaches();
 
     return {
       ...created,
       paidByName: actor.fullName,
+    };
+  }
+
+  async reverseTeacherPayout(
+    payoutId: string,
+    reason: string | undefined,
+    actor: AuthenticatedUser,
+  ) {
+    const reversed = await this.teacherRepo.reverseTx(payoutId);
+
+    await this.monthlySettlementService.recalculateMonth(reversed.payout.yearMonth);
+    await this.invalidateFinanceReadCaches();
+
+    const cleanReason = reason?.trim() || null;
+
+    if (reversed.originalAuditLogId) {
+      await this.auditLogsService.record({
+        actorUserId: actor.id,
+        actorName: actor.fullName,
+        action: 'AUDIT_ROLLBACK',
+        entityType: 'teacher_payout',
+        entityId: payoutId,
+        beforeData: reversed.payout,
+        afterData: {
+          deletedTeacherPayoutId: reversed.payout.id,
+          referenceNumber: reversed.payout.referenceNumber,
+          teacherId: reversed.payout.teacherId,
+          teacherName: reversed.payout.teacherName,
+          teacherCode: reversed.payout.teacherCode,
+          groupId: reversed.payout.groupId ?? undefined,
+          groupName: reversed.payout.groupName ?? undefined,
+        },
+        metadata: {
+          revertedAuditLogId: reversed.originalAuditLogId,
+          revertedAction: 'FINANCE_TEACHER_PAYOUT',
+          revertedActionAr: 'صرف مستحقات مدرس',
+          source: 'DIRECT_TEACHER_PAYOUT_REVERSE',
+          reason: cleanReason,
+          affectedMonths: [reversed.payout.yearMonth],
+        },
+      });
+    } else {
+      await this.auditLogsService.record({
+        actorUserId: actor.id,
+        actorName: actor.fullName,
+        action: 'FINANCE_REVERSE_TEACHER_PAYOUT',
+        entityType: 'teacher_payout',
+        entityId: payoutId,
+        beforeData: reversed.payout,
+        afterData: {
+          deletedTeacherPayoutId: reversed.payout.id,
+          referenceNumber: reversed.payout.referenceNumber,
+          teacherId: reversed.payout.teacherId,
+          teacherName: reversed.payout.teacherName,
+          teacherCode: reversed.payout.teacherCode,
+          groupId: reversed.payout.groupId ?? undefined,
+          groupName: reversed.payout.groupName ?? undefined,
+        },
+        metadata: {
+          source: 'DIRECT_TEACHER_PAYOUT_REVERSE',
+          reason: cleanReason,
+          affectedMonths: [reversed.payout.yearMonth],
+        },
+      });
+    }
+
+    return {
+      reversed: true,
+      payoutId: reversed.payout.id,
+      referenceNumber: reversed.payout.referenceNumber,
+      teacherId: reversed.payout.teacherId,
+      teacherName: reversed.payout.teacherName,
+      teacherCode: reversed.payout.teacherCode,
+      yearMonth: reversed.payout.yearMonth,
+      amount: reversed.payout.amount,
+      message: `تم التراجع عن إذن صرف المدرس (${reversed.payout.referenceNumber}) بقيمة ${reversed.payout.amount} ج.م بنجاح`,
     };
   }
 
@@ -122,22 +196,101 @@ export class PayoutsService {
       afterData: {
         referenceNumber: created.referenceNumber,
         assistantId: created.assistantId,
+        assistantName: created.assistantName,
+        assistantCode: created.assistantCode,
         yearMonth: created.yearMonth,
         amount: created.amount,
         paymentMethod: created.paymentMethod,
       },
     });
 
-    try {
-      await Promise.all([
-        this.cache.invalidatePrefix('dashboard:summary:'),
-        this.cache.invalidatePrefix('reports:'),
-      ]);
-    } catch {}
+    await this.invalidateFinanceReadCaches();
 
     return {
       ...created,
       paidByName: actor.fullName,
     };
+  }
+
+  async reverseAssistantPayout(
+    payoutId: string,
+    reason: string | undefined,
+    actor: AuthenticatedUser,
+  ) {
+    const reversed = await this.assistantRepo.reverseTx(payoutId);
+
+    await this.monthlySettlementService.recalculateMonth(reversed.payout.yearMonth);
+    await this.invalidateFinanceReadCaches();
+
+    const cleanReason = reason?.trim() || null;
+
+    if (reversed.originalAuditLogId) {
+      await this.auditLogsService.record({
+        actorUserId: actor.id,
+        actorName: actor.fullName,
+        action: 'AUDIT_ROLLBACK',
+        entityType: 'assistant_payout',
+        entityId: payoutId,
+        beforeData: reversed.payout,
+        afterData: {
+          deletedAssistantPayoutId: reversed.payout.id,
+          referenceNumber: reversed.payout.referenceNumber,
+          assistantId: reversed.payout.assistantId,
+          assistantName: reversed.payout.assistantName,
+          assistantCode: reversed.payout.assistantCode,
+        },
+        metadata: {
+          revertedAuditLogId: reversed.originalAuditLogId,
+          revertedAction: 'FINANCE_ASSISTANT_PAYOUT',
+          revertedActionAr: 'صرف مستحقات مساعد',
+          source: 'DIRECT_ASSISTANT_PAYOUT_REVERSE',
+          reason: cleanReason,
+          affectedMonths: [reversed.payout.yearMonth],
+        },
+      });
+    } else {
+      await this.auditLogsService.record({
+        actorUserId: actor.id,
+        actorName: actor.fullName,
+        action: 'FINANCE_REVERSE_ASSISTANT_PAYOUT',
+        entityType: 'assistant_payout',
+        entityId: payoutId,
+        beforeData: reversed.payout,
+        afterData: {
+          deletedAssistantPayoutId: reversed.payout.id,
+          referenceNumber: reversed.payout.referenceNumber,
+          assistantId: reversed.payout.assistantId,
+          assistantName: reversed.payout.assistantName,
+          assistantCode: reversed.payout.assistantCode,
+        },
+        metadata: {
+          source: 'DIRECT_ASSISTANT_PAYOUT_REVERSE',
+          reason: cleanReason,
+          affectedMonths: [reversed.payout.yearMonth],
+        },
+      });
+    }
+
+    return {
+      reversed: true,
+      payoutId: reversed.payout.id,
+      referenceNumber: reversed.payout.referenceNumber,
+      assistantId: reversed.payout.assistantId,
+      assistantName: reversed.payout.assistantName,
+      assistantCode: reversed.payout.assistantCode,
+      yearMonth: reversed.payout.yearMonth,
+      amount: reversed.payout.amount,
+      message: `تم التراجع عن إذن صرف المساعد (${reversed.payout.referenceNumber}) بقيمة ${reversed.payout.amount} ج.م بنجاح`,
+    };
+  }
+
+  private async invalidateFinanceReadCaches(): Promise<void> {
+    try {
+      await Promise.all([
+        this.cache.invalidatePrefix('dashboard:summary:'),
+        this.cache.invalidatePrefix('reports:'),
+        this.cache.invalidatePrefix('finance:auto-synced:'),
+      ]);
+    } catch {}
   }
 }

@@ -16,6 +16,7 @@ export interface StudentBatchBuildResult {
   groupRevenueMap: Map<string, number>;
   groupBilledStudentsMap: Map<string, number>;
   groupEnrolledStudentsMap: Map<string, number>;
+  groupStudentPaymentsMap: Map<string, number[]>;
 }
 
 export function buildStudentSettlementBatch(
@@ -97,15 +98,24 @@ export function buildStudentSettlementBatch(
   const groupRevenueMap = new Map<string, number>();
   const groupBilledStudentsMap = new Map<string, number>();
   const groupEnrolledStudentsMap = new Map<string, number>();
+  const groupStudentPaymentsMap = new Map<string, number[]>();
+
+  const recordGroupPayment = (groupId: string, paidAmount: number) => {
+    if (paidAmount <= 0) return;
+    groupRevenueMap.set(groupId, roundMoney((groupRevenueMap.get(groupId) ?? 0) + paidAmount));
+    groupBilledStudentsMap.set(groupId, (groupBilledStudentsMap.get(groupId) ?? 0) + 1);
+    const list = groupStudentPaymentsMap.get(groupId) ?? [];
+    list.push(paidAmount);
+    groupStudentPaymentsMap.set(groupId, list);
+  };
 
   for (const [key, enr] of uniqueEnrollments) {
     const existing = existingStudentMap.get(key);
     const policy = policyByGroup.get(enr.groupId);
     const group = groupById.get(enr.groupId);
-    const currentPaid = Math.max(
-      paidByStudentGroup.get(key) ?? 0,
-      existing ? parseMoney(existing.totalPaid) : 0,
-    );
+    const currentPaid = existing?.isClosed
+      ? parseMoney(existing.totalPaid)
+      : (paidByStudentGroup.get(key) ?? 0);
 
     const effectiveMonthlyPrice =
       group && parseMoney(group.monthlyPrice) > 0
@@ -164,14 +174,7 @@ export function buildStudentSettlementBatch(
       // Exited/paused in this month: monthly charge is removed; clear any existing open due row
       // Still include any actual collected payments in group revenue so cash is accounted for
       if (calc.totalPaid > 0) {
-        groupRevenueMap.set(
-          enr.groupId,
-          roundMoney((groupRevenueMap.get(enr.groupId) ?? 0) + calc.totalPaid),
-        );
-        groupBilledStudentsMap.set(
-          enr.groupId,
-          (groupBilledStudentsMap.get(enr.groupId) ?? 0) + 1,
-        );
+        recordGroupPayment(enr.groupId, calc.totalPaid);
       }
       if (existing || currentPaid > 0) {
         studentRows.push({
@@ -208,14 +211,7 @@ export function buildStudentSettlementBatch(
 
     // Teacher & center revenue split is based strictly on ACTUAL COLLECTED payments (totalPaid)
     if (calc.totalPaid > 0) {
-      groupRevenueMap.set(
-        enr.groupId,
-        roundMoney((groupRevenueMap.get(enr.groupId) ?? 0) + calc.totalPaid),
-      );
-      groupBilledStudentsMap.set(
-        enr.groupId,
-        (groupBilledStudentsMap.get(enr.groupId) ?? 0) + 1,
-      );
+      recordGroupPayment(enr.groupId, calc.totalPaid);
     }
 
     if (!calc.isClosed) {
@@ -243,19 +239,9 @@ export function buildStudentSettlementBatch(
     const key = `${existing.studentId}:${existing.groupId}`;
     if (existing.isClosed || uniqueEnrollments.has(key)) continue;
 
-    const currentPaid = Math.max(
-      paidByStudentGroup.get(key) ?? 0,
-      parseMoney(existing.totalPaid),
-    );
+    const currentPaid = paidByStudentGroup.get(key) ?? 0;
     if (currentPaid > 0) {
-      groupRevenueMap.set(
-        existing.groupId,
-        roundMoney((groupRevenueMap.get(existing.groupId) ?? 0) + currentPaid),
-      );
-      groupBilledStudentsMap.set(
-        existing.groupId,
-        (groupBilledStudentsMap.get(existing.groupId) ?? 0) + 1,
-      );
+      recordGroupPayment(existing.groupId, currentPaid);
     }
     studentRows.push({
       studentId: existing.studentId,
@@ -283,5 +269,6 @@ export function buildStudentSettlementBatch(
     groupRevenueMap,
     groupBilledStudentsMap,
     groupEnrolledStudentsMap,
+    groupStudentPaymentsMap,
   };
 }

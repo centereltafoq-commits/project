@@ -114,6 +114,7 @@ export class EnrollmentsService {
       await Promise.all([
         this.cache?.invalidatePrefix('dashboard:summary:'),
         this.cache?.invalidatePrefix('reports:'),
+        this.cache?.invalidatePrefix('finance:auto-synced:'),
       ]);
     } catch {}
 
@@ -187,6 +188,7 @@ export class EnrollmentsService {
         await Promise.all([
           this.cache?.invalidatePrefix('dashboard:summary:'),
           this.cache?.invalidatePrefix('reports:'),
+          this.cache?.invalidatePrefix('finance:auto-synced:'),
         ]);
       } catch {}
     }
@@ -278,6 +280,7 @@ export class EnrollmentsService {
       await Promise.all([
         this.cache?.invalidatePrefix('dashboard:summary:'),
         this.cache?.invalidatePrefix('reports:'),
+        this.cache?.invalidatePrefix('finance:auto-synced:'),
       ]);
     } catch {}
 
@@ -332,6 +335,7 @@ export class EnrollmentsService {
       await Promise.all([
         this.cache?.invalidatePrefix('dashboard:summary:'),
         this.cache?.invalidatePrefix('reports:'),
+        this.cache?.invalidatePrefix('finance:auto-synced:'),
       ]);
     } catch {}
 
@@ -376,6 +380,7 @@ export class EnrollmentsService {
       await Promise.all([
         this.cache?.invalidatePrefix('dashboard:summary:'),
         this.cache?.invalidatePrefix('reports:'),
+        this.cache?.invalidatePrefix('finance:auto-synced:'),
       ]);
     } catch {}
 

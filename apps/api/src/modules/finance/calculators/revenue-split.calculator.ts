@@ -1,4 +1,4 @@
-import { GroupRevenueSplitMethod } from '@edu-center/shared';
+import { GroupRevenueSplitMethod, PartialPaymentSplitPriority } from '@edu-center/shared';
 import { roundMoney } from '../utils/money.util';
 
 export interface GroupRevenueSplitPolicyInput {
@@ -25,6 +25,8 @@ export interface CalculateRevenueSplitParams {
   billedStudentsCount: number;
   executedSessionsCount: number;
   existingDue?: ExistingTeacherDueSnapshot | null;
+  partialPaymentSplitPriority?: PartialPaymentSplitPriority | string;
+  studentPaidAmounts?: number[];
 }
 
 export interface RevenueSplitResult {
@@ -46,6 +48,8 @@ export function calculateGroupRevenueSplit(
     billedStudentsCount,
     executedSessionsCount,
     existingDue,
+    partialPaymentSplitPriority,
+    studentPaidAmounts,
   } = params;
 
   if (existingDue?.isLocked) {
@@ -70,12 +74,63 @@ export function calculateGroupRevenueSplit(
   let centerAmount = 0;
   let calculationBreakdown = '';
 
+  const applyFixedPrioritySplit = (
+    priority: PartialPaymentSplitPriority | string,
+  ): { teacher: number; center: number; breakdown: string } => {
+    const validPaidList =
+      studentPaidAmounts && studentPaidAmounts.length > 0
+        ? studentPaidAmounts.filter((v) => Number.isFinite(v) && v > 0)
+        : [];
+
+    if (priority === PartialPaymentSplitPriority.CENTER_FIRST) {
+      let centerSum = 0;
+      if (validPaidList.length > 0) {
+        for (const paid of validPaidList) {
+          centerSum = roundMoney(centerSum + Math.min(roundMoney(paid), centerShare));
+        }
+        centerSum = Math.min(cleanGross, centerSum);
+      } else {
+        centerSum = Math.min(cleanGross, roundMoney(billedStudentsCount * centerShare));
+      }
+      const teacherSum = roundMoney(Math.max(0, cleanGross - centerSum));
+      return {
+        teacher: teacherSum,
+        center: centerSum,
+        breakdown: `أولوية السنتر أولاً (${centerShare} ج.م سنتر والباقي للمدرس من محصّل ${cleanGross} ج.م لعدد ${billedStudentsCount} طالب)`,
+      };
+    }
+
+    let teacherSum = 0;
+    if (validPaidList.length > 0) {
+      for (const paid of validPaidList) {
+        teacherSum = roundMoney(teacherSum + Math.min(roundMoney(paid), teacherShare));
+      }
+      teacherSum = Math.min(cleanGross, teacherSum);
+    } else {
+      teacherSum = Math.min(cleanGross, roundMoney(billedStudentsCount * teacherShare));
+    }
+    const centerSum = roundMoney(Math.max(0, cleanGross - teacherSum));
+    return {
+      teacher: teacherSum,
+      center: centerSum,
+      breakdown: `أولوية المدرس أولاً (${teacherShare} ج.م مدرس والباقي للسنتر من محصّل ${cleanGross} ج.م لعدد ${billedStudentsCount} طالب)`,
+    };
+  };
+
   switch (policy.revenueSplitMethod) {
     case GroupRevenueSplitMethod.FIXED_PER_STUDENT: {
       if (cleanGross <= 0 || billedStudentsCount === 0) {
         teacherAmount = 0;
         centerAmount = 0;
         calculationBreakdown = `مبلغ ثابت لكل طالب (0 مستحق لغياب التحصيل الفعلي)`;
+      } else if (
+        partialPaymentSplitPriority === PartialPaymentSplitPriority.CENTER_FIRST ||
+        partialPaymentSplitPriority === PartialPaymentSplitPriority.TEACHER_FIRST
+      ) {
+        const res = applyFixedPrioritySplit(partialPaymentSplitPriority);
+        teacherAmount = res.teacher;
+        centerAmount = res.center;
+        calculationBreakdown = res.breakdown;
       } else {
         teacherAmount = Math.min(cleanGross, roundMoney(billedStudentsCount * teacherShare));
         centerAmount = roundMoney(Math.max(0, cleanGross - teacherAmount));
@@ -121,6 +176,14 @@ export function calculateGroupRevenueSplit(
         teacherAmount = 0;
         centerAmount = 0;
         calculationBreakdown = `نسبة الحضور الفعلي (0 مستحق لغياب الإيراد)`;
+      } else if (
+        partialPaymentSplitPriority === PartialPaymentSplitPriority.CENTER_FIRST ||
+        partialPaymentSplitPriority === PartialPaymentSplitPriority.TEACHER_FIRST
+      ) {
+        const res = applyFixedPrioritySplit(partialPaymentSplitPriority);
+        teacherAmount = res.teacher;
+        centerAmount = res.center;
+        calculationBreakdown = res.breakdown;
       } else {
         teacherAmount = Math.min(cleanGross, roundMoney((cleanGross * teacherShare) / denominator));
         if (centerShare <= 0 || Math.abs(sharesSum - denominator) < 0.01) {

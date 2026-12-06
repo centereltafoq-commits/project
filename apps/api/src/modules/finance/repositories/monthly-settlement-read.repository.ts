@@ -25,10 +25,12 @@ import {
   sessions,
   studentMonthBillings,
   studentMonthlyRecords,
+  systemSettings,
   teacherDues,
   teacherMonthlyRecords,
   teacherPayouts,
 } from '../../../database/schemas';
+import { PartialPaymentSplitPriority } from '@edu-center/shared';
 import { getMonthDateBounds } from '../utils/money.util';
 import {
   FinanceTransaction,
@@ -107,6 +109,13 @@ export class MonthlySettlementReadRepository {
         .from(assistantPayouts)
         .where(eq(assistantPayouts.yearMonth, yearMonth))
         .groupBy(assistantPayouts.assistantId),
+      () => executor
+        .select({
+          partialPaymentSplitPriority: systemSettings.partialPaymentSplitPriority,
+        })
+        .from(systemSettings)
+        .where(eq(systemSettings.id, 'default'))
+        .limit(1),
     ] as const;
     const [
       allGroups,
@@ -124,6 +133,7 @@ export class MonthlySettlementReadRepository {
       allocationsAgg,
       teacherPayoutsAgg,
       assistantPayoutsAgg,
+      settingsRows,
     ] = tx
       ? await runQueriesSequentially(snapshotQueries)
       : await runQueriesInParallel(snapshotQueries);
@@ -185,6 +195,9 @@ export class MonthlySettlementReadRepository {
       allocationsAgg,
       teacherPayoutsAgg,
       assistantPayoutsAgg,
+      partialPaymentSplitPriority:
+        settingsRows?.[0]?.partialPaymentSplitPriority ??
+        PartialPaymentSplitPriority.CENTER_FIRST,
     };
   }
 }

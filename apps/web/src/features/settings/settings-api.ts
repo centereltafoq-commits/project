@@ -1,3 +1,4 @@
+import { PartialPaymentSplitPriority } from '@edu-center/shared';
 import { apiClient } from '@/lib/api-client';
 
 export interface SystemSettings {
@@ -9,6 +10,7 @@ export interface SystemSettings {
   address?: string | null;
   academicYear?: string | null;
   currencySymbol?: string | null;
+  partialPaymentSplitPriority?: PartialPaymentSplitPriority | string;
   updatedAt: string;
   updatedBy?: string | null;
 }
@@ -21,6 +23,7 @@ export interface UpdateSettingsPayload {
   address?: string | null;
   academicYear?: string;
   currencySymbol?: string;
+  partialPaymentSplitPriority?: PartialPaymentSplitPriority;
 }
 
 export interface ResetAcademicYearPayload {

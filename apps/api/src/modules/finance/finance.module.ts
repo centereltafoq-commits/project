@@ -10,6 +10,7 @@ import { AssistantPayoutsRepository } from './repositories/assistant-payouts.rep
 import { DailyLedgerRepository } from './repositories/daily-ledger.repository';
 import { ExpensesRepository } from './repositories/expenses.repository';
 import { FinanceOverviewRepository } from './repositories/finance-overview.repository';
+import { GroupCollectionRepository } from './repositories/group-collection.repository';
 import { MonthBillingsRepository } from './repositories/month-billings.repository';
 import { MonthlySettlementReadRepository } from './repositories/monthly-settlement-read.repository';
 import { MonthlySettlementWriteRepository } from './repositories/monthly-settlement-write.repository';
@@ -29,6 +30,7 @@ import { TeacherPayoutsRepository } from './repositories/teacher-payouts.reposit
     MonthlySettlementWriteRepository,
     PaymentsQueryRepository,
     PaymentsRepository,
+    GroupCollectionRepository,
     TeacherPayoutsRepository,
     AssistantPayoutsRepository,
     ExpensesRepository,

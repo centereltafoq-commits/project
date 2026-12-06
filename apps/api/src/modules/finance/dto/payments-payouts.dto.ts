@@ -1,6 +1,7 @@
 import { Type } from 'class-transformer';
 import {
   ArrayMaxSize,
+  ArrayMinSize,
   IsArray,
   IsEnum,
   IsNumber,
@@ -84,6 +85,64 @@ export class PaymentsQueryDto extends PaginationQueryDto {
   @IsOptional()
   @IsUUID('4', { message: 'معرف الطالب غير صالح' })
   studentId?: string;
+}
+
+export class GroupCollectionQueryDto {
+  @IsUUID('4', { message: 'معرف المجموعة غير صالح' })
+  groupId: string;
+
+  @Matches(YEAR_MONTH_REGEX, { message: 'صيغة الشهر يجب أن تكون YYYY-MM' })
+  yearMonth: string;
+}
+
+export class BatchGroupPaymentItemDto {
+  @IsUUID('4', { message: 'معرف الطالب غير صالح' })
+  studentId: string;
+
+  @Type(() => Number)
+  @IsNumber({ maxDecimalPlaces: 2 }, { message: 'المبلغ يجب أن يكون رقماً صالحاً' })
+  @IsPositive({ message: 'المبلغ المحصل يجب أن يكون أكبر من صفر' })
+  amount: number;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  notes?: string;
+}
+
+export class BatchGroupPaymentDto {
+  @IsUUID('4', { message: 'معرف المجموعة غير صالح' })
+  groupId: string;
+
+  @Matches(YEAR_MONTH_REGEX, { message: 'صيغة الشهر يجب أن تكون YYYY-MM' })
+  yearMonth: string;
+
+  @IsOptional()
+  @Matches(ISO_DATE_REGEX, { message: 'تاريخ السداد يجب أن يكون بصيغة YYYY-MM-DD' })
+  paymentDate?: string;
+
+  @IsOptional()
+  @IsEnum(PaymentMethod, { message: 'وسيلة الدفع غير مدعومة' })
+  paymentMethod?: PaymentMethod;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  notes?: string;
+
+  @IsArray({ message: 'قائمة الطلاب المطلوب تحصيلهم يجب أن تكون مصفوفة' })
+  @ArrayMinSize(1, { message: 'يرجى تحديد طالب واحد على الأقل للتحصيل' })
+  @ArrayMaxSize(200, { message: 'الحد الأقصى للدفعة الواحدة هو 200 طالب' })
+  @ValidateNested({ each: true })
+  @Type(() => BatchGroupPaymentItemDto)
+  items: BatchGroupPaymentItemDto[];
+}
+
+export class ReversePaymentDto {
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  reason?: string;
 }
 
 export class CreateTeacherPayoutDto {
