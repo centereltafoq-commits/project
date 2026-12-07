@@ -22,7 +22,11 @@ describe('MonthBillingsService', () => {
       findExistingBillings: vi.fn(),
       findPaidByStudentInGroupMonth: vi.fn(),
       insertBillings: vi.fn(),
+      upsertStudentMonthBilling: vi.fn(),
       deleteBillings: vi.fn(),
+      findAssistant: vi.fn(),
+      findAssistantPaidInMonth: vi.fn(),
+      replaceAssistantManualGlobalDue: vi.fn(),
     };
     monthlySettlementService = {
       assertMonthOpen: vi.fn().mockResolvedValue(undefined),
@@ -179,5 +183,84 @@ describe('MonthBillingsService', () => {
         amount: '150.00',
       }),
     ]);
+  });
+
+  it('overrides a single student month due, recalculates the month, and blocks lowering below paid amount', async () => {
+    repo.findPaidByStudentInGroupMonth.mockResolvedValue(new Map([['stu-1', 100]]));
+    repo.findExistingBillings.mockResolvedValue([]);
+    repo.upsertStudentMonthBilling.mockResolvedValue({ id: 'mb-1', amount: '150.00' });
+
+    const res = await service.overrideStudentMonthDue(
+      {
+        studentId: 'stu-1',
+        groupId: 'grp-1',
+        yearMonth: '2026-11',
+        amount: 150,
+        notes: 'دخل في منتصف الشهر',
+      },
+      actor,
+    );
+
+    expect(monthlySettlementService.assertMonthOpen).toHaveBeenCalledWith('2026-11');
+    expect(repo.upsertStudentMonthBilling).toHaveBeenCalledWith(
+      expect.objectContaining({
+        studentId: 'stu-1',
+        groupId: 'grp-1',
+        yearMonth: '2026-11',
+        amount: '150.00',
+      }),
+    );
+    expect(monthlySettlementService.recalculateMonth).toHaveBeenCalledWith('2026-11');
+    expect(res).toMatchObject({ amount: 150, alreadyPaid: 100, remainingBalance: 50 });
+
+    await expect(
+      service.overrideStudentMonthDue(
+        {
+          studentId: 'stu-1',
+          groupId: 'grp-1',
+          yearMonth: '2026-11',
+          amount: 50,
+        },
+        actor,
+      ),
+    ).rejects.toThrow(BadRequestException);
+  });
+
+  it('overrides an assistant monthly salary for a specific open month and rejects lowering below paid amount', async () => {
+    repo.findAssistant.mockResolvedValue({ id: 'ast-1', fullName: 'زينب' });
+    repo.findAssistantPaidInMonth.mockResolvedValue(400);
+    repo.replaceAssistantManualGlobalDue.mockResolvedValue({ id: 'ad-1', amount: '1500.00' });
+
+    const res = await service.overrideAssistantMonthDue(
+      {
+        assistantId: 'ast-1',
+        yearMonth: '2026-11',
+        amount: 1500,
+        notes: 'راتب شهر نوفمبر + مكافأة',
+      },
+      actor,
+    );
+
+    expect(monthlySettlementService.assertMonthOpen).toHaveBeenCalledWith('2026-11');
+    expect(repo.replaceAssistantManualGlobalDue).toHaveBeenCalledWith(
+      expect.objectContaining({
+        assistantId: 'ast-1',
+        yearMonth: '2026-11',
+        amount: '1500.00',
+      }),
+    );
+    expect(monthlySettlementService.recalculateMonth).toHaveBeenCalledWith('2026-11');
+    expect(res).toMatchObject({ amount: 1500, alreadyPaid: 400, remainingBalance: 1100 });
+
+    await expect(
+      service.overrideAssistantMonthDue(
+        {
+          assistantId: 'ast-1',
+          yearMonth: '2026-11',
+          amount: 300,
+        },
+        actor,
+      ),
+    ).rejects.toThrow(BadRequestException);
   });
 });

@@ -1,8 +1,11 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, eq, inArray, sql } from 'drizzle-orm';
-import { EnrollmentStatus } from '@edu-center/shared';
+import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { AssistantCalculationMethod, EnrollmentStatus } from '@edu-center/shared';
 import { DRIZZLE_DB, DrizzleDatabase } from '../../../database/database.module';
 import {
+  assistantDues,
+  assistantPayouts,
+  assistants,
   enrollments,
   groups,
   paymentAllocations,
@@ -210,6 +213,25 @@ export class MonthBillingsRepository {
       .returning();
   }
 
+  async upsertStudentMonthBilling(row: NewStudentMonthBillingRow) {
+    const [saved] = await this.db
+      .insert(studentMonthBillings)
+      .values(row)
+      .onConflictDoUpdate({
+        target: [
+          studentMonthBillings.studentId,
+          studentMonthBillings.groupId,
+          studentMonthBillings.yearMonth,
+        ],
+        set: {
+          amount: row.amount,
+          notes: row.notes ?? null,
+        },
+      })
+      .returning();
+    return saved;
+  }
+
   async deleteBillings(groupId: string, yearMonth: string, studentIds: string[]) {
     if (studentIds.length === 0) return 0;
     const deleted = await this.db
@@ -223,5 +245,66 @@ export class MonthBillingsRepository {
       )
       .returning({ id: studentMonthBillings.id });
     return deleted.length;
+  }
+
+  async findAssistant(assistantId: string) {
+    const [row] = await this.db
+      .select({
+        id: assistants.id,
+        fullName: assistants.fullName,
+      })
+      .from(assistants)
+      .where(eq(assistants.id, assistantId))
+      .limit(1);
+    return row ?? null;
+  }
+
+  async findAssistantPaidInMonth(assistantId: string, yearMonth: string): Promise<number> {
+    const [row] = await this.db
+      .select({
+        paidSum: sql<string>`COALESCE(SUM(${assistantPayouts.amount}), 0)`,
+      })
+      .from(assistantPayouts)
+      .where(
+        and(
+          eq(assistantPayouts.assistantId, assistantId),
+          eq(assistantPayouts.yearMonth, yearMonth),
+        ),
+      );
+    return parseMoney(row?.paidSum);
+  }
+
+  async replaceAssistantManualGlobalDue(params: {
+    assistantId: string;
+    yearMonth: string;
+    amount: string;
+    calculationBreakdown: string;
+  }) {
+    return this.db.transaction(async (tx) => {
+      await tx
+        .delete(assistantDues)
+        .where(
+          and(
+            eq(assistantDues.assistantId, params.assistantId),
+            eq(assistantDues.yearMonth, params.yearMonth),
+            isNull(assistantDues.groupId),
+          ),
+        );
+      const [inserted] = await tx
+        .insert(assistantDues)
+        .values({
+          assistantId: params.assistantId,
+          groupId: null,
+          yearMonth: params.yearMonth,
+          calculationMethod: AssistantCalculationMethod.DYNAMIC_MONTHLY,
+          sessionsCount: 0,
+          studentsCount: 0,
+          amount: params.amount,
+          calculationBreakdown: params.calculationBreakdown,
+          isLocked: true,
+        })
+        .returning();
+      return inserted;
+    });
   }
 }

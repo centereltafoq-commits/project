@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, Param, ParseUUIDPipe, Post, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
 import { PERMISSIONS } from '@edu-center/shared';
 import {
   AuthenticatedUser,
@@ -12,6 +12,8 @@ import {
   ActivateGroupMonthDto,
   BulkActivateGroupsMonthDto,
   DeactivateGroupMonthDto,
+  OverrideAssistantMonthDueDto,
+  OverrideStudentMonthDueDto,
   StopStudentMonthsDto,
 } from './dto/month-billings.dto';
 import {
@@ -156,5 +158,29 @@ export class FinanceSettlementController {
     @CurrentUser() actor: AuthenticatedUser,
   ) {
     return this.monthBillingsService.stopStudentMonths(groupId, dto, actor);
+  }
+
+  @Patch('student-month-due')
+  @RequireAnyPermissions(
+    PERMISSIONS.FINANCE_COLLECT_PAYMENT,
+    PERMISSIONS.FINANCE_VIEW,
+  )
+  async overrideStudentMonthDue(
+    @Body() dto: OverrideStudentMonthDueDto,
+    @CurrentUser() actor: AuthenticatedUser,
+  ) {
+    return this.monthBillingsService.overrideStudentMonthDue(dto, actor);
+  }
+
+  @Patch('assistant-month-due')
+  @RequireAnyPermissions(
+    PERMISSIONS.FINANCE_PAYOUTS,
+    PERMISSIONS.FINANCE_VIEW,
+  )
+  async overrideAssistantMonthDue(
+    @Body() dto: OverrideAssistantMonthDueDto,
+    @CurrentUser() actor: AuthenticatedUser,
+  ) {
+    return this.monthBillingsService.overrideAssistantMonthDue(dto, actor);
   }
 }

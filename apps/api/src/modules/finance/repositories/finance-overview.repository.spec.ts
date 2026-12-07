@@ -48,8 +48,10 @@ describe('FinanceOverviewRepository - fetchMonthExecutiveSummary', () => {
 
     expect(summary.centerDues).toBe(3200.5);
     expect(summary.netCenterProfit).toBe(3200.5);
-    expect(summary.netProfitAfterExpenses).toBe(-799.5);
+    // 3200.50 centerDues - 1500.00 actual assistant payouts - 1800.00 expenses = -99.50
+    expect(summary.netProfitAfterExpenses).toBe(-99.5);
     expect(summary.assistants.totalDues).toBe(2200);
+    expect(summary.assistants.totalPaidOut).toBe(1500);
     expect(summary.expenses.totalAmount).toBe(1800);
     // Cash flow still reflects actual treasury inflows minus actual outflows
     expect(summary.netCashFlow).toBe(1200);

@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { AssistantCalculationMethod } from '@edu-center/shared';
-import { buildAssistantMonthsOverview } from './assistants-months-overview.builder';
+import {
+  buildAssistantMonthsOverview,
+  computeAssistantMonthlyBreakdown,
+} from './assistants-months-overview.builder';
 
 describe('buildAssistantMonthsOverview', () => {
   it('computes monthly payout statuses across multiple months and skips dues before creation', () => {
@@ -149,5 +152,83 @@ describe('buildAssistantMonthsOverview', () => {
     // 10% of actual collected 1500 = 150 (NOT 10% of 40 attendances * 75 = 300!)
     expect(dec.totalDues).toBe(150);
     expect(dec.remainingBalance).toBe(150);
+  });
+
+  it('computes PER_PAID_STUDENT accurately both center-wide (unlinked) and per linked group', () => {
+    const centerWide = computeAssistantMonthlyBreakdown({
+      yearMonth: '2026-11',
+      assistant: {
+        calculationMethod: AssistantCalculationMethod.PER_PAID_STUDENT,
+        rateValue: '5',
+      },
+      linkedGroups: [],
+      storedDues: [],
+      storedMonthlyRecord: null,
+      payouts: [],
+      sessionCounts: [],
+      attendanceCounts: [],
+      centerPaidStudentsCount: 120,
+    });
+
+    expect(centerWide.baseGlobalDue).toBe(600); // 5 * 120
+    expect(centerWide.baseGlobalBreakdown).toContain('120 طالب/اشتراك مسدّد على مستوى السنتر');
+    expect(centerWide.totalDues).toBe(600);
+
+    const centerWideActive = computeAssistantMonthlyBreakdown({
+      yearMonth: '2026-11',
+      assistant: {
+        calculationMethod: AssistantCalculationMethod.FIXED_PER_STUDENT,
+        rateValue: '5',
+      },
+      linkedGroups: [],
+      storedDues: [],
+      storedMonthlyRecord: null,
+      payouts: [],
+      sessionCounts: [],
+      attendanceCounts: [],
+      centerEnrolledStudentsCount: 200,
+    });
+
+    expect(centerWideActive.baseGlobalDue).toBe(1000); // 5 * 200
+    expect(centerWideActive.baseGlobalBreakdown).toContain('200 طالب/اشتراك نشط على مستوى السنتر');
+
+    const linked = computeAssistantMonthlyBreakdown({
+      yearMonth: '2026-11',
+      assistant: {
+        calculationMethod: AssistantCalculationMethod.PER_PAID_STUDENT,
+        rateValue: '10',
+      },
+      linkedGroups: [
+        {
+          linkId: 'link-1',
+          groupId: 'grp-1',
+          groupCode: 'G-1',
+          groupName: 'رياضيات 2ث',
+          subject: 'رياضيات',
+          gradeLevel: 'الثاني الثانوي',
+          teacherName: 'أ. حسن',
+          monthlySessionsCount: 4,
+          monthlyPrice: '200',
+          calculatedSessionPrice: '50.00',
+          isActive: true,
+          overrideCalculationMethod: null,
+          overrideRateValue: null,
+          activeStudentsCount: 30,
+        },
+      ],
+      storedDues: [],
+      storedMonthlyRecord: null,
+      payouts: [],
+      sessionCounts: [],
+      attendanceCounts: [],
+      groupPaidStudents: [{ groupId: 'grp-1', paidStudentsCount: 18 }],
+    });
+
+    expect(linked.groupDues[0]).toMatchObject({
+      groupId: 'grp-1',
+      studentsCount: 18,
+      amount: 180,
+    });
+    expect(linked.totalDues).toBe(180);
   });
 });

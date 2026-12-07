@@ -66,7 +66,8 @@ export function AssistantMonthlyDuesTab({ data }: { data: AssistantProfileData }
             {baseGlobalDue > 0 && (
               <tr className="bg-muted/20">
                 <td className="px-4 py-3 font-bold" colSpan={5}>
-                  استحقاق شهري ثابت / اتفاق عام للمساعد
+                  {data.monthlyBreakdown.baseGlobalBreakdown ||
+                    'استحقاق شهري ثابت / اتفاق عام للمساعد'}
                 </td>
                 <td className="px-4 py-3 font-extrabold text-emerald-600">
                   {formatCurrency(baseGlobalDue)}

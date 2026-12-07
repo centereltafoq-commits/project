@@ -234,17 +234,25 @@ export function buildStaffSettlementBatch(
     if (existingAssistantMonthlyMap.get(asst.id)?.isClosed) continue;
     openAssistantIdsToRefreshDues.push(asst.id);
 
-    const lockedDuesSum = snap.existingAssistantDues
-      .filter((d) => d.assistantId === asst.id && d.isLocked)
-      .reduce((acc, d) => roundMoney(acc + parseMoney(d.amount)), 0);
+    const lockedAssistantDues = snap.existingAssistantDues.filter(
+      (d) => d.assistantId === asst.id && d.isLocked,
+    );
+    const lockedDuesSum = lockedAssistantDues.reduce(
+      (acc, d) => roundMoney(acc + parseMoney(d.amount)),
+      0,
+    );
 
     const links = linksByAssistant.get(asst.id) ?? [];
     const isBaseMonthlyFlat =
       asst.calculationMethod === AssistantCalculationMethod.FIXED_MONTHLY ||
       asst.calculationMethod === AssistantCalculationMethod.CUSTOM_AGREEMENT;
+    const isDynamicMonthly =
+      asst.calculationMethod === AssistantCalculationMethod.DYNAMIC_MONTHLY;
 
     let openDuesSum = 0;
-    const breakdownNotes: string[] = [];
+    const breakdownNotes: string[] = lockedAssistantDues
+      .map((d) => d.calculationBreakdown?.trim())
+      .filter((note): note is string => Boolean(note));
     const nonOverriddenLinks = links.filter(
       (l) => !l.overrideCalculationMethod && l.overrideRateValue === null,
     );
@@ -252,7 +260,17 @@ export function buildStaffSettlementBatch(
       (l) => Boolean(l.overrideCalculationMethod) || l.overrideRateValue !== null,
     );
 
-    if (isBaseMonthlyFlat && (links.length === 0 || nonOverriddenLinks.length > 0)) {
+    const hasLockedGlobalDue = snap.existingAssistantDues.some(
+      (d) => d.assistantId === asst.id && d.groupId === null && d.isLocked,
+    );
+
+    if (isDynamicMonthly && !hasLockedGlobalDue && links.length === 0) {
+      breakdownNotes.push('راتب شهري متغير — لم يُحدد لهذا الشهر بعد');
+    } else if (
+      isBaseMonthlyFlat &&
+      (links.length === 0 || nonOverriddenLinks.length > 0) &&
+      !hasLockedGlobalDue
+    ) {
       const calc = calculateAssistantDues({
         assistant: {
           calculationMethod: asst.calculationMethod,
@@ -263,6 +281,7 @@ export function buildStaffSettlementBatch(
           executedSessionsRevenue: 0,
           executedSessionsCount: 0,
           enrolledStudentsCount: 0,
+          paidStudentsCount: 0,
           totalAttendancesCount: 0,
         },
       });
@@ -277,6 +296,55 @@ export function buildStaffSettlementBatch(
         studentsCount: 0,
         amount: toMoneyString(calc.amount),
         calculationBreakdown: calc.calculationBreakdown,
+        isLocked: false,
+      });
+    } else if (
+      links.length === 0 &&
+      !hasLockedGlobalDue &&
+      (asst.calculationMethod === AssistantCalculationMethod.FIXED_PER_STUDENT ||
+        asst.calculationMethod === AssistantCalculationMethod.PER_PAID_STUDENT ||
+        asst.calculationMethod === AssistantCalculationMethod.PER_ATTENDING_STUDENT)
+    ) {
+      const centerEnrolledStudentsCount = Array.from(
+        studentBatch.groupEnrolledStudentsMap.values(),
+      ).reduce((sum, count) => sum + count, 0);
+      const centerPaidStudentsCount = Array.from(
+        studentBatch.groupBilledStudentsMap.values(),
+      ).reduce((sum, count) => sum + count, 0);
+      const centerAttendancesCount = Array.from(
+        studentBatch.groupAttendancesCount.values(),
+      ).reduce((sum, count) => sum + count, 0);
+      const calc = calculateAssistantDues({
+        assistant: {
+          calculationMethod: asst.calculationMethod,
+          rateValue: parseMoney(asst.rateValue),
+          customFormulaNote: asst.customFormulaNote,
+        },
+        metrics: {
+          executedSessionsRevenue: 0,
+          executedSessionsCount: 0,
+          enrolledStudentsCount: centerEnrolledStudentsCount,
+          paidStudentsCount: centerPaidStudentsCount,
+          totalAttendancesCount: centerAttendancesCount,
+        },
+      });
+      const globalBreakdown =
+        asst.calculationMethod === AssistantCalculationMethod.FIXED_PER_STUDENT
+          ? `${calc.effectiveRateValue} ج.م × ${centerEnrolledStudentsCount} طالب/اشتراك نشط على مستوى السنتر`
+          : asst.calculationMethod === AssistantCalculationMethod.PER_PAID_STUDENT
+            ? `${calc.effectiveRateValue} ج.م × ${centerPaidStudentsCount} طالب/اشتراك مسدّد على مستوى السنتر`
+            : `${calc.effectiveRateValue} ج.م × ${centerAttendancesCount} حضور طالب فعلي على مستوى السنتر`;
+      openDuesSum = roundMoney(openDuesSum + calc.amount);
+      breakdownNotes.push(globalBreakdown);
+      assistantDueRows.push({
+        assistantId: asst.id,
+        groupId: null,
+        yearMonth,
+        calculationMethod: calc.calculationMethod,
+        sessionsCount: 0,
+        studentsCount: calc.studentsCount,
+        amount: toMoneyString(calc.amount),
+        calculationBreakdown: globalBreakdown,
         isLocked: false,
       });
     }
@@ -300,6 +368,7 @@ export function buildStaffSettlementBatch(
           executedHoursCount: computeSessionsHours(groupSessions),
           enrolledStudentsCount:
             studentBatch.groupEnrolledStudentsMap.get(link.groupId) ?? 0,
+          paidStudentsCount: studentBatch.groupBilledStudentsMap.get(link.groupId) ?? 0,
           totalAttendancesCount:
             studentBatch.groupAttendancesCount.get(link.groupId) ?? 0,
         },

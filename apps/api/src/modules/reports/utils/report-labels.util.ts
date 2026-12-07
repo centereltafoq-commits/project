@@ -21,9 +21,11 @@ export const STUDENT_STATUS_AR: Record<string, string> = {
 
 export const ASSISTANT_METHOD_AR: Record<string, string> = {
   FIXED_PER_STUDENT: 'مبلغ ثابت لكل طالب',
+  PER_PAID_STUDENT: 'مبلغ عن كل اشتراك مجموعة مسدّد',
   PER_ATTENDING_STUDENT: 'حسب الطلاب الحاضرين',
   FIXED_PER_SESSION: 'مبلغ ثابت للحصة',
   FIXED_MONTHLY: 'راتب شهري ثابت',
+  DYNAMIC_MONTHLY: 'راتب شهري متغير (حسب كل شهر)',
   SESSION_COMMISSION_PERCENT: 'نسبة مئوية من إيراد الحصة',
   HOURLY: 'أجر بالساعة',
   CUSTOM_AGREEMENT: 'اتفاق مخصص',

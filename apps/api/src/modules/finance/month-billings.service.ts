@@ -5,6 +5,8 @@ import {
   ActivateGroupMonthDto,
   BulkActivateGroupsMonthDto,
   DeactivateGroupMonthDto,
+  OverrideAssistantMonthDueDto,
+  OverrideStudentMonthDueDto,
   StopStudentMonthsDto,
 } from './dto/month-billings.dto';
 import { MonthlySettlementService } from './monthly-settlement.service';
@@ -323,6 +325,137 @@ export class MonthBillingsService {
       activatedStudentsCount: inserted.length,
       naturallyBilledCount,
       skippedExistingCount,
+    };
+  }
+
+  async overrideStudentMonthDue(
+    dto: OverrideStudentMonthDueDto,
+    actor: AuthenticatedUser,
+  ) {
+    await this.monthlySettlementService.assertMonthOpen(dto.yearMonth);
+
+    if (!Number.isFinite(dto.amount) || dto.amount < 0) {
+      throw new BadRequestException('قيمة المستحق يجب أن تكون رقماً غير سالب');
+    }
+
+    const cleanAmount = roundMoney(dto.amount);
+    const paidMap = await this.repo.findPaidByStudentInGroupMonth(dto.groupId, dto.yearMonth);
+    const alreadyPaid = roundMoney(paidMap.get(dto.studentId) ?? 0);
+
+    if (cleanAmount < alreadyPaid) {
+      throw new BadRequestException(
+        `لا يمكن تخفيض مستحق الشهر عن المبلغ المسدّد فعلياً (${alreadyPaid} ج.م) — اعمل تراجع للإيصال أولاً`,
+      );
+    }
+
+    const existingRows = await this.repo.findExistingBillings(
+      dto.groupId,
+      dto.yearMonth,
+      dto.studentId,
+    );
+    const previousOverride = existingRows[0]?.amount ?? null;
+
+    await this.repo.upsertStudentMonthBilling({
+      studentId: dto.studentId,
+      groupId: dto.groupId,
+      yearMonth: dto.yearMonth,
+      amount: toMoneyString(cleanAmount),
+      notes: dto.notes?.trim() || 'تعديل يدوي لمستحق الشهر',
+      createdByUserId: actor.id,
+    });
+
+    await this.monthlySettlementService.recalculateMonth(dto.yearMonth);
+
+    await this.auditLogsService.record({
+      actorUserId: actor.id,
+      actorName: actor.fullName,
+      action: 'FINANCE_OVERRIDE_STUDENT_MONTH_DUE',
+      entityType: 'student_month_billing',
+      entityId: `${dto.studentId}:${dto.groupId}:${dto.yearMonth}`,
+      beforeData: { previousOverrideAmount: previousOverride },
+      afterData: {
+        studentId: dto.studentId,
+        groupId: dto.groupId,
+        yearMonth: dto.yearMonth,
+        amount: cleanAmount,
+        alreadyPaid,
+        notes: dto.notes?.trim() || 'تعديل يدوي لمستحق الشهر',
+      },
+    });
+
+    return {
+      studentId: dto.studentId,
+      groupId: dto.groupId,
+      yearMonth: dto.yearMonth,
+      amount: cleanAmount,
+      alreadyPaid,
+      remainingBalance: roundMoney(Math.max(0, cleanAmount - alreadyPaid)),
+    };
+  }
+
+  async overrideAssistantMonthDue(
+    dto: OverrideAssistantMonthDueDto,
+    actor: AuthenticatedUser,
+  ) {
+    await this.monthlySettlementService.assertMonthOpen(dto.yearMonth);
+
+    const assistant = await this.repo.findAssistant(dto.assistantId);
+    if (!assistant) {
+      throw new NotFoundException('المساعد غير موجود');
+    }
+
+    if (!Number.isFinite(dto.amount) || dto.amount < 0) {
+      throw new BadRequestException('قيمة الراتب يجب أن تكون رقماً غير سالب');
+    }
+
+    const cleanAmount = roundMoney(dto.amount);
+    const alreadyPaid = roundMoney(
+      await this.repo.findAssistantPaidInMonth(dto.assistantId, dto.yearMonth),
+    );
+
+    if (cleanAmount < alreadyPaid) {
+      throw new BadRequestException(
+        `لا يمكن تخفيض راتب الشهر عن المبلغ المنصرف فعلياً (${alreadyPaid} ج.م) — اعمل تراجع عن الصرف أولاً`,
+      );
+    }
+
+    const cleanNote = dto.notes?.trim();
+    const calculationBreakdown = cleanNote
+      ? `راتب شهري محدد (${cleanAmount} ج.م) — ${cleanNote}`
+      : `راتب شهري محدد (${cleanAmount} ج.م)`;
+
+    await this.repo.replaceAssistantManualGlobalDue({
+      assistantId: dto.assistantId,
+      yearMonth: dto.yearMonth,
+      amount: toMoneyString(cleanAmount),
+      calculationBreakdown,
+    });
+
+    await this.monthlySettlementService.recalculateMonth(dto.yearMonth);
+
+    await this.auditLogsService.record({
+      actorUserId: actor.id,
+      actorName: actor.fullName,
+      action: 'FINANCE_OVERRIDE_ASSISTANT_MONTH_DUE',
+      entityType: 'assistant_due',
+      entityId: `${dto.assistantId}:${dto.yearMonth}`,
+      afterData: {
+        assistantId: dto.assistantId,
+        assistantName: assistant.fullName,
+        yearMonth: dto.yearMonth,
+        amount: cleanAmount,
+        alreadyPaid,
+        notes: cleanNote || null,
+      },
+    });
+
+    return {
+      assistantId: dto.assistantId,
+      assistantName: assistant.fullName,
+      yearMonth: dto.yearMonth,
+      amount: cleanAmount,
+      alreadyPaid,
+      remainingBalance: roundMoney(Math.max(0, cleanAmount - alreadyPaid)),
     };
   }
 

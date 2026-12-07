@@ -215,6 +215,12 @@ export function FinancePage() {
   const staffRemaining =
     (summary?.teachers.remainingBalance ?? 0) +
     (summary?.assistants.remainingBalance ?? 0);
+  const centerDuesAmount = summary?.centerDues ?? summary?.netCenterProfit ?? 0;
+  const expensesAmount = summary?.expenses.totalAmount ?? 0;
+  const assistantsPaidOutAmount = summary?.assistants.totalPaidOut ?? 0;
+  const netProfitAmount =
+    summary?.netProfitAfterExpenses ??
+    centerDuesAmount - expensesAmount - assistantsPaidOutAmount;
 
   return (
     <div className="space-y-6">
@@ -388,24 +394,15 @@ export function FinancePage() {
           <>
             <StatCard
               title="صافي ربح السنتر"
-              value={formatCurrency(
-                summary?.netProfitAfterExpenses ??
-                  (summary?.centerDues ?? summary?.netCenterProfit ?? 0) -
-                    (summary?.expenses.totalAmount ?? 0) -
-                    (summary?.assistants.totalDues ?? 0),
-              )}
-              subtitle="مستحقات السنتر - المصروفات - المساعدين"
+              value={formatCurrency(netProfitAmount)}
+              subtitle={`سنتر ${formatCurrency(centerDuesAmount)} − صرف مساعدين ${formatCurrency(assistantsPaidOutAmount)} − مصروفات ${formatCurrency(expensesAmount)}`}
               icon={TrendingUp}
-              tone={
-                (summary?.netProfitAfterExpenses ?? summary?.netCenterProfit ?? 0) >= 0
-                  ? 'success'
-                  : 'danger'
-              }
+              tone={netProfitAmount >= 0 ? 'success' : 'danger'}
             />
             <StatCard
               title="صافي التدفق النقدي"
               value={formatCurrency(summary?.netCashFlow ?? 0)}
-              subtitle="المحصل - المنصرف فعلياً بالخزينة"
+              subtitle="حركة الخزينة خلال أيام الشهر تقويمياً (حسب تاريخ السداد)"
               icon={Banknote}
               tone={(summary?.netCashFlow ?? 0) >= 0 ? 'success' : 'danger'}
             />

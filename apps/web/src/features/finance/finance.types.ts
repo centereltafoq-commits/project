@@ -34,9 +34,11 @@ export const ASSISTANT_METHOD_LABELS: Record<string, string> = {
   [AssistantCalculationMethod.SESSION_COMMISSION_PERCENT]: 'عمولة % من إيراد الحصص',
   [AssistantCalculationMethod.FIXED_PER_SESSION]: 'مبلغ ثابت لكل حصة',
   [AssistantCalculationMethod.HOURLY]: 'سعر بالساعة',
-  [AssistantCalculationMethod.FIXED_PER_STUDENT]: 'مبلغ ثابت لكل طالب مقيد',
+  [AssistantCalculationMethod.FIXED_PER_STUDENT]: 'مبلغ ثابت لكل طالب نشط',
+  [AssistantCalculationMethod.PER_PAID_STUDENT]: 'مبلغ عن كل اشتراك مسدّد',
   [AssistantCalculationMethod.PER_ATTENDING_STUDENT]: 'مبلغ عن كل حضور طالب',
   [AssistantCalculationMethod.FIXED_MONTHLY]: 'راتب شهري ثابت',
+  [AssistantCalculationMethod.DYNAMIC_MONTHLY]: 'راتب شهري متغير',
   [AssistantCalculationMethod.CUSTOM_AGREEMENT]: 'اتفاق مالي مخصص',
 };
 

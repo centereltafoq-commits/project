@@ -144,6 +144,7 @@ export class DashboardRepository {
         .select({
           totalRevenue: sql<string>`COALESCE(SUM(${studentMonthlyRecords.totalDue}), 0)::text`,
           totalReceivables: sql<string>`COALESCE(SUM(CASE WHEN ${studentMonthlyRecords.remainingBalance} > 0 THEN ${studentMonthlyRecords.remainingBalance} ELSE 0 END), 0)::text`,
+          activeEnrollmentsCount: sql<number>`COUNT(*) FILTER (WHERE ${studentMonthlyRecords.totalDue} > 0 OR ${studentMonthlyRecords.totalPaid} > 0)::int`,
         })
         .from(studentMonthlyRecords)
         .where(eq(studentMonthlyRecords.yearMonth, yearMonth)),
@@ -236,9 +237,9 @@ export class DashboardRepository {
     const totalTeacherPaidOut = Number(teacherPaidRow?.totalPaidOut ?? 0);
     const totalAssistantPaidOut = Number(assistantPaidRow?.totalPaidOut ?? 0);
     const totalExpenses = Number(expensesRow?.totalExpenses ?? 0);
-    // صافي ربح السنتر = نصيب السنتر من المحصّل الفعلي - مستحقات المساعدين - المصروفات التشغيلية (مطابق لشاشة الحسابات والتقارير)
+    // صافي ربح السنتر = نصيب السنتر من المحصّل الفعلي - المنصرف الفعلي للمساعدين (عند الصرف فقط) - المصروفات التشغيلية
     const netCenterResult = Number(
-      (totalCenterShare - totalAssistantDues - totalExpenses).toFixed(2),
+      (totalCenterShare - totalAssistantPaidOut - totalExpenses).toFixed(2),
     );
     const { netCashFlow } = await fetchCalendarCashFlow(this.db, yearMonth);
 
@@ -265,6 +266,8 @@ export class DashboardRepository {
       }
     }
     const totalBilledStudentsCount = paidStudentsCount + unpaidStudentsCount;
+    const monthlyActiveStudentsCount = totalBilledStudentsCount;
+    const monthlyActiveEnrollmentsCount = Number(studentFinRow?.activeEnrollmentsCount ?? 0);
 
     let paidGroupsCount = 0;
     let unpaidGroupsCount = 0;
@@ -285,6 +288,8 @@ export class DashboardRepository {
       todayDate,
       totalStudents: Number(studentStats?.totalStudents ?? 0),
       activeStudents: Number(studentStats?.activeStudents ?? 0),
+      monthlyActiveStudentsCount,
+      monthlyActiveEnrollmentsCount,
       teachersCount: Number(teacherStats?.teachersCount ?? 0),
       assistantsCount: Number(assistantStats?.assistantsCount ?? 0),
       groupsCount: Number(groupStats?.groupsCount ?? 0),

@@ -97,6 +97,8 @@ export interface DashboardSummaryData {
   todayDate: string;
   totalStudents: number;
   activeStudents: number;
+  monthlyActiveStudentsCount?: number;
+  monthlyActiveEnrollmentsCount?: number;
   teachersCount: number;
   assistantsCount: number;
   groupsCount: number;

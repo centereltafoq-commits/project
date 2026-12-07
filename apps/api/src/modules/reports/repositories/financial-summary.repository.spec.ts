@@ -55,11 +55,11 @@ describe('FinancialSummaryRepository - Monthly Center Net Profit', () => {
     const ctrKpi = report.summary.find((k) => k.key === 'ctrShare');
     const netKpi = report.summary.find((k) => k.key === 'net');
 
-    // centerShare = 3400, assistants = 1900, expenses = 2500 -> net = 3400 - 1900 - 2500 = -1000
+    // centerShare = 3400, actual assistant payouts = 1000, expenses = 2500 -> net = 3400 - 1000 - 2500 = -100
     expect(ctrRow?.amount).toBe(3400);
     expect(ctrKpi?.value).toBe(3400);
-    expect(netRow?.amount).toBe(-1000);
-    expect(netKpi?.value).toBe(-1000);
+    expect(netRow?.amount).toBe(-100);
+    expect(netKpi?.value).toBe(-100);
     expect(cashRow?.amount).toBe(900);
   });
 });

@@ -1,6 +1,6 @@
 import * as React from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { Banknote, Lock, RotateCcw, UserSearch } from 'lucide-react';
+import { Banknote, Lock, PencilLine, RotateCcw, UserSearch } from 'lucide-react';
 import { DEFAULT_PAGE_SIZE, PaginatedResult, PERMISSIONS } from '@edu-center/shared';
 import {
   Badge,
@@ -22,6 +22,7 @@ import {
 } from '../finance.types';
 import { ReversePaymentConfirmModal, ReversePaymentTarget } from '../modals/reverse-payment-confirm-modal';
 import { CollectPaymentModal } from '../modals/collect-payment-modal';
+import { OverrideStudentDueModal } from '../modals/override-student-due-modal';
 
 interface StudentBillingTabProps {
   yearMonth: string;
@@ -68,6 +69,8 @@ export function StudentBillingTab({
 
   const [collectOpen, setCollectOpen] = React.useState(false);
   const [selectedRecord, setSelectedRecord] =
+    React.useState<StudentMonthlyRecordRow | null>(null);
+  const [overrideDueRecord, setOverrideDueRecord] =
     React.useState<StudentMonthlyRecordRow | null>(null);
 
   React.useEffect(() => {
@@ -232,6 +235,18 @@ export function StudentBillingTab({
                 {r.isClosed ? 'متأخرات' : 'تحصيل'}
               </Button>
             )}
+            {canCollect && !r.isClosed && (
+              <Button
+                size="sm"
+                variant="outline"
+                className="h-8 gap-1 px-2 text-xs"
+                title="تعديل المبلغ المستحق لهذا الشهر فقط (مثلاً نص شهر)"
+                onClick={() => setOverrideDueRecord(r)}
+              >
+                <PencilLine className="h-3.5 w-3.5" />
+                <span className="hidden xl:inline">تعديل المستحق</span>
+              </Button>
+            )}
             {canCollect && r.totalPaid > 0 && (
               <Button
                 size="sm"
@@ -349,6 +364,11 @@ export function StudentBillingTab({
       />
 
       <ReversePaymentConfirmModal target={reverseTarget} onClose={() => setReverseTarget(null)} />
+
+      <OverrideStudentDueModal
+        record={overrideDueRecord}
+        onClose={() => setOverrideDueRecord(null)}
+      />
 
       <CollectPaymentModal
         open={collectOpen}

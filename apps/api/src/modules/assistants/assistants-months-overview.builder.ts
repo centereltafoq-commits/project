@@ -27,6 +27,7 @@ export interface AssistantMonthlyBreakdownResult {
     isLocked: boolean;
   }>;
   baseGlobalDue: number;
+  baseGlobalBreakdown?: string | null;
   totalDues: number;
   totalPayouts: number;
   remainingBalance: number;
@@ -86,6 +87,10 @@ export function computeAssistantMonthlyBreakdown(params: {
   sessionCounts: Array<{ groupId: string; executedCount: number; executedMinutes?: number }>;
   attendanceCounts: Array<{ groupId: string; presentEntries: number }>;
   groupCollectedRevenue?: Array<{ groupId: string; collectedSum: string | number }>;
+  groupPaidStudents?: Array<{ groupId: string; paidStudentsCount: number }>;
+  centerPaidStudentsCount?: number;
+  centerEnrolledStudentsCount?: number;
+  centerAttendancesCount?: number;
 }): AssistantMonthlyBreakdownResult {
   const {
     yearMonth,
@@ -97,6 +102,10 @@ export function computeAssistantMonthlyBreakdown(params: {
     sessionCounts,
     attendanceCounts,
     groupCollectedRevenue,
+    groupPaidStudents,
+    centerPaidStudentsCount,
+    centerEnrolledStudentsCount,
+    centerAttendancesCount,
   } = params;
 
   const execByGroup = new Map(sessionCounts.map((s) => [s.groupId, Number(s.executedCount || 0)]));
@@ -110,12 +119,27 @@ export function computeAssistantMonthlyBreakdown(params: {
   const collectedByGroup = new Map(
     (groupCollectedRevenue ?? []).map((r) => [r.groupId, round2(Number(r.collectedSum || 0))]),
   );
+  const hasPaidStudentsSource = Array.isArray(groupPaidStudents);
+  const paidStudentsByGroup = new Map(
+    (groupPaidStudents ?? []).map((r) => [r.groupId, Math.max(0, Math.trunc(Number(r.paidStudentsCount || 0)))]),
+  );
   const storedByGroup = new Map(storedDues.filter((d) => d.groupId).map((d) => [d.groupId!, d]));
 
   const groupDues = linkedGroups.map((grp) => {
     const sessionsCount = execByGroup.get(grp.groupId) ?? 0;
+    const method = (grp.overrideCalculationMethod ||
+      assistant.calculationMethod) as AssistantCalculationMethod;
+    const paidCount = paidStudentsByGroup.get(grp.groupId) ?? 0;
     const stored = storedByGroup.get(grp.groupId);
-    if (stored && (stored.isLocked || stored.sessionsCount === sessionsCount)) {
+    const isStoredFresh =
+      stored &&
+      (stored.isLocked ||
+        (stored.calculationMethod === method &&
+          stored.sessionsCount === sessionsCount &&
+          (method !== AssistantCalculationMethod.PER_PAID_STUDENT ||
+            !hasPaidStudentsSource ||
+            stored.studentsCount === paidCount)));
+    if (isStoredFresh) {
       return {
         groupId: grp.groupId,
         groupName: grp.groupName,
@@ -128,17 +152,20 @@ export function computeAssistantMonthlyBreakdown(params: {
       };
     }
 
-    const method = (grp.overrideCalculationMethod ||
-      assistant.calculationMethod) as AssistantCalculationMethod;
     const rate = Number(grp.overrideRateValue ?? assistant.rateValue ?? 0);
     const hoursCount = hoursByGroup.get(grp.groupId) ?? sessionsCount * 2;
-    const studentsCount = Number(grp.activeStudentsCount || 0);
+    const studentsCount =
+      method === AssistantCalculationMethod.PER_PAID_STUDENT
+        ? paidCount
+        : Number(grp.activeStudentsCount || 0);
     const presentEntries = presentByGroup.get(grp.groupId) ?? 0;
     const sessionPrice = Number(grp.calculatedSessionPrice || 0);
 
     let amount = 0;
     if (method === AssistantCalculationMethod.FIXED_PER_STUDENT) {
       amount = studentsCount * rate;
+    } else if (method === AssistantCalculationMethod.PER_PAID_STUDENT) {
+      amount = paidCount * rate;
     } else if (method === AssistantCalculationMethod.PER_ATTENDING_STUDENT) {
       amount = presentEntries * rate;
     } else if (method === AssistantCalculationMethod.FIXED_PER_SESSION) {
@@ -176,13 +203,64 @@ export function computeAssistantMonthlyBreakdown(params: {
     linkedGroups.length === 0 ||
     linkedGroups.some((g) => !g.overrideCalculationMethod && g.overrideRateValue === null);
 
-  const baseGlobalDue = globalStoredDue
-    ? Number(globalStoredDue.amount)
-    : (assistant.calculationMethod === AssistantCalculationMethod.FIXED_MONTHLY ||
-          assistant.calculationMethod === AssistantCalculationMethod.CUSTOM_AGREEMENT) &&
-        hasNonOverriddenOrNoLinks
-      ? Number(assistant.rateValue || 0)
-      : 0;
+  let baseGlobalDue = 0;
+  let baseGlobalBreakdown: string | null = null;
+  if (globalStoredDue?.isLocked) {
+    baseGlobalDue = Number(globalStoredDue.amount);
+    baseGlobalBreakdown = globalStoredDue.calculationBreakdown ?? null;
+  } else if (
+    assistant.calculationMethod === AssistantCalculationMethod.FIXED_PER_STUDENT &&
+    linkedGroups.length === 0
+  ) {
+    const rate = round2(Number(assistant.rateValue || 0));
+    if (centerEnrolledStudentsCount !== undefined) {
+      const cleanEnrolled = Math.max(0, Math.trunc(centerEnrolledStudentsCount));
+      baseGlobalDue = round2(rate * cleanEnrolled);
+      baseGlobalBreakdown = `${rate} ج.م × ${cleanEnrolled} طالب/اشتراك نشط على مستوى السنتر`;
+    } else if (globalStoredDue) {
+      baseGlobalDue = Number(globalStoredDue.amount);
+      baseGlobalBreakdown = globalStoredDue.calculationBreakdown ?? null;
+    }
+  } else if (
+    assistant.calculationMethod === AssistantCalculationMethod.PER_PAID_STUDENT &&
+    linkedGroups.length === 0
+  ) {
+    const rate = round2(Number(assistant.rateValue || 0));
+    if (centerPaidStudentsCount !== undefined) {
+      const cleanPaid = Math.max(0, Math.trunc(centerPaidStudentsCount));
+      baseGlobalDue = round2(rate * cleanPaid);
+      baseGlobalBreakdown = `${rate} ج.م × ${cleanPaid} طالب/اشتراك مسدّد على مستوى السنتر`;
+    } else if (globalStoredDue) {
+      baseGlobalDue = Number(globalStoredDue.amount);
+      baseGlobalBreakdown = globalStoredDue.calculationBreakdown ?? null;
+    }
+  } else if (
+    assistant.calculationMethod === AssistantCalculationMethod.PER_ATTENDING_STUDENT &&
+    linkedGroups.length === 0
+  ) {
+    const rate = round2(Number(assistant.rateValue || 0));
+    if (centerAttendancesCount !== undefined) {
+      const cleanAttendances = Math.max(0, Math.trunc(centerAttendancesCount));
+      baseGlobalDue = round2(rate * cleanAttendances);
+      baseGlobalBreakdown = `${rate} ج.م × ${cleanAttendances} حضور طالب فعلي على مستوى السنتر`;
+    } else if (globalStoredDue) {
+      baseGlobalDue = Number(globalStoredDue.amount);
+      baseGlobalBreakdown = globalStoredDue.calculationBreakdown ?? null;
+    }
+  } else if (globalStoredDue) {
+    baseGlobalDue = Number(globalStoredDue.amount);
+    baseGlobalBreakdown = globalStoredDue.calculationBreakdown ?? null;
+  } else if (
+    (assistant.calculationMethod === AssistantCalculationMethod.FIXED_MONTHLY ||
+      assistant.calculationMethod === AssistantCalculationMethod.CUSTOM_AGREEMENT) &&
+    hasNonOverriddenOrNoLinks
+  ) {
+    baseGlobalDue = round2(Number(assistant.rateValue || 0));
+    baseGlobalBreakdown =
+      assistant.calculationMethod === AssistantCalculationMethod.FIXED_MONTHLY
+        ? `مرتب شهري ثابت (${baseGlobalDue} ج.م)`
+        : `اتفاق مخصص (${baseGlobalDue} ج.م)`;
+  }
 
   const liveTotalDues = round2(groupDues.reduce((s, d) => s + d.amount, 0) + baseGlobalDue);
   const monthPayoutsTotal = round2(
@@ -202,6 +280,7 @@ export function computeAssistantMonthlyBreakdown(params: {
   return {
     groupDues,
     baseGlobalDue,
+    baseGlobalBreakdown,
     totalDues,
     totalPayouts,
     remainingBalance,
@@ -245,6 +324,20 @@ export function collectAssistantYearMonths(params: {
   }
   for (const s of params.bundle.allSessionCounts ?? []) {
     addIfValid(s.yearMonth);
+  }
+  for (const p of params.bundle.allGroupPaidStudents ?? []) {
+    addIfValid(p.yearMonth);
+  }
+  if ((params.bundle.linkedGroups?.length ?? 0) === 0) {
+    for (const c of params.bundle.allCenterPaidStudents ?? []) {
+      addIfValid(c.yearMonth);
+    }
+    for (const e of params.bundle.allCenterEnrolledStudents ?? []) {
+      addIfValid(e.yearMonth);
+    }
+    for (const a of params.bundle.allCenterAttendances ?? []) {
+      addIfValid(a.yearMonth);
+    }
   }
 
   const currentIdx = toMonthIndex(currentYm);
@@ -331,6 +424,26 @@ export function buildAssistantMonthsOverview(params: {
       : ym === requestedYearMonth && bundle.groupCollectedRevenue
         ? bundle.groupCollectedRevenue
         : undefined;
+    const groupPaidStudents = bundle.allGroupPaidStudents
+      ? bundle.allGroupPaidStudents.filter((r) => r.yearMonth === ym)
+      : ym === requestedYearMonth && bundle.groupPaidStudents
+        ? bundle.groupPaidStudents
+        : undefined;
+    const centerPaidStudentsCount = bundle.allCenterPaidStudents
+      ? (bundle.allCenterPaidStudents.find((r) => r.yearMonth === ym)?.paidStudentsCount ?? 0)
+      : ym === requestedYearMonth
+        ? bundle.centerPaidStudentsCount
+        : undefined;
+    const centerEnrolledStudentsCount = bundle.allCenterEnrolledStudents
+      ? (bundle.allCenterEnrolledStudents.find((r) => r.yearMonth === ym)?.enrolledStudentsCount ?? 0)
+      : ym === requestedYearMonth
+        ? bundle.centerEnrolledStudentsCount
+        : undefined;
+    const centerAttendancesCount = bundle.allCenterAttendances
+      ? (bundle.allCenterAttendances.find((r) => r.yearMonth === ym)?.presentEntries ?? 0)
+      : ym === requestedYearMonth
+        ? bundle.centerAttendancesCount
+        : undefined;
 
     const breakdown = computeAssistantMonthlyBreakdown({
       yearMonth: ym,
@@ -342,6 +455,10 @@ export function buildAssistantMonthsOverview(params: {
       sessionCounts,
       attendanceCounts,
       groupCollectedRevenue,
+      groupPaidStudents,
+      centerPaidStudentsCount,
+      centerEnrolledStudentsCount,
+      centerAttendancesCount,
     });
 
     return {

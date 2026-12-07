@@ -25,6 +25,8 @@ const MOCK_SUMMARY: DashboardSummaryData = {
   todayDate: '2026-11-13',
   totalStudents: 120,
   activeStudents: 108,
+  monthlyActiveStudentsCount: 108,
+  monthlyActiveEnrollmentsCount: 124,
   teachersCount: 14,
   assistantsCount: 6,
   groupsCount: 24,
@@ -247,6 +249,8 @@ describe('DashboardPage Bento Executive UX', () => {
 
     // Paid/unpaid student & group counts & daily/teacher figures appear clearly at top
     expect(screen.getByText('إجمالي التحصيل اليومي للسنتر')).toBeInTheDocument();
+    expect(screen.getByText('إجمالي طلاب نوفمبر 2026')).toBeInTheDocument();
+    expect(screen.getByText('124 اشتراك فعّال في 24 مجموعة')).toBeInTheDocument();
     expect(screen.getByText('4,250 ج.م')).toBeInTheDocument();
     expect(screen.getByText('11 إيصال تحصيل مسجل اليوم')).toBeInTheDocument();
     expect(screen.getByText('85')).toBeInTheDocument();
@@ -340,7 +344,7 @@ describe('DashboardPage Bento Executive UX', () => {
       expect(screen.getByText('الجانب الدائن: الإيرادات والتحصيل')).toBeInTheDocument();
       expect(screen.getByText('الجانب المدين: الالتزامات والمصروفات')).toBeInTheDocument();
       expect(
-        screen.getByText(/نصيب السنتر \(من المحصّل الفعلي\) - مستحقات المساعدين - المصروفات التشغيلية/i),
+        screen.getByText(/نصيب السنتر \(من المحصّل الفعلي\) - المنصرف الفعلي للمساعدين - المصروفات التشغيلية/i),
       ).toBeInTheDocument();
     });
 

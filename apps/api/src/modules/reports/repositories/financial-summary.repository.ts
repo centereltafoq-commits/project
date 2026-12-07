@@ -95,7 +95,8 @@ export class FinancialSummaryRepository {
 
     const expByCat = new Map(expCategoriesRows.map((e) => [e.category, Number(e.amount)]));
     const totalExpenses = Array.from(expByCat.values()).reduce((a, b) => a + b, 0);
-    const netCenterResult = Number((centerShare - assistantDuesSum - totalExpenses).toFixed(2));
+    // تُخصم صرفيات المساعدين الفعلية فقط (عند الصرف) من نصيب السنتر
+    const netCenterResult = Number((centerShare - assistantPaid - totalExpenses).toFixed(2));
     const netCashFlow = calendarCashFlow.netCashFlow;
 
     const expenseRows = Object.values(ExpenseCategory).map((cat) => ({
@@ -114,10 +115,10 @@ export class FinancialSummaryRepository {
       { id: 'rev-rec', sectionAr: 'الإيرادات والتحصيل', lineItemAr: 'متأخرات ومديونيات الطلاب المتبقية', amount: totalReceivables, rowKind: 'SUBTOTAL', notes: 'مستحقات لم تُحصّل بعد (لا تدخل في نصيب المدرس أو السنتر حتى يتم تحصيلها)' },
       { id: 'split-tch', sectionAr: 'توزيع أنصبة المجموعات (على المحصّل الفعلي)', lineItemAr: 'نصيب المدرسين المستحق (من المحصّل الفعلي)', amount: teacherShare, rowKind: 'DEDUCTION', notes: `محسوب على المبالغ التي دخلت الخزينة فعلياً — المنصرف الفعلي للمدرسين: ${teacherPaid} ج.م` },
       { id: 'split-ctr', sectionAr: 'توزيع أنصبة المجموعات (على المحصّل الفعلي)', lineItemAr: 'مستحقات السنتر (من المحصّل الفعلي)', amount: centerShare, rowKind: 'SUBTOTAL', notes: 'نصيب السنتر من المبالغ المحصّلة فعلياً بالمجموعات' },
-      { id: 'ast-dues', sectionAr: 'مستحقات المساعدين', lineItemAr: 'إجمالي مستحقات المساعدين', amount: assistantDuesSum, rowKind: 'DEDUCTION', notes: `تُخصم من مستحقات السنتر — المنصرف الفعلي: ${assistantPaid} ج.م` },
+      { id: 'ast-dues', sectionAr: 'صرفيات ومستحقات المساعدين', lineItemAr: 'المنصرف الفعلي للمساعدين', amount: assistantPaid, rowKind: 'DEDUCTION', notes: `يُخصم من مستحقات السنتر عند الصرف الفعلي فقط — إجمالي المستحق المحسوب: ${assistantDuesSum} ج.م` },
       ...expenseRows,
       { id: 'exp-total', sectionAr: 'إجمالي المصروفات', lineItemAr: 'مجموع المصروفات التشغيلية للشهر', amount: totalExpenses, rowKind: 'SUBTOTAL', notes: 'تُخصم من مستحقات السنتر لحساب صافي الربح' },
-      { id: 'net-acc', sectionAr: 'صافي النتيجة', lineItemAr: 'صافي ربح السنتر', amount: netCenterResult, rowKind: 'NET', notes: 'مستحقات السنتر (من المحصّل الفعلي) - المصروفات التشغيلية - مستحقات المساعدين' },
+      { id: 'net-acc', sectionAr: 'صافي النتيجة', lineItemAr: 'صافي ربح السنتر', amount: netCenterResult, rowKind: 'NET', notes: 'مستحقات السنتر (من المحصّل الفعلي) - المصروفات التشغيلية - المنصرف الفعلي للمساعدين' },
       { id: 'net-cash', sectionAr: 'صافي النتيجة', lineItemAr: 'صافي التدفق النقدي الفعلي بالخزينة', amount: netCashFlow, rowKind: 'NET', notes: 'التحصيل والمنصرف خلال أيام الشهر حسب تاريخ الحركة' },
     ];
 

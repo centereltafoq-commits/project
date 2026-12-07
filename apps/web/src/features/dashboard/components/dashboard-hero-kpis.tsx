@@ -68,6 +68,10 @@ export function DashboardHeroKpis({ data }: DashboardHeroKpisProps) {
     data.todayAttendance.excused;
 
   const isProfitable = data.netCenterResult >= 0;
+  const monthLabelAr = formatYearMonthAr(data.yearMonth);
+  const monthlyActiveStudents =
+    data.monthlyActiveStudentsCount ?? paymentStats.totalBilledStudentsCount;
+  const monthlyActiveEnrollments = data.monthlyActiveEnrollmentsCount ?? 0;
 
   // عرض غير مالي للموظفين بدون صلاحية التحصيل أو أرباح السنتر
   if (!canViewCollections) {
@@ -177,7 +181,11 @@ export function DashboardHeroKpis({ data }: DashboardHeroKpisProps) {
             </div>
           </div>
           <div className="mt-3 flex items-center justify-between border-t border-border/60 pt-2 text-[11px] text-muted-foreground">
-            <span>{data.groupsCount} مجموعة نشطة</span>
+            <span className="truncate">
+              {monthlyActiveStudents > 0
+                ? `${monthlyActiveStudents.toLocaleString('en-US')} طالب نشط في ${monthLabelAr}`
+                : `${data.groupsCount} مجموعة نشطة`}
+            </span>
             {canViewStudents && (
               <Link to="/students" className="font-bold text-primary hover:underline shrink-0">
                 الطلاب
@@ -191,58 +199,95 @@ export function DashboardHeroKpis({ data }: DashboardHeroKpisProps) {
 
   const todayPaymentsCount = data.todayPaymentsCount ?? 0;
   const isDifferentCalendarMonth = data.yearMonth !== data.todayDate.slice(0, 7);
-  const monthLabelAr = formatYearMonthAr(data.yearMonth);
 
   return (
     <div className="space-y-3">
-      {/* بطاقة إجمالي التحصيل اليومي للسنتر */}
-      <Card className="border-emerald-500/30 bg-gradient-to-l from-emerald-500/[0.06] via-card to-card p-4 shadow-sm">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex items-center gap-3">
-            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
-              <Banknote className="h-5 w-5" />
-            </div>
-            <div>
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="text-sm font-black text-foreground">
-                  إجمالي التحصيل اليومي للسنتر
-                </span>
-                <Badge variant="success" className="px-2 py-0.5 text-[11px]">
-                  اليوم {formatDateAr(data.todayDate)}
-                </Badge>
-                {isDifferentCalendarMonth && (
-                  <Badge variant="info" className="px-2 py-0.5 text-[11px]">
-                    عن {monthLabelAr} فقط
-                  </Badge>
-                )}
+      {/* الصف العلوي: التحصيل اليومي + إجمالي الطلاب النشطين بالمجموعات للشهر */}
+      <div className="grid grid-cols-1 gap-3.5 lg:grid-cols-12">
+        <Card className="border-emerald-500/30 bg-gradient-to-l from-emerald-500/[0.06] via-card to-card p-4 shadow-sm lg:col-span-8">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex items-center gap-3">
+              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
+                <Banknote className="h-5 w-5" />
               </div>
-              <p className="mt-0.5 text-xs text-muted-foreground">
-                {todayPaymentsCount > 0
-                  ? `${todayPaymentsCount.toLocaleString('en-US')} إيصال تحصيل مسجل اليوم${isDifferentCalendarMonth ? ` لحساب ${monthLabelAr}` : ''}`
-                  : `لم تُسجَّل إيصالات تحصيل اليوم${isDifferentCalendarMonth ? ` لحساب ${monthLabelAr}` : ''} بعد`}
-              </p>
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-sm font-black text-foreground">
+                    إجمالي التحصيل اليومي للسنتر
+                  </span>
+                  <Badge variant="success" className="px-2 py-0.5 text-[11px]">
+                    اليوم {formatDateAr(data.todayDate)}
+                  </Badge>
+                  {isDifferentCalendarMonth && (
+                    <Badge variant="info" className="px-2 py-0.5 text-[11px]">
+                      عن {monthLabelAr} فقط
+                    </Badge>
+                  )}
+                </div>
+                <p className="mt-0.5 text-xs text-muted-foreground">
+                  {todayPaymentsCount > 0
+                    ? `${todayPaymentsCount.toLocaleString('en-US')} إيصال تحصيل مسجل اليوم${isDifferentCalendarMonth ? ` لحساب ${monthLabelAr}` : ''}`
+                    : `لم تُسجَّل إيصالات تحصيل اليوم${isDifferentCalendarMonth ? ` لحساب ${monthLabelAr}` : ''} بعد`}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-4 sm:justify-end">
+              <div className="text-right sm:text-left">
+                <span className="text-[11px] font-semibold text-muted-foreground block">
+                  المحصّل اليوم
+                </span>
+                <p className="text-2xl font-black tracking-tight text-emerald-600 dark:text-emerald-400 tabular-nums">
+                  {formatCurrency(data.todayCollectedPayments ?? 0)}
+                </p>
+              </div>
+
+              <Link
+                to={`/finance?tab=payments-history&yearMonth=${data.yearMonth}`}
+                className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-1.5 text-xs font-bold text-emerald-700 transition-colors hover:bg-emerald-500/20 dark:text-emerald-300"
+              >
+                سجل الإيصالات
+              </Link>
             </div>
           </div>
+        </Card>
 
-          <div className="flex flex-wrap items-center justify-between gap-4 sm:justify-end">
-            <div className="text-right sm:text-left">
-              <span className="text-[11px] font-semibold text-muted-foreground block">
-                المحصّل اليوم
-              </span>
-              <p className="text-2xl font-black tracking-tight text-emerald-600 dark:text-emerald-400 tabular-nums">
-                {formatCurrency(data.todayCollectedPayments ?? 0)}
+        <Card className="border-sky-500/30 bg-gradient-to-l from-sky-500/[0.06] via-card to-card p-4 shadow-sm lg:col-span-4">
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0 space-y-1">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-xs font-extrabold text-sky-800 dark:text-sky-300">
+                  إجمالي طلاب {monthLabelAr}
+                </span>
+                <Badge variant="info" className="px-1.5 py-0 text-[10px]">
+                  نشط بالمجموعات
+                </Badge>
+              </div>
+              <p className="text-2xl font-black tracking-tight text-sky-700 dark:text-sky-300 tabular-nums">
+                {monthlyActiveStudents.toLocaleString('en-US')}{' '}
+                <span className="text-sm font-bold text-sky-700/80 dark:text-sky-300/80">
+                  طالب نشط
+                </span>
               </p>
             </div>
-
-            <Link
-              to={`/finance?tab=payments-history&yearMonth=${data.yearMonth}`}
-              className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-1.5 text-xs font-bold text-emerald-700 transition-colors hover:bg-emerald-500/20 dark:text-emerald-300"
-            >
-              سجل الإيصالات
-            </Link>
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-sky-500/15 text-sky-600 dark:text-sky-400">
+              <GraduationCap className="h-5 w-5" />
+            </div>
           </div>
-        </div>
-      </Card>
+          <div className="mt-2.5 flex items-center justify-between border-t border-sky-500/15 pt-2 text-[11px] text-muted-foreground">
+            <span className="truncate">
+              {monthlyActiveEnrollments > 0
+                ? `${monthlyActiveEnrollments.toLocaleString('en-US')} اشتراك فعّال في ${paymentStats.totalBilledGroupsCount.toLocaleString('en-US')} مجموعة`
+                : `في ${paymentStats.totalBilledGroupsCount.toLocaleString('en-US')} مجموعة نشطة`}
+            </span>
+            {canViewStudents && (
+              <Link to="/students" className="font-bold text-primary hover:underline shrink-0">
+                الطلاب
+              </Link>
+            )}
+          </div>
+        </Card>
+      </div>
 
       {/* الصف الرئيسي: 4 مؤشرات أساسية لحالة سداد الطلاب والمجموعات للشهر */}
       <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-4">

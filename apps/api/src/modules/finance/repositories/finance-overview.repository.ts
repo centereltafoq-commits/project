@@ -201,8 +201,9 @@ export class FinanceOverviewRepository {
     // مستحقات السنتر = إجمالي نصيب السنتر من اشتراكات الطلاب بالمجموعات
     const centerDues = roundMoney(parseMoney(teacherDuesAgg?.totalCenterShare));
     const netCenterProfit = centerDues;
+    // صافي ربح السنتر = مستحقات السنتر - المنصرف الفعلي للمساعدين (عند الصرف فقط) - المصروفات التشغيلية
     const netProfitAfterExpenses = roundMoney(
-      centerDues - assistantTotalDues - totalExpenses,
+      centerDues - assistantTotalPaidOut - totalExpenses,
     );
     const { netCashFlow } = await fetchCalendarCashFlow(executor, yearMonth, Boolean(tx));
 

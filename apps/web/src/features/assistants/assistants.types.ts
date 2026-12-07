@@ -93,6 +93,7 @@ export interface AssistantProfileData {
       isLocked: boolean;
     }>;
     baseGlobalDue: number;
+    baseGlobalBreakdown?: string | null;
     totalDues: number;
     totalPayouts: number;
     remainingBalance: number;
@@ -110,11 +111,13 @@ export interface AssistantProfileData {
 }
 
 export const ASSISTANT_CALC_METHOD_LABELS: Record<AssistantCalculationMethod, string> = {
-  [AssistantCalculationMethod.FIXED_PER_STUDENT]: 'مبلغ ثابت عن كل طالب مشترك',
+  [AssistantCalculationMethod.FIXED_PER_STUDENT]: 'مبلغ ثابت عن كل طالب نشط (مشترك)',
+  [AssistantCalculationMethod.PER_PAID_STUDENT]: 'مبلغ ثابت عن كل اشتراك مجموعة مسدّد (تحصيل)',
   [AssistantCalculationMethod.PER_ATTENDING_STUDENT]: 'مبلغ عن كل طالب حاضر بالحصة',
   [AssistantCalculationMethod.FIXED_PER_SESSION]: 'مبلغ ثابت عن كل حصة منفذة',
   [AssistantCalculationMethod.HOURLY]: 'أجر بالساعة التدريسية',
   [AssistantCalculationMethod.FIXED_MONTHLY]: 'راتب / مبلغ شهري ثابت',
+  [AssistantCalculationMethod.DYNAMIC_MONTHLY]: 'راتب شهري متغير (يُحدد لكل شهر)',
   [AssistantCalculationMethod.SESSION_COMMISSION_PERCENT]: 'نسبة مئوية من إيراد الحصص (%)',
   [AssistantCalculationMethod.CUSTOM_AGREEMENT]: 'اتفاق مخصص (صيغة خاصة)',
 };

@@ -187,6 +187,7 @@ export class AssistantsService {
         monthlyBreakdown: {
           groupDues: [],
           baseGlobalDue: 0,
+          baseGlobalBreakdown: null,
           totalDues: 0,
           totalPayouts: 0,
           remainingBalance: 0,
@@ -206,6 +207,10 @@ export class AssistantsService {
       sessionCounts: bundle.sessionCounts,
       attendanceCounts: bundle.attendanceCounts,
       groupCollectedRevenue: bundle.groupCollectedRevenue,
+      groupPaidStudents: bundle.groupPaidStudents,
+      centerPaidStudentsCount: bundle.centerPaidStudentsCount,
+      centerEnrolledStudentsCount: bundle.centerEnrolledStudentsCount,
+      centerAttendancesCount: bundle.centerAttendancesCount,
     });
 
     return {

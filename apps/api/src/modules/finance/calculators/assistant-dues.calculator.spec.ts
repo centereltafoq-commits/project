@@ -7,6 +7,7 @@ describe('calculateAssistantDues', () => {
     executedSessionsRevenue: 4500,
     executedSessionsCount: 8,
     enrolledStudentsCount: 25,
+    paidStudentsCount: 19,
     totalAttendancesCount: 180,
   };
 
@@ -61,6 +62,17 @@ describe('calculateAssistantDues', () => {
     });
     expect(perAttending.amount).toBe(630); // 3.5 * 180 attendances
     expect(perAttending.studentsCount).toBe(180);
+
+    const perPaid = calculateAssistantDues({
+      assistant: {
+        calculationMethod: AssistantCalculationMethod.PER_PAID_STUDENT,
+        rateValue: 5,
+      },
+      metrics: baseMetrics,
+    });
+    expect(perPaid.amount).toBe(95); // 5 * 19 paid students
+    expect(perPaid.studentsCount).toBe(19);
+    expect(perPaid.calculationBreakdown).toContain('19 طالب مسدّد');
 
     const fixedMonthly = calculateAssistantDues({
       assistant: {

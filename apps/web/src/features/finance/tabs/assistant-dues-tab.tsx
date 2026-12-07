@@ -1,6 +1,6 @@
 import * as React from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { HandCoins, History, Lock, Plus, RotateCcw } from 'lucide-react';
+import { HandCoins, History, Lock, PencilLine, Plus, RotateCcw } from 'lucide-react';
 import { DEFAULT_PAGE_SIZE, PaginatedResult, PERMISSIONS } from '@edu-center/shared';
 import {
   Badge,
@@ -18,6 +18,7 @@ import {
   FinanceLookups,
 } from '../finance.types';
 import { PayoutModal, PayoutTargetPreset } from '../modals/payout-modal';
+import { OverrideAssistantDueModal } from '../modals/override-assistant-due-modal';
 import { PayoutsSubtable } from './payouts-subtable';
 
 interface AssistantDuesTabProps {
@@ -44,6 +45,8 @@ export function AssistantDuesTab({
 
   const [payoutOpen, setPayoutOpen] = React.useState(false);
   const [preset, setPreset] = React.useState<PayoutTargetPreset | null>(null);
+  const [overrideDueRecord, setOverrideDueRecord] =
+    React.useState<AssistantMonthlyRecordRow | null>(null);
 
   React.useEffect(() => {
     setPage(1);
@@ -145,7 +148,19 @@ export function AssistantDuesTab({
         header: 'إجراءات',
         className: 'whitespace-nowrap text-left pl-4',
         render: (r) => (
-          <div className="flex items-center justify-end" onClick={(e) => e.stopPropagation()}>
+          <div className="flex items-center justify-end gap-1.5" onClick={(e) => e.stopPropagation()}>
+            {!r.isClosed && (
+              <Button
+                size="sm"
+                variant="outline"
+                className="h-8 gap-1 px-2 text-xs font-semibold"
+                title="تحديد أو تعديل راتب ومستحق هذا الشهر فقط"
+                onClick={() => setOverrideDueRecord(r)}
+              >
+                <PencilLine className="h-3.5 w-3.5" />
+                تحديد راتب الشهر
+              </Button>
+            )}
             <Button
               size="sm"
               className="h-8 gap-1 px-2.5 text-xs font-semibold"
@@ -259,6 +274,11 @@ export function AssistantDuesTab({
           filters={toolbarFilters}
         />
       )}
+
+      <OverrideAssistantDueModal
+        record={overrideDueRecord}
+        onClose={() => setOverrideDueRecord(null)}
+      />
 
       <PayoutModal
         mode="assistant"

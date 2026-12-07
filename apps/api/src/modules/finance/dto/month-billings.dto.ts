@@ -3,11 +3,13 @@ import {
   ArrayMinSize,
   IsArray,
   IsBoolean,
+  IsNumber,
   IsOptional,
   IsString,
   IsUUID,
   Matches,
   MaxLength,
+  Min,
 } from 'class-validator';
 
 export class ActivateGroupMonthDto {
@@ -78,5 +80,48 @@ export class StopStudentMonthsDto {
   @IsOptional()
   @IsString()
   @MaxLength(500)
+  notes?: string;
+}
+
+export class OverrideStudentMonthDueDto {
+  @IsUUID('4', { message: 'معرف الطالب غير صالح' })
+  studentId!: string;
+
+  @IsUUID('4', { message: 'معرف المجموعة غير صالح' })
+  groupId!: string;
+
+  @IsString()
+  @Matches(/^\d{4}-(0[1-9]|1[0-2])$/, {
+    message: 'صيغة الشهر يجب أن تكون YYYY-MM مثل 2026-11',
+  })
+  yearMonth!: string;
+
+  @IsNumber({}, { message: 'قيمة المستحق يجب أن تكون رقماً صالحاً' })
+  @Min(0, { message: 'قيمة المستحق لا يمكن أن تكون سالبة' })
+  amount!: number;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(300)
+  notes?: string;
+}
+
+export class OverrideAssistantMonthDueDto {
+  @IsUUID('4', { message: 'معرف المساعد غير صالح' })
+  assistantId!: string;
+
+  @IsString()
+  @Matches(/^\d{4}-(0[1-9]|1[0-2])$/, {
+    message: 'صيغة الشهر يجب أن تكون YYYY-MM مثل 2026-11',
+  })
+  yearMonth!: string;
+
+  @IsNumber({}, { message: 'قيمة الراتب يجب أن تكون رقماً صالحاً' })
+  @Min(0, { message: 'قيمة الراتب لا يمكن أن تكون سالبة' })
+  amount!: number;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(300)
   notes?: string;
 }

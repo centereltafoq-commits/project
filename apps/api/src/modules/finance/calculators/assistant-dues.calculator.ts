@@ -16,6 +16,7 @@ export interface AssistantDuesMetricsInput {
   executedSessionsRevenue: number;
   executedSessionsCount: number;
   enrolledStudentsCount: number;
+  paidStudentsCount?: number;
   totalAttendancesCount: number;
   executedHoursCount?: number;
 }
@@ -86,6 +87,7 @@ export function calculateAssistantDues(
   const cleanRevenue = roundMoney(Math.max(0, metrics.executedSessionsRevenue));
   const sessionsCount = Math.max(0, Math.trunc(metrics.executedSessionsCount));
   const enrolledCount = Math.max(0, Math.trunc(metrics.enrolledStudentsCount));
+  const paidCount = Math.max(0, Math.trunc(metrics.paidStudentsCount ?? 0));
   const attendancesCount = Math.max(0, Math.trunc(metrics.totalAttendancesCount));
 
   let amount = 0;
@@ -124,6 +126,13 @@ export function calculateAssistantDues(
       break;
     }
 
+    case AssistantCalculationMethod.PER_PAID_STUDENT: {
+      studentsCount = paidCount;
+      amount = roundMoney(rateValue * paidCount);
+      calculationBreakdown = `${rateValue} ج.م × ${paidCount} طالب مسدّد`;
+      break;
+    }
+
     case AssistantCalculationMethod.PER_ATTENDING_STUDENT: {
       studentsCount = attendancesCount;
       amount = roundMoney(rateValue * attendancesCount);
@@ -134,6 +143,12 @@ export function calculateAssistantDues(
     case AssistantCalculationMethod.FIXED_MONTHLY: {
       amount = roundMoney(rateValue);
       calculationBreakdown = `مرتب شهري ثابت (${amount} ج.م)`;
+      break;
+    }
+
+    case AssistantCalculationMethod.DYNAMIC_MONTHLY: {
+      amount = 0;
+      calculationBreakdown = 'راتب شهري متغير — يُحدد يدوياً لكل شهر';
       break;
     }
 

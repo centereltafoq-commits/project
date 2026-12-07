@@ -165,6 +165,26 @@ export function AssistantFormModal({
             onChange={(e) => setForm({ ...form, rateValue: e.target.value })}
           />
         </div>
+        {form.calculationMethod === AssistantCalculationMethod.DYNAMIC_MONTHLY && (
+          <p className="rounded-xl border border-emerald-500/25 bg-emerald-500/5 px-3 py-2 text-xs text-muted-foreground">
+            لا يُضاف راتب تلقائي عند فتح أي شهر جديد؛ يمكنك تحديد راتب كل شهر على حدة من شاشة الحسابات ← مستحقات وصرفيات المساعدين ← «تحديد راتب الشهر»، ولا يُخصم من صافي ربح السنتر إلا عند الصرف الفعلي.
+          </p>
+        )}
+        {form.calculationMethod === AssistantCalculationMethod.FIXED_PER_STUDENT && (
+          <p className="rounded-xl border border-primary/20 bg-primary/5 px-3 py-2 text-xs text-muted-foreground">
+            يُحتسب تلقائياً بضرب القيمة في عدد الطلاب النشطين داخل مجموعات المساعد — وفي حال عدم ربط المساعد بمجموعات محددة، يُحتسب على إجمالي الطلاب/الاشتراكات النشطة على مستوى السنتر بالكامل بدون الحاجة لربط مجموعات.
+          </p>
+        )}
+        {form.calculationMethod === AssistantCalculationMethod.PER_PAID_STUDENT && (
+          <p className="rounded-xl border border-primary/20 bg-primary/5 px-3 py-2 text-xs text-muted-foreground">
+            يُحتسب تلقائياً بضرب القيمة في عدد الطلاب المسدّدين داخل مجموعات المساعد — وفي حال عدم ربط المساعد بمجموعات محددة، يُحتسب على إجمالي الاشتراكات المسدّدة على مستوى السنتر بالكامل بدون الحاجة لربط مجموعات.
+          </p>
+        )}
+        {form.calculationMethod === AssistantCalculationMethod.PER_ATTENDING_STUDENT && (
+          <p className="rounded-xl border border-amber-500/20 bg-amber-500/5 px-3 py-2 text-xs text-muted-foreground">
+            يُحتسب بضرب القيمة في سجلات الحضور الفعلية (حاضر) داخل مجموعات المساعد — أو على مستوى السنتر بالكامل في حال عدم ربطه بمجموعات محددة.
+          </p>
+        )}
         <Textarea
           label="شرح الاتفاق المالي / ملاحظات الاحتساب"
           value={form.customFormulaNote}
