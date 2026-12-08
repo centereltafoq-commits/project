@@ -222,6 +222,29 @@ export function QrScannerWorkspace() {
         return;
       }
 
+      if (data.student.status !== 'ACTIVE') {
+        if (soundEnabled) {
+          playQrBlockedAlarmSound({
+            soundId: alarmPrefs.soundId,
+            customAudioUrl: alarmPrefs.customAudioUrl,
+            volumePercent: alarmPrefs.volumePercent,
+          });
+        }
+        const statusLabel =
+          data.student.status === 'ARCHIVED'
+            ? 'مؤرشف'
+            : data.student.status === 'SUSPENDED'
+              ? 'موقوف مؤقتاً'
+              : data.student.status;
+        appendScanLog({
+          studentName: data.student.fullName,
+          studentCode: data.student.studentCode,
+          status: 'BLOCKED',
+          note: `ممنوع الحضور — حساب الطالب ${statusLabel}`,
+        });
+        return;
+      }
+
       if (data.paymentGate.isBlocked) {
         if (soundEnabled) {
           playQrBlockedAlarmSound({

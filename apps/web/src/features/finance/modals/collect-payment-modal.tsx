@@ -103,9 +103,11 @@ export function CollectPaymentModal({
   const [paymentDate, setPaymentDate] = React.useState(getTodayIsoDate());
   const [receiptNumber, setReceiptNumber] = React.useState('');
   const [notes, setNotes] = React.useState('');
+  const userEditedAmountRef = React.useRef(false);
 
   React.useEffect(() => {
     if (!open) return;
+    userEditedAmountRef.current = false;
     if (presetRecord) {
       setStudentId(presetRecord.studentId);
       setGroupId(presetRecord.groupId);
@@ -159,6 +161,7 @@ export function CollectPaymentModal({
     groupId || (!liveDues && isSameInitialMonth ? (presetRecord?.groupId || presetStudent?.groupId || '') : '');
 
   const handleSelectMonth = React.useCallback((nextMonth: string) => {
+    userEditedAmountRef.current = false;
     setTargetYearMonth(nextMonth);
     setGroupId('');
     setAmount('');
@@ -183,39 +186,46 @@ export function CollectPaymentModal({
     [liveDues?.monthsOverview],
   );
 
-  // When month or student changes and liveDues finishes loading, sync group & amount cleanly per group (never sum multiple groups)
+  // When month or student changes and liveDues finishes loading, sync group & amount cleanly
+  // without silently switching away from an explicitly chosen/preset group or overwriting user-typed amount
   React.useEffect(() => {
     if (!open || !liveDues || liveDues.yearMonth !== targetYearMonth) return;
 
-    if (unpaidGroupsInMonth.length === 0) {
-      if (groupId && !liveDues.monthlyBreakdown.some((g) => g.groupId === groupId)) {
-        setGroupId('');
+    const lockedGroupId =
+      groupId || (isSameInitialMonth ? (presetRecord?.groupId || presetStudent?.groupId || '') : '');
+
+    if (lockedGroupId) {
+      if (groupId !== lockedGroupId) {
+        setGroupId(lockedGroupId);
       }
-      setAmount('');
+      if (!userEditedAmountRef.current) {
+        const matchedLocked = liveDues.monthlyBreakdown.find((g) => g.groupId === lockedGroupId);
+        if (matchedLocked && matchedLocked.remaining > 0.009) {
+          setAmount(String(matchedLocked.remaining));
+        } else {
+          setAmount('');
+        }
+      }
+      return;
+    }
+
+    if (unpaidGroupsInMonth.length === 0) {
+      if (!userEditedAmountRef.current) {
+        setAmount('');
+      }
       return;
     }
 
     if (unpaidGroupsInMonth.length === 1) {
       const onlyGrp = unpaidGroupsInMonth[0]!;
-      if (groupId !== onlyGrp.groupId) {
-        setGroupId(onlyGrp.groupId);
+      setGroupId(onlyGrp.groupId);
+      if (!userEditedAmountRef.current) {
+        setAmount(String(onlyGrp.remaining));
       }
-      setAmount(String(onlyGrp.remaining));
       return;
     }
 
-    const activeGrpId = groupId || (isSameInitialMonth ? (presetRecord?.groupId || presetStudent?.groupId || '') : '');
-    const matched = activeGrpId
-      ? unpaidGroupsInMonth.find((g) => g.groupId === activeGrpId)
-      : undefined;
-
-    if (matched) {
-      if (groupId !== matched.groupId) {
-        setGroupId(matched.groupId);
-      }
-      setAmount(String(matched.remaining));
-    } else if (unpaidGroupsInMonth.length > 1) {
-      setGroupId('');
+    if (!userEditedAmountRef.current) {
       setAmount('');
     }
   }, [
@@ -392,6 +402,7 @@ export function CollectPaymentModal({
               placeholder="اختر الطالب..."
               value={studentId}
               onChange={(e) => {
+                userEditedAmountRef.current = false;
                 setStudentId(e.target.value);
                 setGroupId('');
                 setAmount('');
@@ -449,7 +460,10 @@ export function CollectPaymentModal({
                 liveGroupDue && liveGroupDue.remaining > 0.009 ? (
                   <button
                     type="button"
-                    onClick={() => setAmount(String(liveGroupDue.remaining))}
+                    onClick={() => {
+                      userEditedAmountRef.current = false;
+                      setAmount(String(liveGroupDue.remaining));
+                    }}
                     className="rounded-md bg-primary px-2 py-0.5 text-[11px] font-bold text-primary-foreground hover:bg-primary/90"
                   >
                     تعبئة متبقي المجموعة ({formatCurrency(liveGroupDue.remaining)})
@@ -509,6 +523,7 @@ export function CollectPaymentModal({
                             key={grp.groupId}
                             type="button"
                             onClick={() => {
+                              userEditedAmountRef.current = false;
                               setGroupId(grp.groupId);
                               if (grp.remaining > 0) {
                                 setAmount(String(grp.remaining));
@@ -594,7 +609,10 @@ export function CollectPaymentModal({
             required
             placeholder="مثال: 126"
             value={amount}
-            onChange={(e) => setAmount(e.target.value)}
+            onChange={(e) => {
+              userEditedAmountRef.current = true;
+              setAmount(e.target.value);
+            }}
           />
           <Select
             searchable

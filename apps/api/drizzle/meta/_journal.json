@@ -57,6 +57,13 @@
       "when": 1796565000000,
       "tag": "0007_accounting_movements_and_allocations",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1796690000000,
+      "tag": "0008_assistant_due_rate_snapshot",
+      "breakpoints": true
     }
   ]
 }

@@ -610,7 +610,7 @@ export const PAYLOAD_VALUE_TRANSLATIONS: Record<string, string> = {
   PER_ATTENDING_STUDENT: 'مبلغ لكل طالب حاضر',
   FIXED_PER_SESSION: 'مبلغ ثابت لكل حصة',
   HOURLY: 'بالساعة',
-  SESSION_COMMISSION_PERCENT: 'نسبة مئوية من الحصة',
+  SESSION_COMMISSION_PERCENT: 'نسبة مئوية من المحصّل الفعلي',
   FIXED_MONTHLY: 'راتب شهري ثابت',
   DYNAMIC_MONTHLY: 'راتب شهري متغير',
   RENT: 'إيجار',

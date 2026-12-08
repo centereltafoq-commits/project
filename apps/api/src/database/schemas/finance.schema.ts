@@ -161,6 +161,7 @@ export const assistantDues = pgTable(
     groupId: uuid('group_id').references(() => groups.id, { onDelete: 'set null' }),
     yearMonth: varchar('year_month', { length: 7 }).notNull(),
     calculationMethod: varchar('calculation_method', { length: 48 }).notNull(),
+    rateValueSnapshot: numeric('rate_value_snapshot', { precision: 12, scale: 2 }),
     sessionsCount: integer('sessions_count').default(0).notNull(),
     studentsCount: integer('students_count').default(0).notNull(),
     amount: numeric('amount', { precision: 12, scale: 2 }).default('0.00').notNull(),

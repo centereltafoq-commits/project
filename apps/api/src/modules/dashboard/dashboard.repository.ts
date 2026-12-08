@@ -254,18 +254,27 @@ export class DashboardRepository {
           : 0;
 
     let paidStudentsCount = 0;
+    let partialStudentsCount = 0;
+    let partialStudentsRemainingAmount = 0;
     let unpaidStudentsCount = 0;
     for (const row of studentPaymentRows) {
       const remaining = Number(row.remainingBalance ?? 0);
       const totalDue = Number(row.totalDue ?? 0);
       const totalPaid = Number(row.totalPaid ?? 0);
       if (remaining > 0) {
-        unpaidStudentsCount += 1;
+        if (totalPaid > 0) {
+          partialStudentsCount += 1;
+          partialStudentsRemainingAmount += remaining;
+        } else {
+          unpaidStudentsCount += 1;
+        }
       } else if (totalDue > 0 || totalPaid > 0) {
         paidStudentsCount += 1;
       }
     }
-    const totalBilledStudentsCount = paidStudentsCount + unpaidStudentsCount;
+    partialStudentsRemainingAmount = Number(partialStudentsRemainingAmount.toFixed(2));
+    const totalBilledStudentsCount =
+      paidStudentsCount + partialStudentsCount + unpaidStudentsCount;
     const monthlyActiveStudentsCount = totalBilledStudentsCount;
     const monthlyActiveEnrollmentsCount = Number(studentFinRow?.activeEnrollmentsCount ?? 0);
 
@@ -312,6 +321,8 @@ export class DashboardRepository {
       },
       monthlyPaymentStats: {
         paidStudentsCount,
+        partialStudentsCount,
+        partialStudentsRemainingAmount,
         unpaidStudentsCount,
         totalBilledStudentsCount,
         paidGroupsCount,

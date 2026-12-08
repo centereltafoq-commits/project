@@ -31,7 +31,7 @@ export const EXPENSE_CATEGORY_OPTIONS = Object.entries(EXPENSE_CATEGORY_LABELS).
 );
 
 export const ASSISTANT_METHOD_LABELS: Record<string, string> = {
-  [AssistantCalculationMethod.SESSION_COMMISSION_PERCENT]: 'عمولة % من إيراد الحصص',
+  [AssistantCalculationMethod.SESSION_COMMISSION_PERCENT]: 'عمولة % من المحصّل الفعلي',
   [AssistantCalculationMethod.FIXED_PER_SESSION]: 'مبلغ ثابت لكل حصة',
   [AssistantCalculationMethod.HOURLY]: 'سعر بالساعة',
   [AssistantCalculationMethod.FIXED_PER_STUDENT]: 'مبلغ ثابت لكل طالب نشط',

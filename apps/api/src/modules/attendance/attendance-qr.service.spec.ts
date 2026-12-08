@@ -280,4 +280,44 @@ describe('AttendanceQrService (Reception QR Scanner & Mandatory Payment Gate)', 
       service.lookupStudentByQr('UNKNOWN-999', '2026-11-14', actor),
     ).rejects.toThrow(NotFoundException);
   });
+
+  it('does not treat future-month subscriptions (e.g. Jan 2027) as overdue on Dec 8, 2026', async () => {
+    const gate = buildStudentPaymentGate(
+      [
+        {
+          yearMonth: '2026-12',
+          paymentStatus: 'PAID',
+          totalSessions: 4,
+          presentCount: 2,
+          absentCount: 0,
+          excusedCount: 0,
+          totalDue: 200,
+          totalPaid: 200,
+          remaining: 0,
+          groupsCount: 1,
+          paymentsCount: 1,
+          isClosed: false,
+        },
+        {
+          yearMonth: '2027-01',
+          paymentStatus: 'UNPAID',
+          totalSessions: 4,
+          presentCount: 0,
+          absentCount: 0,
+          excusedCount: 0,
+          totalDue: 200,
+          totalPaid: 0,
+          remaining: 200,
+          groupsCount: 1,
+          paymentsCount: 0,
+          isClosed: false,
+        },
+      ],
+      '2026-12',
+    );
+
+    expect(gate.isBlocked).toBe(false);
+    expect(gate.totalRemaining).toBe(0);
+    expect(gate.unpaidMonths).toHaveLength(0);
+  });
 });

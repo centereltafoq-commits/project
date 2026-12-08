@@ -68,7 +68,14 @@ function createMockDb(capturedPaymentWheres?: string[]) {
               return [{ totalBillableSessions: 40, totalPaidSessions: 30, totalUnpaidSessions: 10 }];
             }
             if (smrCall === 2) {
-              return [{ totalRevenue: '9000.00', totalReceivables: '1000.00' }];
+              return [{ totalRevenue: '9000.00', totalReceivables: '1000.00', activeEnrollmentsCount: 3 }];
+            }
+            if (smrCall === 3) {
+              return [
+                { studentId: 'stu-full', totalDue: '300.00', totalPaid: '300.00', remainingBalance: '0.00' },
+                { studentId: 'stu-partial', totalDue: '300.00', totalPaid: '150.00', remainingBalance: '150.00' },
+                { studentId: 'stu-unpaid', totalDue: '300.00', totalPaid: '0.00', remainingBalance: '300.00' },
+              ];
             }
             return [];
           }
@@ -123,6 +130,13 @@ describe('DashboardRepository - Center Net Profit', () => {
     expect(summary.totalAssistantPaidOut).toBe(1200);
     expect(summary.totalExpenses).toBe(1500);
     expect(summary.netCashFlow).toBe(1300);
+    expect(summary.monthlyPaymentStats).toMatchObject({
+      paidStudentsCount: 1,
+      partialStudentsCount: 1,
+      partialStudentsRemainingAmount: 150,
+      unpaidStudentsCount: 1,
+      totalBilledStudentsCount: 3,
+    });
   });
 
   it('includes cross-month arrears collected today when viewing the current month cash drawer', async () => {

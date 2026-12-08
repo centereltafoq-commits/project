@@ -27,7 +27,9 @@ describe('DashboardService - Financial Metrics Guarding', () => {
     },
     monthlyPaymentStats: {
       paidStudentsCount: 95,
-      unpaidStudentsCount: 25,
+      partialStudentsCount: 10,
+      partialStudentsRemainingAmount: 1500,
+      unpaidStudentsCount: 15,
       totalBilledStudentsCount: 120,
       paidGroupsCount: 14,
       unpaidGroupsCount: 6,
@@ -123,7 +125,9 @@ describe('DashboardService - Financial Metrics Guarding', () => {
     expect(res.totalStudents).toBe(150);
     expect(res.monthlyPaymentStats).toEqual({
       paidStudentsCount: 95,
-      unpaidStudentsCount: 25,
+      partialStudentsCount: 10,
+      partialStudentsRemainingAmount: 1500,
+      unpaidStudentsCount: 15,
       totalBilledStudentsCount: 120,
       paidGroupsCount: 14,
       unpaidGroupsCount: 6,
@@ -175,6 +179,8 @@ describe('DashboardService - Financial Metrics Guarding', () => {
     expect(res.monthlySessionsStats.collectionRateSessions).toBe(0);
     expect(res.monthlyPaymentStats).toEqual({
       paidStudentsCount: 0,
+      partialStudentsCount: 0,
+      partialStudentsRemainingAmount: 0,
       unpaidStudentsCount: 0,
       totalBilledStudentsCount: 0,
       paidGroupsCount: 0,

@@ -18,6 +18,7 @@ import {
 import { generateReferenceCode, parseMoney, roundMoney, toMoneyString } from '../utils/money.util';
 import { type FinanceTransaction, lockFinanceMonths } from './finance-month-lock.util';
 import { getReversalValues, MovementReversalInput } from './movement-reversal.util';
+import { reconcileClosedPaidAssistantDues } from './closed-paid-assistant-dues.util';
 import { adjustClosedStaffDues, postStaffAllocation } from './payment-staff-allocation.util';
 import { assertPaymentReversalDoesNotOverpayTeachers } from './payment-reversal-guard.util';
 
@@ -202,6 +203,9 @@ export class PaymentsRepository {
       }
 
       const groupIds = plannedAllocations.map((a) => a.groupId);
+      if (isClosedMonth) {
+        await reconcileClosedPaidAssistantDues(tx, input.yearMonth, groupIds);
+      }
       const groupInfoRows =
         groupIds.length > 0
           ? await tx
@@ -385,6 +389,10 @@ export class PaymentsRepository {
         });
       }
 
+      if (monthlyRows.some((record) => record.isClosed)) {
+        await reconcileClosedPaidAssistantDues(tx, input.yearMonth, [input.groupId]);
+      }
+
       return {
         groupId: group.id,
         groupName: group.name,
@@ -546,6 +554,7 @@ export class PaymentsRepository {
             studentCountChange: (exactPaidByGroup.get(allocation.groupId) ?? 0) <= 0 ? -1 : 0,
           });
         }
+        await reconcileClosedPaidAssistantDues(tx, payment.yearMonth, [...affectedGroupIds]);
       }
       await afterPost?.(tx, payment.yearMonth);
 

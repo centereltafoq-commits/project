@@ -98,7 +98,7 @@ export function calculateAssistantDues(
     case AssistantCalculationMethod.SESSION_COMMISSION_PERCENT: {
       const clampedRate = Math.min(100, Math.max(0, rateValue));
       amount = roundMoney((cleanRevenue * clampedRate) / 100);
-      calculationBreakdown = `عمولة ${clampedRate}% من إيراد الحصص المنفذة (${cleanRevenue} ج.م)`;
+      calculationBreakdown = `عمولة ${clampedRate}% من المحصّل الفعلي للمجموعة (${cleanRevenue} ج.م)`;
       break;
     }
 

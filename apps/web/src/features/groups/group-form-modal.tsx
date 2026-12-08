@@ -237,7 +237,11 @@ export function GroupFormModal({ open, onOpenChange, group }: GroupFormModalProp
       queryClient.invalidateQueries({ queryKey: ['student-profile'] });
       queryClient.invalidateQueries({ queryKey: ['teacher-profile'] });
       queryClient.invalidateQueries({ queryKey: ['assistant-profile'] });
-      if (group) queryClient.invalidateQueries({ queryKey: ['group-detail', group.id] });
+      if (group) {
+        queryClient.invalidateQueries({ queryKey: ['group-detail', group.id] });
+        queryClient.invalidateQueries({ queryKey: ['group-enrollments', group.id] });
+      }
+      queryClient.invalidateQueries({ queryKey: ['group-enrollments'] });
       const scheduleWarnings = (res?.data?.scheduleWarnings ?? []) as GroupSlotConcurrencyWarningItem[];
       if (scheduleWarnings.length > 0) {
         notify(scheduleWarnings[0]!.message, 'info');

@@ -11,6 +11,7 @@ import { CashflowReportsRepository } from '../reports/repositories/cashflow-repo
 import { FinancialSummaryRepository } from '../reports/repositories/financial-summary.repository';
 import { MonthlySettlementService } from './monthly-settlement.service';
 import { PaymentsService } from './payments.service';
+import { AssistantPayoutsRepository } from './repositories/assistant-payouts.repository';
 import { DailyLedgerRepository } from './repositories/daily-ledger.repository';
 import { lockFinanceMonths } from './repositories/finance-month-lock.util';
 import { FinanceOverviewRepository } from './repositories/finance-overview.repository';
@@ -207,6 +208,81 @@ accountingSuite('Accounting movements on PostgreSQL', () => {
       .toMatchObject({ amount: '40.00' });
     expect(await db.query.teacherPayouts.findFirst({ where: eq(schema.teacherPayouts.id, reversal.reversalId) }))
       .toMatchObject({ amount: '-40.00', reversesPayoutId: original.id });
+  });
+
+  it('adjusts locked per-paid assistant dues on the first late payment and its final reversal', async () => {
+    const yearMonth = '2026-02';
+    const [linked, global, fixed] = await db.insert(schema.assistants).values([
+      { assistantCode: 'LATE-LINKED', fullName: 'Linked', phone: '10', calculationMethod: 'PER_PAID_STUDENT', rateValue: '99.00' },
+      { assistantCode: 'LATE-GLOBAL', fullName: 'Global', phone: '11', calculationMethod: 'PER_PAID_STUDENT', rateValue: '5.00' },
+      { assistantCode: 'LATE-FIXED', fullName: 'Fixed', phone: '12', calculationMethod: 'FIXED_MONTHLY', rateValue: '40.00' },
+    ]).returning();
+    await db.insert(schema.groupAssistants).values({
+      groupId: groupA, assistantId: linked!.id, overrideRateValue: '20.00',
+    });
+
+    await settlement.closeMonth(yearMonth, actor);
+    await db.update(schema.groupAssistants).set({ overrideRateValue: '30.00' })
+      .where(eq(schema.groupAssistants.assistantId, linked!.id));
+    await db.update(schema.assistants).set({ rateValue: '9.00' })
+      .where(eq(schema.assistants.id, global!.id));
+
+    const balances = async () => {
+      const records = await db.select().from(schema.assistantMonthlyRecords)
+        .where(eq(schema.assistantMonthlyRecords.yearMonth, yearMonth));
+      return [linked, global, fixed].map((assistant) => {
+        const record = records.find((item) => item.assistantId === assistant!.id);
+        return [record?.totalDues, record?.remainingBalance, record?.isClosed];
+      });
+    };
+    const collect = (amount: number) => service.collectPayment({
+      studentId, yearMonth, amount, paymentDate: '2026-03-05',
+      allocations: [{ groupId: groupA, amount }],
+    }, actor);
+
+    const first = await collect(30);
+    expect(await balances()).toEqual([
+      ['20.00', '20.00', true], ['5.00', '5.00', true], ['40.00', '40.00', true],
+    ]);
+    const second = await collect(10);
+    await service.reversePayment(first.id, undefined, actor);
+    expect(await balances()).toEqual([
+      ['20.00', '20.00', true], ['5.00', '5.00', true], ['40.00', '40.00', true],
+    ]);
+
+    await service.reversePayment(second.id, undefined, actor);
+    expect(await balances()).toEqual([
+      ['0.00', '0.00', true], ['0.00', '0.00', true], ['40.00', '40.00', true],
+    ]);
+
+    const batch = await service.collectGroupBatch({
+      groupId: groupA, yearMonth, paymentDate: '2026-03-05', items: [{ studentId, amount: 15 }],
+    }, actor);
+    const [receipt] = batch.receipts;
+    expect(await balances()).toEqual([
+      ['20.00', '20.00', true], ['5.00', '5.00', true], ['40.00', '40.00', true],
+    ]);
+    const [due] = await db.select().from(schema.assistantDues).where(and(
+      eq(schema.assistantDues.assistantId, linked!.id),
+      eq(schema.assistantDues.yearMonth, yearMonth),
+    ));
+    expect(due).toMatchObject({ studentsCount: 1, amount: '20.00', isLocked: true });
+
+    const payouts = new AssistantPayoutsRepository(db);
+    const payout = await payouts.createTx({
+      assistantId: linked!.id, yearMonth, amount: 20, paymentMethod: PaymentMethod.CASH,
+      referenceNumber: 'LATE-ASSISTANT-PAYOUT', payoutDate: '2026-03-05', paidByUserId: actor.id,
+    });
+    await service.reversePayment(receipt!.id, undefined, actor);
+    expect(await balances()).toEqual([
+      ['0.00', '0.00', true], ['0.00', '0.00', true], ['40.00', '40.00', true],
+    ]);
+    expect(await db.query.assistantPayouts.findFirst({ where: eq(schema.assistantPayouts.id, payout.id) }))
+      .toMatchObject({ amount: '20.00' });
+    expect(await db.query.assistantMonthlyRecords.findFirst({ where: and(
+      eq(schema.assistantMonthlyRecords.assistantId, linked!.id),
+      eq(schema.assistantMonthlyRecords.yearMonth, yearMonth),
+    ) })).toMatchObject({ totalDues: '0.00', totalPaidOut: '20.00', remainingBalance: '0.00' });
   });
 
   it('clears receipts and resets paid balances while retaining closed bills, enrollments, expenses and staff payouts', async () => {

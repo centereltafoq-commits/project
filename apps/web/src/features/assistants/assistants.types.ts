@@ -118,7 +118,7 @@ export const ASSISTANT_CALC_METHOD_LABELS: Record<AssistantCalculationMethod, st
   [AssistantCalculationMethod.HOURLY]: 'أجر بالساعة التدريسية',
   [AssistantCalculationMethod.FIXED_MONTHLY]: 'راتب / مبلغ شهري ثابت',
   [AssistantCalculationMethod.DYNAMIC_MONTHLY]: 'راتب شهري متغير (يُحدد لكل شهر)',
-  [AssistantCalculationMethod.SESSION_COMMISSION_PERCENT]: 'نسبة مئوية من إيراد الحصص (%)',
+  [AssistantCalculationMethod.SESSION_COMMISSION_PERCENT]: 'نسبة مئوية من المحصّل الفعلي للمجموعة (%)',
   [AssistantCalculationMethod.CUSTOM_AGREEMENT]: 'اتفاق مخصص (صيغة خاصة)',
 };
 

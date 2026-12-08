@@ -59,11 +59,42 @@ export function QrStudentPaymentPanel({
 }: QrStudentPaymentPanelProps) {
   const { student, paymentGate, monthsOverview, todaySessions, canSeeAmounts } = lookup;
   const oldestUnpaid = paymentGate.unpaidMonths[0];
+  const isInactiveStudent = student.status !== 'ACTIVE';
+  const inactiveStatusAr =
+    student.status === 'ARCHIVED'
+      ? 'مؤرشف'
+      : student.status === 'SUSPENDED'
+        ? 'موقوف مؤقتاً'
+        : student.status;
 
   return (
     <div className="space-y-4">
-      {/* 1. لافتة الإنذار المالي أو السماح بالدخول */}
-      {paymentGate.isBlocked ? (
+      {/* 1. لافتة حالة الحساب / الإنذار المالي أو السماح بالدخول */}
+      {isInactiveStudent ? (
+        <div
+          role="alert"
+          className="rounded-2xl border-2 border-rose-600 bg-rose-600/10 p-5 shadow-md"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-start gap-3">
+              <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-rose-600 text-white shadow">
+                <AlertOctagon className="h-7 w-7" />
+              </div>
+              <div className="space-y-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h3 className="text-lg font-black text-rose-700 dark:text-rose-300">
+                    ممنوع الدخول — حساب الطالب {inactiveStatusAr}
+                  </h3>
+                  <Badge variant="danger">بوابة الدخول مغلقة</Badge>
+                </div>
+                <p className="text-sm font-bold text-rose-800/90 dark:text-rose-200">
+                  لا يمكن تسجيل حضور لطالب غير نشط؛ يرجى مراجعة ملف الطالب وإعادة تفعيل حسابه أولاً.
+                </p>
+              </div>
+            </div>
+          </div>
+        </div>
+      ) : paymentGate.isBlocked ? (
         <div
           role="alert"
           className="animate-pulse rounded-2xl border-2 border-rose-600 bg-rose-600/10 p-5 shadow-md"
@@ -136,7 +167,7 @@ export function QrStudentPaymentPanel({
                   {student.studentCode}
                 </Badge>
                 <Badge variant={student.status === 'ACTIVE' ? 'success' : 'danger'}>
-                  {student.status === 'ACTIVE' ? 'نشط' : student.status}
+                  {student.status === 'ACTIVE' ? 'نشط' : inactiveStatusAr}
                 </Badge>
               </div>
               <div className="flex flex-wrap items-center gap-4 text-xs text-muted-foreground">

@@ -341,6 +341,9 @@ export function buildStaffSettlementBatch(
         groupId: null,
         yearMonth,
         calculationMethod: calc.calculationMethod,
+        rateValueSnapshot: calc.calculationMethod === AssistantCalculationMethod.PER_PAID_STUDENT
+          ? toMoneyString(calc.effectiveRateValue)
+          : null,
         sessionsCount: 0,
         studentsCount: calc.studentsCount,
         amount: toMoneyString(calc.amount),
@@ -380,6 +383,9 @@ export function buildStaffSettlementBatch(
         groupId: link.groupId,
         yearMonth,
         calculationMethod: calc.calculationMethod,
+        rateValueSnapshot: calc.calculationMethod === AssistantCalculationMethod.PER_PAID_STUDENT
+          ? toMoneyString(calc.effectiveRateValue)
+          : null,
         sessionsCount: calc.sessionsCount,
         studentsCount: calc.studentsCount,
         amount: toMoneyString(calc.amount),

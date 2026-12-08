@@ -26,7 +26,7 @@ export const ASSISTANT_METHOD_AR: Record<string, string> = {
   FIXED_PER_SESSION: 'مبلغ ثابت للحصة',
   FIXED_MONTHLY: 'راتب شهري ثابت',
   DYNAMIC_MONTHLY: 'راتب شهري متغير (حسب كل شهر)',
-  SESSION_COMMISSION_PERCENT: 'نسبة مئوية من إيراد الحصة',
+  SESSION_COMMISSION_PERCENT: 'نسبة مئوية من المحصّل الفعلي',
   HOURLY: 'أجر بالساعة',
   CUSTOM_AGREEMENT: 'اتفاق مخصص',
 };

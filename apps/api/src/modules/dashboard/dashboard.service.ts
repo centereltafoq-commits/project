@@ -110,6 +110,8 @@ export class DashboardService {
             },
             monthlyPaymentStats: {
               paidStudentsCount: 0,
+              partialStudentsCount: 0,
+              partialStudentsRemainingAmount: 0,
               unpaidStudentsCount: 0,
               totalBilledStudentsCount: 0,
               paidGroupsCount: 0,

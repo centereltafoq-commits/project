@@ -70,9 +70,14 @@ function round2(value: number): number {
 
 export function buildStudentPaymentGate(
   monthsOverview: StudentMonthOverviewItem[],
+  upToYearMonth?: string,
 ): QrPaymentGateSummary {
   const unpaidMonths = monthsOverview
-    .filter((m) => Number(m.remaining || 0) > 0.009)
+    .filter(
+      (m) =>
+        (!upToYearMonth || m.yearMonth <= upToYearMonth) &&
+        Number(m.remaining || 0) > 0.009,
+    )
     .sort((a, b) => a.yearMonth.localeCompare(b.yearMonth))
     .map((m) => ({
       yearMonth: m.yearMonth,
@@ -122,10 +127,10 @@ export class AttendanceQrService {
     const todayDate = requestedDate || this.formatIsoDate(new Date());
     const targetYearMonth = todayDate.slice(0, 7);
 
-    // Fetch authoritative unmasked profile internally to evaluate mandatory payment gate
+    // Fetch authoritative unmasked profile internally to evaluate mandatory payment gate (up to current month only)
     const fullProfile = await this.studentsService.getProfile(student.id, targetYearMonth);
     const monthsOverview = fullProfile.monthsOverview ?? [];
-    const rawGate = buildStudentPaymentGate(monthsOverview);
+    const rawGate = buildStudentPaymentGate(monthsOverview, targetYearMonth);
 
     const isOwner = !actor || actor.roleCode === SystemRole.OWNER;
     const perms = actor?.permissions ?? [];
@@ -200,9 +205,9 @@ export class AttendanceQrService {
       throw new BadRequestException('لا يمكن تسجيل حضور طالب غير نشط أو مؤرشف');
     }
 
-    // Strict server-side mandatory payment check
+    // Strict server-side mandatory payment check (up to current month only — never block on future months)
     const fullProfile = await this.studentsService.getProfile(student.id, targetYearMonth);
-    const gate = buildStudentPaymentGate(fullProfile.monthsOverview ?? []);
+    const gate = buildStudentPaymentGate(fullProfile.monthsOverview ?? [], targetYearMonth);
     if (gate.isBlocked) {
       const unpaidList = gate.unpaidMonths.map((m) => m.yearMonth).join('، ');
       throw new BadRequestException(

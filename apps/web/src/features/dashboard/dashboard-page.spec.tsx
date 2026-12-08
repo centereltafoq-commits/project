@@ -75,7 +75,9 @@ const MOCK_SUMMARY: DashboardSummaryData = {
   },
   monthlyPaymentStats: {
     paidStudentsCount: 85,
-    unpaidStudentsCount: 23,
+    partialStudentsCount: 10,
+    partialStudentsRemainingAmount: 1500,
+    unpaidStudentsCount: 13,
     totalBilledStudentsCount: 108,
     paidGroupsCount: 18,
     unpaidGroupsCount: 6,
@@ -243,18 +245,21 @@ describe('DashboardPage Bento Executive UX', () => {
       expect(screen.getByText('الطلاب اللي دفعت')).toBeInTheDocument();
     });
 
+    expect(screen.getByText('الطلاب اللي دفعوا أجزاء')).toBeInTheDocument();
     expect(screen.getByText('الطلاب اللي مدفعتش')).toBeInTheDocument();
     expect(screen.getByText('المجموعات اللي دفعت')).toBeInTheDocument();
     expect(screen.getByText('المجموعات اللي مدفعتش')).toBeInTheDocument();
 
-    // Paid/unpaid student & group counts & daily/teacher figures appear clearly at top
+    // Paid/partial/unpaid student & group counts & daily/teacher figures appear clearly at top
     expect(screen.getByText('إجمالي التحصيل اليومي للسنتر')).toBeInTheDocument();
     expect(screen.getByText('إجمالي طلاب نوفمبر 2026')).toBeInTheDocument();
     expect(screen.getByText('124 اشتراك فعّال في 24 مجموعة')).toBeInTheDocument();
     expect(screen.getByText('4,250 ج.م')).toBeInTheDocument();
     expect(screen.getByText('11 إيصال تحصيل مسجل اليوم')).toBeInTheDocument();
     expect(screen.getByText('85')).toBeInTheDocument();
-    expect(screen.getByText('23')).toBeInTheDocument();
+    expect(screen.getByText('10')).toBeInTheDocument();
+    expect(screen.getByText('13')).toBeInTheDocument();
+    expect(screen.getByText('1,500 ج.م')).toBeInTheDocument();
     expect(screen.getByText('18')).toBeInTheDocument();
     expect(screen.getByText('6')).toBeInTheDocument();
     expect(screen.getByText('22,000 ج.م')).toBeInTheDocument();
@@ -374,6 +379,7 @@ describe('DashboardPage Bento Executive UX', () => {
 
     expect(screen.queryByText('إجمالي التحصيل اليومي للسنتر')).not.toBeInTheDocument();
     expect(screen.queryByText('الطلاب اللي دفعت')).not.toBeInTheDocument();
+    expect(screen.queryByText('الطلاب اللي دفعوا أجزاء')).not.toBeInTheDocument();
     expect(screen.queryByText('المجموعات اللي دفعت')).not.toBeInTheDocument();
     expect(screen.queryByRole('tab', { name: /التحليل المالي للشهر/i })).not.toBeInTheDocument();
   });

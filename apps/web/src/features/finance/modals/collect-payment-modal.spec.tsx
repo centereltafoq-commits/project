@@ -252,4 +252,114 @@ describe('CollectPaymentModal - read-only teacher/center split preview', () => {
       );
     });
   });
+
+  it('keeps preset exempt group locked instead of silently switching to another unpaid group, and preserves user-typed amount while dues load', async () => {
+    let resolveProfile!: (value: any) => void;
+    const profilePromise = new Promise((resolve) => {
+      resolveProfile = resolve;
+    });
+    vi.spyOn(apiClient, 'get').mockImplementation((url: string) => {
+      if (url === '/students/stu-1/profile') {
+        return profilePromise as any;
+      }
+      return Promise.resolve({ data: {} }) as any;
+    });
+    const postSpy = vi.spyOn(apiClient, 'post').mockResolvedValue({
+      data: { id: 'pay-2', receiptNumber: 'RCP-2', amount: '35.00' },
+    } as any);
+
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={queryClient}>
+        <CollectPaymentModal
+          open
+          onOpenChange={vi.fn()}
+          yearMonth="2026-12"
+          presetRecord={{
+            id: 'rec-exempt',
+            studentId: 'stu-1',
+            studentCode: 'STU-1',
+            studentName: 'أسماء',
+            studentPhone: null,
+            guardianPhone: null,
+            groupId: 'grp-exempt',
+            groupCode: 'GRP-EX',
+            groupName: 'المجموعة المعفاة',
+            yearMonth: '2026-12',
+            totalGroupSessions: 4,
+            eligibleSessions: 4,
+            presentCount: 0,
+            absentCount: 0,
+            excusedCount: 0,
+            sessionPriceSnapshot: 0,
+            totalDue: 0,
+            totalPaid: 0,
+            remainingBalance: 0,
+            isClosed: false,
+          }}
+          lookups={{
+            students: [],
+            teachers: [],
+            assistants: [],
+            groups: [
+              {
+                id: 'grp-exempt',
+                code: 'GRP-EX',
+                name: 'المجموعة المعفاة',
+                subject: 'فيزياء',
+                gradeLevel: '3 ثانوي',
+                monthlyPrice: '100.00',
+              },
+              {
+                id: 'grp-other',
+                code: 'GRP-OT',
+                name: 'المجموعة التانية',
+                subject: 'كيمياء',
+                gradeLevel: '3 ثانوي',
+                monthlyPrice: '100.00',
+              },
+            ],
+          }}
+          onReceiptCreated={vi.fn()}
+        />
+      </QueryClientProvider>,
+    );
+
+    // User immediately types 35 BEFORE liveDues finishes loading
+    const amountInput = screen.getByLabelText(/المبلغ المحصّل/i) as HTMLInputElement;
+    fireEvent.change(amountInput, { target: { value: '35' } });
+    expect(amountInput.value).toBe('35');
+
+    // Now liveDues resolves with 0 remaining on grp-exempt and 100 remaining on grp-other
+    resolveProfile({
+      data: {
+        yearMonth: '2026-12',
+        monthTotals: { totalDue: 100, totalPaid: 0, remaining: 100 },
+        monthlyBreakdown: [
+          { groupId: 'grp-exempt', groupName: 'المجموعة المعفاة', totalDue: 0, totalPaid: 0, remaining: 0 },
+          { groupId: 'grp-other', groupName: 'المجموعة التانية', totalDue: 100, totalPaid: 0, remaining: 100 },
+        ],
+        monthsOverview: [],
+      },
+    });
+
+    await screen.findByText(/المجموعة التانية/i);
+
+    // Typed amount MUST stay 35 (not overwritten to 100 or '') and groupId MUST stay grp-exempt
+    expect(amountInput.value).toBe('35');
+
+    fireEvent.click(screen.getByRole('button', { name: /تأكيد التحصيل وإصدار الإيصال/i }));
+
+    await waitFor(() => {
+      expect(postSpy).toHaveBeenCalledWith(
+        '/finance/payments',
+        expect.objectContaining({
+          studentId: 'stu-1',
+          yearMonth: '2026-12',
+          amount: 35,
+          allocations: [{ groupId: 'grp-exempt', amount: 35 }],
+        }),
+      );
+    });
+  });
 });

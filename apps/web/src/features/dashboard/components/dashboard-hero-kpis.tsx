@@ -5,6 +5,7 @@ import {
   Building2,
   CalendarClock,
   CheckCircle2,
+  Coins,
   GraduationCap,
   Layers,
   UserCheck,
@@ -41,6 +42,8 @@ export function DashboardHeroKpis({ data }: DashboardHeroKpisProps) {
 
   const paymentStats = data.monthlyPaymentStats ?? {
     paidStudentsCount: 0,
+    partialStudentsCount: 0,
+    partialStudentsRemainingAmount: 0,
     unpaidStudentsCount: 0,
     totalBilledStudentsCount: 0,
     paidGroupsCount: 0,
@@ -48,12 +51,21 @@ export function DashboardHeroKpis({ data }: DashboardHeroKpisProps) {
     totalBilledGroupsCount: 0,
   };
 
+  const partialStudentsCount = paymentStats.partialStudentsCount ?? 0;
+  const partialStudentsRemainingAmount = paymentStats.partialStudentsRemainingAmount ?? 0;
+
   const paidStudentsPercent =
     paymentStats.totalBilledStudentsCount > 0
       ? Math.min(100, Math.round((paymentStats.paidStudentsCount / paymentStats.totalBilledStudentsCount) * 100))
       : 0;
+  const partialStudentsPercent =
+    paymentStats.totalBilledStudentsCount > 0
+      ? Math.min(100, Math.round((partialStudentsCount / paymentStats.totalBilledStudentsCount) * 100))
+      : 0;
   const unpaidStudentsPercent =
-    paymentStats.totalBilledStudentsCount > 0 ? Math.max(0, 100 - paidStudentsPercent) : 0;
+    paymentStats.totalBilledStudentsCount > 0
+      ? Math.max(0, 100 - paidStudentsPercent - partialStudentsPercent)
+      : 0;
 
   const paidGroupsPercent =
     paymentStats.totalBilledGroupsCount > 0
@@ -289,8 +301,8 @@ export function DashboardHeroKpis({ data }: DashboardHeroKpisProps) {
         </Card>
       </div>
 
-      {/* الصف الرئيسي: 4 مؤشرات أساسية لحالة سداد الطلاب والمجموعات للشهر */}
-      <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
+      {/* الصف الرئيسي: 5 مؤشرات أساسية لحالة سداد الطلاب (كامل / جزئي / لم يسدد) والمجموعات للشهر */}
+      <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5">
         {/* 1. الطلاب اللي دفعت */}
         <Card className="border-emerald-500/25 bg-emerald-500/[0.03] p-4 transition-all hover:border-emerald-500/45 hover:shadow-sm">
           <div className="flex items-start justify-between gap-2">
@@ -335,7 +347,57 @@ export function DashboardHeroKpis({ data }: DashboardHeroKpisProps) {
           </div>
         </Card>
 
-        {/* 2. الطلاب اللي مدفعتش */}
+        {/* 2. الطلاب اللي دفعوا أجزاء */}
+        <Card className="border-orange-500/25 bg-orange-500/[0.03] p-4 transition-all hover:border-orange-500/45 hover:shadow-sm">
+          <div className="flex items-start justify-between gap-2">
+            <div className="space-y-1 min-w-0">
+              <div className="flex items-center gap-1.5">
+                <span className="text-xs font-semibold text-orange-800 dark:text-orange-300">
+                  الطلاب اللي دفعوا أجزاء
+                </span>
+                <Badge
+                  variant={partialStudentsCount > 0 ? 'warning' : 'neutral'}
+                  className="px-1.5 py-0 text-[10px]"
+                >
+                  {partialStudentsPercent}%
+                </Badge>
+              </div>
+              <p className="text-2xl font-black tracking-tight text-orange-600 dark:text-orange-400 tabular-nums">
+                {partialStudentsCount.toLocaleString('en-US')}{' '}
+                <span className="text-sm font-bold text-orange-700/80 dark:text-orange-300/80">
+                  طالب دفع جزئي
+                </span>
+              </p>
+            </div>
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-orange-500/15 text-orange-600 dark:text-orange-400">
+              <Coins className="h-4.5 w-4.5" />
+            </div>
+          </div>
+          <div className="mt-2.5 space-y-1.5">
+            <div className="h-1.5 w-full overflow-hidden rounded-full bg-orange-500/15">
+              <div
+                className="h-full rounded-full bg-orange-500 transition-all duration-500"
+                style={{ width: `${partialStudentsPercent}%` }}
+              />
+            </div>
+            <div className="flex items-center justify-between text-[11px] text-muted-foreground">
+              <span className="truncate">
+                متبقي:{' '}
+                <strong className="text-orange-600 dark:text-orange-400">
+                  {formatCurrency(partialStudentsRemainingAmount)}
+                </strong>
+              </span>
+              <Link
+                to={`/finance?tab=student-billing&yearMonth=${data.yearMonth}`}
+                className="font-bold text-primary hover:underline shrink-0"
+              >
+                استكمال
+              </Link>
+            </div>
+          </div>
+        </Card>
+
+        {/* 3. الطلاب اللي مدفعتش */}
         <Card className="border-rose-500/25 bg-rose-500/[0.03] p-4 transition-all hover:border-rose-500/45 hover:shadow-sm">
           <div className="flex items-start justify-between gap-2">
             <div className="space-y-1 min-w-0">
