@@ -7,6 +7,7 @@ import {
   ParseUUIDPipe,
   Patch,
   Post,
+  Put,
   Query,
   Res,
   UploadedFile,
@@ -48,6 +49,8 @@ import { GroupsService } from './groups.service';
 import { GroupsExcelService } from './groups-excel.service';
 import { GroupEnrollmentsExcelService } from './group-enrollments-excel.service';
 import { EnrollmentsService } from './enrollments.service';
+import { UpsertGroupMonthlyPricingDto } from './dto/group-monthly-pricing.dto';
+import { GroupMonthlyPricingService } from './group-monthly-pricing.service';
 
 @Controller('groups')
 export class GroupsController {
@@ -56,6 +59,7 @@ export class GroupsController {
     private readonly groupsExcelService: GroupsExcelService,
     private readonly groupEnrollmentsExcelService: GroupEnrollmentsExcelService,
     private readonly enrollmentsService: EnrollmentsService,
+    private readonly groupMonthlyPricingService: GroupMonthlyPricingService,
   ) {}
 
   @Get()
@@ -302,6 +306,49 @@ export class GroupsController {
     @CurrentUser() actor: AuthenticatedUser,
   ) {
     return this.groupsService.deleteGroup(id, actor);
+  }
+
+  @Get(':id/monthly-pricing')
+  @RequireAnyPermissions(
+    PERMISSIONS.GROUPS_VIEW,
+    PERMISSIONS.GROUPS_MANAGE,
+    PERMISSIONS.FINANCE_VIEW,
+  )
+  async getMonthlyPricing(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Query('year') year?: string,
+  ) {
+    return this.groupMonthlyPricingService.getYearSchedule(id, year);
+  }
+
+  @Put(':id/monthly-pricing/:yearMonth')
+  @RequirePermissions(PERMISSIONS.GROUPS_MANAGE)
+  async upsertMonthlyPricing(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('yearMonth') yearMonth: string,
+    @Body() dto: UpsertGroupMonthlyPricingDto,
+    @CurrentUser() actor: AuthenticatedUser,
+  ) {
+    return this.groupMonthlyPricingService.upsertMonthPricing(id, yearMonth, dto, actor);
+  }
+
+  @Delete(':id/monthly-pricing/:yearMonth')
+  @RequirePermissions(PERMISSIONS.GROUPS_MANAGE)
+  async deleteMonthlyPricing(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('yearMonth') yearMonth: string,
+    @CurrentUser() actor: AuthenticatedUser,
+  ) {
+    return this.groupMonthlyPricingService.deleteMonthPricing(id, yearMonth, actor);
+  }
+
+  @Get(':id/sessions-summary')
+  @RequirePermissions(PERMISSIONS.GROUPS_VIEW)
+  async getSessionsSummary(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Query('yearMonth') yearMonth?: string,
+  ) {
+    return this.groupsService.getSessionsSummary(id, yearMonth);
   }
 
   @Get(':id')

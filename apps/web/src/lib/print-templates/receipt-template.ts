@@ -1,5 +1,6 @@
 import { CenterSettings } from '@/features/settings/settings.types';
 import { formatCurrency, formatDateAr, formatYearMonthAr } from '@/lib/formatters';
+import { escapeHtml, formatPaymentMethodAr, sanitizePrintUrl } from './html-escape.util';
 import { printDocument } from '../print-service';
 
 export interface ReceiptPrintData {
@@ -26,9 +27,12 @@ export function buildThermalReceiptHtml(
   settings: Partial<CenterSettings>,
   currencySymbol = 'ج.م',
 ): string {
-  const centerName = settings.centerName || 'سنتر النخبة التعليمي';
-  const phone = settings.phone ? `<div style="font-size: 11px; margin-top: 2px;">هاتف: ${settings.phone}</div>` : '';
-  const formattedDate = formatDateAr(receipt.paymentDate);
+  const centerName = escapeHtml(settings.centerName || 'سنتر النخبة التعليمي');
+  const phone = settings.phone
+    ? `<div style="font-size: 11px; margin-top: 2px;">هاتف: ${escapeHtml(settings.phone)}</div>`
+    : '';
+  const formattedDate = escapeHtml(formatDateAr(receipt.paymentDate));
+  const paymentMethodAr = escapeHtml(formatPaymentMethodAr(receipt.paymentMethod));
 
   const allocationsHtml =
     receipt.allocations && receipt.allocations.length > 0
@@ -46,8 +50,8 @@ export function buildThermalReceiptHtml(
               .map(
                 (a) => `
               <tr>
-                <td style="padding: 2px 0;">${a.groupName}</td>
-                <td style="padding: 2px 0; text-align: left; font-weight: bold;">${formatCurrency(a.allocatedAmount, currencySymbol)}</td>
+                <td style="padding: 2px 0;">${escapeHtml(a.groupName)}</td>
+                <td style="padding: 2px 0; text-align: left; font-weight: bold;">${escapeHtml(formatCurrency(a.allocatedAmount, currencySymbol))}</td>
               </tr>
             `,
               )
@@ -65,21 +69,21 @@ export function buildThermalReceiptHtml(
       ${phone}
       <div style="margin: 6px 0; border-top: 1px dashed #000;"></div>
       <div style="display: flex; justify-content: space-between; font-size: 11px; margin-bottom: 4px;">
-        <span>رقم الإيصال: <strong style="font-family: monospace;">${receipt.receiptNumber}</strong></span>
+        <span>رقم الإيصال: <strong style="font-family: monospace;">${escapeHtml(receipt.receiptNumber)}</strong></span>
         <span>التاريخ: ${formattedDate}</span>
       </div>
       <div style="text-align: right; margin: 6px 0; font-size: 11px; line-height: 1.6; border-bottom: 1px dashed #ccc; padding-bottom: 4px;">
-        <div>اسم الطالب: <strong>${receipt.studentName}</strong> (<span style="font-family: monospace;">${receipt.studentCode}</span>)</div>
-        <div>شهر الاستحقاق: <strong>${formatYearMonthAr(receipt.yearMonth)}</strong></div>
-        <div>طريقة السداد: <strong>${receipt.paymentMethod}</strong></div>
-        ${receipt.receivedByName ? `<div>المحصّل / الخزينة: <strong>${receipt.receivedByName}</strong></div>` : ''}
+        <div>اسم الطالب: <strong>${escapeHtml(receipt.studentName)}</strong> (<span style="font-family: monospace;">${escapeHtml(receipt.studentCode)}</span>)</div>
+        <div>شهر الاستحقاق: <strong>${escapeHtml(formatYearMonthAr(receipt.yearMonth))}</strong></div>
+        <div>طريقة السداد: <strong>${paymentMethodAr}</strong></div>
+        ${receipt.receivedByName ? `<div>المحصّل / الخزينة: <strong>${escapeHtml(receipt.receivedByName)}</strong></div>` : ''}
       </div>
       ${allocationsHtml}
       <div style="margin: 8px 0; padding: 8px; background-color: #f1f5f9; border: 1px solid #000; border-radius: 4px; text-align: center;">
         <span style="font-size: 12px; font-weight: bold;">المبلغ المسدد: </span>
-        <span style="font-size: 16px; font-weight: 900;">${formatCurrency(receipt.amount, currencySymbol)}</span>
+        <span style="font-size: 16px; font-weight: 900;">${escapeHtml(formatCurrency(receipt.amount, currencySymbol))}</span>
       </div>
-      ${receipt.notes ? `<div style="font-size: 10px; text-align: right; color: #444; margin-top: 4px;">ملاحظات: ${receipt.notes}</div>` : ''}
+      ${receipt.notes ? `<div style="font-size: 10px; text-align: right; color: #444; margin-top: 4px;">ملاحظات: ${escapeHtml(receipt.notes)}</div>` : ''}
       <div style="margin-top: 10px; font-size: 10px; color: #666; text-align: center; border-top: 1px dashed #000; padding-top: 6px;">
         شكراً لتعاملكم معنا • تمنياتنا لطلابنا بالتفوق والنجاح
       </div>
@@ -92,10 +96,12 @@ export async function printReceiptA4(options: {
   settings: Partial<CenterSettings>;
 }): Promise<void> {
   const { receipt, settings } = options;
-  const centerName = settings.centerName || 'سنتر النخبة التعليمي';
+  const centerName = escapeHtml(settings.centerName || 'سنتر النخبة التعليمي');
+  const safeLogoUrl = sanitizePrintUrl(settings.logoUrl);
   const currencySymbol = settings.currencySymbol || 'ج.م';
-  const formattedDate = formatDateAr(receipt.paymentDate);
-  const formattedMonth = formatYearMonthAr(receipt.yearMonth);
+  const formattedDate = escapeHtml(formatDateAr(receipt.paymentDate));
+  const formattedMonth = escapeHtml(formatYearMonthAr(receipt.yearMonth));
+  const paymentMethodAr = escapeHtml(formatPaymentMethodAr(receipt.paymentMethod));
 
   const allocationsRows =
     receipt.allocations && receipt.allocations.length > 0
@@ -104,9 +110,9 @@ export async function printReceiptA4(options: {
             (a, idx) => `
         <tr>
           <td style="width: 40px; text-align: center;">${idx + 1}</td>
-          <td style="font-weight: 700; color: #0f172a;">${a.groupName}</td>
-          <td style="font-family: monospace; color: #64748b; text-align: center;">${a.groupCode || '—'}</td>
-          <td style="font-weight: 800; text-align: left; color: #047857; font-size: 13px;">${formatCurrency(a.allocatedAmount, currencySymbol)}</td>
+          <td style="font-weight: 700; color: #0f172a;">${escapeHtml(a.groupName)}</td>
+          <td style="font-family: monospace; color: #64748b; text-align: center;">${escapeHtml(a.groupCode || '—')}</td>
+          <td style="font-weight: 800; text-align: left; color: #047857; font-size: 13px;">${escapeHtml(formatCurrency(a.allocatedAmount, currencySymbol))}</td>
         </tr>
       `,
           )
@@ -123,16 +129,16 @@ export async function printReceiptA4(options: {
       <div class="header-banner">
         <div class="header-right">
           ${
-            settings.logoUrl
-              ? `<img src="${settings.logoUrl}" alt="${centerName}" class="center-logo" />`
+            safeLogoUrl
+              ? `<img src="${safeLogoUrl}" alt="${centerName}" class="center-logo" />`
               : ''
           }
           <div>
             <h1 class="center-title">${centerName}</h1>
             <p class="center-subtitle">
-              ${settings.centerSubtitle || 'نظام الإدارة المحاسبي والأكاديمي المتكامل'}
-              ${settings.phone ? ` • هاتف: ${settings.phone}` : ''}
-              ${settings.address ? ` • العنوان: ${settings.address}` : ''}
+              ${escapeHtml(settings.centerSubtitle || 'نظام الإدارة المحاسبي والأكاديمي المتكامل')}
+              ${settings.phone ? ` • هاتف: ${escapeHtml(settings.phone)}` : ''}
+              ${settings.address ? ` • العنوان: ${escapeHtml(settings.address)}` : ''}
             </p>
           </div>
         </div>
@@ -141,7 +147,7 @@ export async function printReceiptA4(options: {
           <div style="font-size: 14px; font-weight: 800; color: #0f172a; margin-bottom: 2px;">
             سند قبض رسمي (Payment Voucher)
           </div>
-          <div>رقم الإيصال: <strong style="font-family: monospace; font-size: 13px; color: #1e3a8a;">${receipt.receiptNumber}</strong></div>
+          <div>رقم الإيصال: <strong style="font-family: monospace; font-size: 13px; color: #1e3a8a;">${escapeHtml(receipt.receiptNumber)}</strong></div>
           <div>تاريخ الإصدار: <strong>${formattedDate}</strong></div>
           <div>شهر الاستحقاق: <strong>${formattedMonth}</strong></div>
         </div>
@@ -151,15 +157,15 @@ export async function printReceiptA4(options: {
       <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 16px 0;">
         <div style="border: 1px solid #cbd5e1; background: #f8fafc; border-radius: 8px; padding: 12px 14px;">
           <div style="font-size: 10px; color: #64748b; margin-bottom: 2px;">بيانات الطالب المسدد</div>
-          <div style="font-size: 15px; font-weight: 800; color: #0f172a;">${receipt.studentName}</div>
-          <div style="font-size: 11px; color: #475569; margin-top: 2px;">كود الطالب: <strong style="font-family: monospace; color: #1e3a8a;">${receipt.studentCode}</strong></div>
-          ${receipt.parentPhone ? `<div style="font-size: 11px; color: #475569;">هاتف ولي الأمر: ${receipt.parentPhone}</div>` : ''}
+          <div style="font-size: 15px; font-weight: 800; color: #0f172a;">${escapeHtml(receipt.studentName)}</div>
+          <div style="font-size: 11px; color: #475569; margin-top: 2px;">كود الطالب: <strong style="font-family: monospace; color: #1e3a8a;">${escapeHtml(receipt.studentCode)}</strong></div>
+          ${receipt.parentPhone ? `<div style="font-size: 11px; color: #475569;">هاتف ولي الأمر: ${escapeHtml(receipt.parentPhone)}</div>` : ''}
         </div>
 
         <div style="border: 1px solid #cbd5e1; background: #f8fafc; border-radius: 8px; padding: 12px 14px;">
           <div style="font-size: 10px; color: #64748b; margin-bottom: 2px;">تفاصيل عملية التحصيل</div>
-          <div style="font-size: 13px; font-weight: 700; color: #0f172a;">طريقة السداد: ${receipt.paymentMethod}</div>
-          <div style="font-size: 11px; color: #475569; margin-top: 2px;">المحصّل / الخزينة: <strong>${receipt.receivedByName || 'الخزينة الرئيسية'}</strong></div>
+          <div style="font-size: 13px; font-weight: 700; color: #0f172a;">طريقة السداد: ${paymentMethodAr}</div>
+          <div style="font-size: 11px; color: #475569; margin-top: 2px;">المحصّل / الخزينة: <strong>${escapeHtml(receipt.receivedByName || 'الخزينة الرئيسية')}</strong></div>
           <div style="font-size: 11px; color: #047857; font-weight: 700; margin-top: 2px;">الحالة المالية: مسجل بالنظام</div>
         </div>
       </div>
@@ -193,14 +199,14 @@ export async function printReceiptA4(options: {
           </div>
         </div>
         <div style="font-size: 22px; font-weight: 900; color: #047857;">
-          ${formatCurrency(receipt.amount, currencySymbol)}
+          ${escapeHtml(formatCurrency(receipt.amount, currencySymbol))}
         </div>
       </div>
 
       ${
         receipt.notes
           ? `<div style="font-size: 11px; color: #475569; background: #f1f5f9; padding: 8px 12px; border-radius: 6px; margin: 10px 0; border: 1px solid #e2e8f0;">
-              <strong>ملاحظات الإيصال:</strong> ${receipt.notes}
+              <strong>ملاحظات الإيصال:</strong> ${escapeHtml(receipt.notes)}
              </div>`
           : ''
       }

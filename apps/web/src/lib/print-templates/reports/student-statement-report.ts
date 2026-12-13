@@ -1,4 +1,5 @@
 import { formatCurrency, formatYearMonthAr } from '@/lib/formatters';
+import { escapeHtml } from '../html-escape.util';
 import { ReportPrintContext, ReportTemplateResult } from './report-print-types';
 import {
   renderHeaderBanner,
@@ -21,17 +22,17 @@ export function renderStudentStatementReport(ctx: ReportPrintContext): ReportTem
             return `
         <tr>
           <td style="width: 35px; text-align: center;">${idx + 1}</td>
-          <td style="font-family: monospace; font-weight: bold; text-align: center; color: #1e3a8a;">${r.studentCode || '—'}</td>
-          <td style="font-weight: 700; color: #0f172a;">${r.studentName || '—'}</td>
-          <td style="font-weight: 600; color: #334155;">${r.groupName || '—'}</td>
-          <td style="font-size: 11px; text-align: center;">${ymDisplay}</td>
-          <td style="font-weight: bold; text-align: left; color: #0f172a;">${formatCurrency(due, currencySymbol)}</td>
-          <td style="font-weight: bold; text-align: left; color: #166534;">${formatCurrency(paid, currencySymbol)}</td>
+          <td style="font-family: monospace; font-weight: bold; text-align: center; color: #1e3a8a;">${escapeHtml(r.studentCode || '—')}</td>
+          <td style="font-weight: 700; color: #0f172a;">${escapeHtml(r.studentName || '—')}</td>
+          <td style="font-weight: 600; color: #334155;">${escapeHtml(r.groupName || '—')}</td>
+          <td style="font-size: 11px; text-align: center;">${escapeHtml(ymDisplay)}</td>
+          <td style="font-weight: bold; text-align: left; color: #0f172a;">${escapeHtml(formatCurrency(due, currencySymbol))}</td>
+          <td style="font-weight: bold; text-align: left; color: #166534;">${escapeHtml(formatCurrency(paid, currencySymbol))}</td>
           <td style="text-align: left;">
             <span style="font-weight: 800; padding: 2px 6px; border-radius: 4px; ${
               remaining > 0 ? 'background: #fee2e2; color: #991b1b;' : 'background: #dcfce7; color: #166534;'
             }">
-              ${formatCurrency(remaining, currencySymbol)}
+              ${escapeHtml(formatCurrency(remaining, currencySymbol))}
             </span>
           </td>
         </tr>

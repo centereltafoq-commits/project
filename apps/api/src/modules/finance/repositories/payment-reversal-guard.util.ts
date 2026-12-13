@@ -1,11 +1,16 @@
 import { ConflictException } from '@nestjs/common';
 import {
+  AssistantCalculationMethod,
   GroupRevenueSplitMethod,
   PartialPaymentSplitPriority,
 } from '@edu-center/shared';
 import { and, eq, inArray, ne, sql } from 'drizzle-orm';
 import { DrizzleDatabase } from '../../../database/database.module';
 import {
+  assistantDues,
+  assistantMonthlyRecords,
+  assistantPayouts,
+  assistants,
   financialPolicies,
   groups,
   paymentAllocations,
@@ -296,13 +301,177 @@ async function checkRecordedShareConflict(
         parseMoney(due.teacherAmount) - reversedShare, parseMoney(due.grossGroupRevenue) - reversedGross,
       )));
       const groupPaid = parseMoney(teacherPayoutRows.find((row) => row.groupId === due.groupId)?.amount);
-      if (groupPaid > newShare && reversed.length) {
+      if (groupPaid > 0.009 && groupPaid > newShare + 0.009 && reversed.length) {
         return 'لا يمكن عكس التحصيل لأن مصروف المدرس على المجموعة يتجاوز النصيب بعد العكس';
       }
       projectedDues = roundMoney(projectedDues + newShare);
     }
-    if (totalPaidOut > projectedDues) {
+    if (totalPaidOut > 0.009 && totalPaidOut > projectedDues + 0.009) {
       return 'لا يمكن عكس التحصيل لأن إجمالي المصروف للمدرس يتجاوز المستحق بعد العكس';
+    }
+  }
+  return null;
+}
+
+export async function checkPaymentReversalAssistantPayoutConflict(
+  params: PaymentReversalGuardParams,
+): Promise<string | null> {
+  const { executor, paymentId, yearMonth, allocations } = params;
+  const affectedGroupIds = Array.from(
+    new Set(
+      allocations
+        .filter((a) => parseMoney(a.allocatedAmount) > 0.009)
+        .map((a) => a.groupId),
+    ),
+  );
+  if (affectedGroupIds.length === 0) return null;
+
+  const duesRows = await executor
+    .select({
+      assistantId: assistantDues.assistantId,
+      groupId: assistantDues.groupId,
+      calculationMethod: assistantDues.calculationMethod,
+      rateValueSnapshot: assistantDues.rateValueSnapshot,
+      amount: assistantDues.amount,
+      studentsCount: assistantDues.studentsCount,
+      isLocked: assistantDues.isLocked,
+    })
+    .from(assistantDues)
+    .where(
+      and(
+        eq(assistantDues.yearMonth, yearMonth),
+        inArray(assistantDues.calculationMethod, [
+          AssistantCalculationMethod.PER_PAID_STUDENT,
+          AssistantCalculationMethod.SESSION_COMMISSION_PERCENT,
+        ]),
+      ),
+    );
+
+  const relevantDues = duesRows.filter(
+    (d) =>
+      !d.isLocked &&
+      (d.groupId === null || affectedGroupIds.includes(d.groupId)),
+  );
+  if (relevantDues.length === 0) return null;
+
+  const assistantIds = Array.from(new Set(relevantDues.map((d) => d.assistantId)));
+  const payoutRows = await executor
+    .select({
+      assistantId: assistantPayouts.assistantId,
+      amount: assistantPayouts.amount,
+    })
+    .from(assistantPayouts)
+    .where(
+      and(
+        inArray(assistantPayouts.assistantId, assistantIds),
+        eq(assistantPayouts.yearMonth, yearMonth),
+      ),
+    );
+
+  const paidOutByAssistant = new Map<string, number>();
+  for (const row of payoutRows) {
+    paidOutByAssistant.set(
+      row.assistantId,
+      roundMoney((paidOutByAssistant.get(row.assistantId) ?? 0) + parseMoney(row.amount)),
+    );
+  }
+  const paidAssistantIds = Array.from(paidOutByAssistant.entries())
+    .filter(([, total]) => total > 0.009)
+    .map(([id]) => id);
+  if (paidAssistantIds.length === 0) return null;
+
+  const assistantRows = await executor
+    .select({
+      id: assistants.id,
+      fullName: assistants.fullName,
+      rateValue: assistants.rateValue,
+    })
+    .from(assistants)
+    .where(inArray(assistants.id, paidAssistantIds));
+  const assistantById = new Map(assistantRows.map((a) => [a.id, a]));
+
+  const monthlyRows = await executor
+    .select({
+      assistantId: assistantMonthlyRecords.assistantId,
+      totalDues: assistantMonthlyRecords.totalDues,
+      totalPaidOut: assistantMonthlyRecords.totalPaidOut,
+      isClosed: assistantMonthlyRecords.isClosed,
+    })
+    .from(assistantMonthlyRecords)
+    .where(
+      and(
+        inArray(assistantMonthlyRecords.assistantId, paidAssistantIds),
+        eq(assistantMonthlyRecords.yearMonth, yearMonth),
+      ),
+    );
+  const monthlyByAssistant = new Map(monthlyRows.map((r) => [r.assistantId, r]));
+
+  const hasCenterWide = relevantDues.some(
+    (d) => paidAssistantIds.includes(d.assistantId) && d.groupId === null,
+  );
+  const postAllocRows = await executor
+    .select({
+      groupId: paymentAllocations.groupId,
+      studentId: payments.studentId,
+      paidSum: sql<string>`COALESCE(SUM(${paymentAllocations.allocatedAmount}), 0)`,
+    })
+    .from(paymentAllocations)
+    .innerJoin(payments, eq(payments.id, paymentAllocations.paymentId))
+    .where(
+      and(
+        eq(paymentAllocations.yearMonth, yearMonth),
+        ne(payments.id, paymentId),
+        ...(hasCenterWide ? [] : [inArray(paymentAllocations.groupId, affectedGroupIds)]),
+      ),
+    )
+    .groupBy(paymentAllocations.groupId, payments.studentId);
+
+  const postPaidCountByGroup = new Map<string, number>();
+  const postGrossByGroup = new Map<string, number>();
+  let postPaidCenterCount = 0;
+  for (const row of postAllocRows) {
+    const paid = parseMoney(row.paidSum);
+    if (paid <= 0.009) continue;
+    postPaidCenterCount += 1;
+    postPaidCountByGroup.set(row.groupId, (postPaidCountByGroup.get(row.groupId) ?? 0) + 1);
+    postGrossByGroup.set(row.groupId, roundMoney((postGrossByGroup.get(row.groupId) ?? 0) + paid));
+  }
+
+  const deltaByAssistant = new Map<string, number>();
+  for (const due of relevantDues) {
+    if (!paidAssistantIds.includes(due.assistantId)) continue;
+    const asst = assistantById.get(due.assistantId);
+    const rate =
+      due.rateValueSnapshot !== null && due.rateValueSnapshot !== undefined
+        ? parseMoney(due.rateValueSnapshot)
+        : parseMoney(asst?.rateValue);
+    let projectedDue = parseMoney(due.amount);
+    if (due.calculationMethod === AssistantCalculationMethod.PER_PAID_STUDENT) {
+      const count =
+        due.groupId === null ? postPaidCenterCount : (postPaidCountByGroup.get(due.groupId) ?? 0);
+      projectedDue = roundMoney(rate * count);
+    } else if (due.calculationMethod === AssistantCalculationMethod.SESSION_COMMISSION_PERCENT) {
+      const gross = due.groupId ? (postGrossByGroup.get(due.groupId) ?? 0) : 0;
+      const pct = Math.min(100, Math.max(0, rate));
+      projectedDue = roundMoney((gross * pct) / 100);
+    }
+    const delta = roundMoney(projectedDue - parseMoney(due.amount));
+    deltaByAssistant.set(
+      due.assistantId,
+      roundMoney((deltaByAssistant.get(due.assistantId) ?? 0) + delta),
+    );
+  }
+
+  for (const assistantId of paidAssistantIds) {
+    const monthly = monthlyByAssistant.get(assistantId);
+    if (monthly?.isClosed) continue;
+    const paidOut = paidOutByAssistant.get(assistantId) ?? 0;
+    const currentDues = parseMoney(monthly?.totalDues);
+    const delta = deltaByAssistant.get(assistantId) ?? 0;
+    const projectedDues = roundMoney(Math.max(0, currentDues + delta));
+    if (projectedDues < paidOut - 0.009) {
+      const name = assistantById.get(assistantId)?.fullName ?? 'المساعد';
+      return `لا يمكن التراجع عن هذا التحصيل لأنه تم صرف (${paidOut} ج.م) للمساعد (${name}) عن شهر ${yearMonth}، وبعد التراجع ستنخفض مستحقاته إلى (${projectedDues} ج.م). يرجى التراجع عن صرفية المساعد أولاً.`;
     }
   }
   return null;
@@ -311,8 +480,12 @@ async function checkRecordedShareConflict(
 export async function assertPaymentReversalDoesNotOverpayTeachers(
   params: PaymentReversalGuardParams,
 ): Promise<void> {
-  const conflictMessage = await checkPaymentReversalTeacherPayoutConflict(params);
-  if (conflictMessage) {
-    throw new ConflictException(conflictMessage);
+  const teacherConflict = await checkPaymentReversalTeacherPayoutConflict(params);
+  if (teacherConflict) {
+    throw new ConflictException(teacherConflict);
+  }
+  const assistantConflict = await checkPaymentReversalAssistantPayoutConflict(params);
+  if (assistantConflict) {
+    throw new ConflictException(assistantConflict);
   }
 }

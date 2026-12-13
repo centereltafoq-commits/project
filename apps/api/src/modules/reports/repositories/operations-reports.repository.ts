@@ -54,14 +54,18 @@ export class OperationsReportsRepository {
           availableRooms: sql<number>`COUNT(*) FILTER (WHERE ${classrooms.status} = 'AVAILABLE')::int`,
           totalCapacity: sql<number>`COALESCE(SUM(${classrooms.maxCapacity}), 0)::int`,
           totalSessions: query.date
-            ? sql<number>`(
+            ? sql<number>`COALESCE(SUM((
                 SELECT COUNT(*)::int FROM sessions s
-                WHERE s.status != 'CANCELLED' AND s.session_date = ${query.date}
-              )`
-            : sql<number>`(
+                WHERE s.classroom_id = ${classrooms.id}
+                  AND s.status != 'CANCELLED'
+                  AND s.session_date = ${query.date}
+              )), 0)::int`
+            : sql<number>`COALESCE(SUM((
                 SELECT COUNT(*)::int FROM sessions s
-                WHERE s.status != 'CANCELLED' AND s.year_month = ${yearMonth}
-              )`,
+                WHERE s.classroom_id = ${classrooms.id}
+                  AND s.status != 'CANCELLED'
+                  AND s.year_month = ${yearMonth}
+              )), 0)::int`,
         })
         .from(classrooms)
         .where(whereClause),

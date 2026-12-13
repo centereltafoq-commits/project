@@ -73,7 +73,8 @@ export class CashflowReportsRepository {
         .offset(pg.offset),
       this.db
         .select({
-          receiptsCount: sql<number>`COUNT(*)::int`,
+          totalCount: sql<number>`COUNT(*)::int`,
+          receiptsCount: sql<number>`COUNT(*) FILTER (WHERE ${amount} > 0)::int`,
           totalCollected: sql<string>`COALESCE(SUM(${amount}), 0)::text`,
           cashTotal: sql<string>`COALESCE(SUM(CASE WHEN ${payments.paymentMethod} = 'CASH' THEN ${amount} ELSE 0 END), 0)::text`,
           electronicTotal: sql<string>`COALESCE(SUM(CASE WHEN ${payments.paymentMethod} != 'CASH' THEN ${amount} ELSE 0 END), 0)::text`,
@@ -91,12 +92,12 @@ export class CashflowReportsRepository {
     }));
 
     const summary: ReportSummaryKpi[] = [
-      { key: 'count', label: 'عدد حركات التحصيل', value: Number(kpi?.receiptsCount ?? 0), tone: 'purple' },
+      { key: 'count', label: 'عدد إيصالات التحصيل', value: Number(kpi?.receiptsCount ?? 0), tone: 'purple' },
       { key: 'total', label: 'إجمالي المحصّل', value: Number(kpi?.totalCollected ?? 0), format: 'currency', tone: 'success' },
       { key: 'cash', label: 'تحصيل نقدي (خزينة)', value: Number(kpi?.cashTotal ?? 0), format: 'currency', tone: 'primary' },
       { key: 'digital', label: 'محافظ وتحويلات', value: Number(kpi?.electronicTotal ?? 0), format: 'currency', tone: 'warning' },
     ];
-    return { ...createPaginatedResult(mapped, Number(kpi?.receiptsCount ?? 0), pg.page, pg.limit), summary };
+    return { ...createPaginatedResult(mapped, Number(kpi?.totalCount ?? kpi?.receiptsCount ?? 0), pg.page, pg.limit), summary };
   }
 
   async getExpensesReport(

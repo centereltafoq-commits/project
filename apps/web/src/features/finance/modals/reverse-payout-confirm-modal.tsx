@@ -86,7 +86,7 @@ export function ReversePayoutConfirmModal({
                 </div>
               )}
               <div>
-                سيتم حذف إذن الصرف{' '}
+                سيتم تسجيل قيد عكسي لإذن الصرف{' '}
                 <strong className="font-mono">{target.referenceNumber}</strong> بقيمة{' '}
                 <strong>{formatCurrency(target.amount)}</strong> بتاريخ{' '}
                 <strong>{formatDateAr(target.payoutDate)}</strong>، وتظل الحركة الأصلية ظاهرة في تاريخها.

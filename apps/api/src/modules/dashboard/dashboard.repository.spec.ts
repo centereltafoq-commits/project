@@ -72,9 +72,35 @@ function createMockDb(capturedPaymentWheres?: string[]) {
             }
             if (smrCall === 3) {
               return [
-                { studentId: 'stu-full', totalDue: '300.00', totalPaid: '300.00', remainingBalance: '0.00' },
-                { studentId: 'stu-partial', totalDue: '300.00', totalPaid: '150.00', remainingBalance: '150.00' },
-                { studentId: 'stu-unpaid', totalDue: '300.00', totalPaid: '0.00', remainingBalance: '300.00' },
+                {
+                  studentId: 'stu-full',
+                  hasPartialRow: false,
+                  hasUnpaidRow: false,
+                  hasBilledActivity: true,
+                  partialRemainingBalance: '0.00',
+                },
+                {
+                  studentId: 'stu-partial',
+                  hasPartialRow: true,
+                  hasUnpaidRow: false,
+                  hasBilledActivity: true,
+                  partialRemainingBalance: '150.00',
+                },
+                {
+                  studentId: 'stu-unpaid',
+                  hasPartialRow: false,
+                  hasUnpaidRow: true,
+                  hasBilledActivity: true,
+                  partialRemainingBalance: '0.00',
+                },
+                // Student who paid 1 group in full and 0 on a 2nd group: treated as unpaid (not partial)
+                {
+                  studentId: 'stu-mixed-other-group',
+                  hasPartialRow: false,
+                  hasUnpaidRow: true,
+                  hasBilledActivity: true,
+                  partialRemainingBalance: '0.00',
+                },
               ];
             }
             return [];
@@ -134,8 +160,8 @@ describe('DashboardRepository - Center Net Profit', () => {
       paidStudentsCount: 1,
       partialStudentsCount: 1,
       partialStudentsRemainingAmount: 150,
-      unpaidStudentsCount: 1,
-      totalBilledStudentsCount: 3,
+      unpaidStudentsCount: 2,
+      totalBilledStudentsCount: 4,
     });
   });
 
@@ -166,5 +192,65 @@ describe('DashboardRepository - Center Net Profit', () => {
     expect(capturedPaymentWheres[1]).toContain('2026-11-27');
     expect(capturedPaymentWheres[1]).toContain('year_month');
     expect(capturedPaymentWheres[1]).toContain('2026-10');
+  });
+
+  it('derives billable and paid sessions from total_due and session_price_snapshot even before sessions are completed and never counts zero-snapshot rows as paid', async () => {
+    const capturedSmrSelects: string[] = [];
+    const baseDb = createMockDb();
+    const wrappedDb = {
+      ...baseDb,
+      select: (fields?: Record<string, unknown>) => {
+        const res = baseDb.select();
+        return {
+          from: (table: unknown) => {
+            if (table === studentMonthlyRecords && fields && 'totalBillableSessions' in fields) {
+              capturedSmrSelects.push(
+                serializeSqlNodes(fields.totalBillableSessions),
+                serializeSqlNodes(fields.totalPaidSessions),
+                serializeSqlNodes(fields.totalUnpaidSessions),
+              );
+            }
+            return res.from(table);
+          },
+        };
+      },
+    };
+
+    const repo = new DashboardRepository(wrappedDb as any);
+    await repo.fetchExecutiveSummary('2026-11', '2026-11-27', '12:00');
+
+    expect(capturedSmrSelects).toHaveLength(3);
+    expect(capturedSmrSelects[0]).toContain('total_due');
+    expect(capturedSmrSelects[0]).toContain('session_price_snapshot');
+    expect(capturedSmrSelects[0]).toContain('ROUND');
+    expect(capturedSmrSelects[1]).toContain('total_due');
+    expect(capturedSmrSelects[1]).toContain('ELSE 0');
+    expect(capturedSmrSelects[1]).not.toMatch(/ELSE\s+eligible_sessions/);
+  });
+
+  it('uses actual attendance/COMPLETED for executedSessions, excludes reversals from todayPaymentsCount, and computes unpaidStudentsRemainingAmount cleanly', async () => {
+    const capturedFields: Record<string, string> = {};
+    const baseDb = createMockDb();
+    const wrappedDb = {
+      ...baseDb,
+      select: (fields?: Record<string, unknown>) => {
+        if (fields) {
+          for (const [k, v] of Object.entries(fields)) {
+            if (['executedSessions', 'todayCount'].includes(k)) {
+              capturedFields[k] = serializeSqlNodes(v);
+            }
+          }
+        }
+        return baseDb.select();
+      },
+    };
+
+    const repo = new DashboardRepository(wrappedDb as any);
+    const summary = await repo.fetchExecutiveSummary('2026-11', '2026-11-27', '12:00');
+
+    expect(capturedFields.executedSessions).toContain('attendance');
+    expect(capturedFields.executedSessions).not.toContain('session_date <=');
+    expect(capturedFields.todayCount).toContain('> 0');
+    expect(summary.monthlyPaymentStats.unpaidStudentsRemainingAmount).toBeDefined();
   });
 });

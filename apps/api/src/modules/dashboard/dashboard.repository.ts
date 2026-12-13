@@ -109,30 +109,45 @@ export class DashboardRepository {
       this.db
         .select({
           totalSessions: sql<number>`COUNT(*) FILTER (WHERE ${sessions.status} != 'CANCELLED')::int`,
-          executedSessions: sql<number>`COUNT(*) FILTER (WHERE ${sessions.status} = 'COMPLETED' OR (${sessions.sessionDate} <= ${todayDate} AND ${sessions.status} != 'CANCELLED'))::int`,
-          scheduledSessions: sql<number>`COUNT(*) FILTER (WHERE ${sessions.status} = 'SCHEDULED' AND ${sessions.sessionDate} > ${todayDate})::int`,
+          executedSessions: sql<number>`COUNT(*) FILTER (WHERE ${sessions.status} = 'COMPLETED' OR (${sessions.status} != 'CANCELLED' AND EXISTS (SELECT 1 FROM attendance a WHERE a.session_id = ${sessions.id})))::int`,
+          scheduledSessions: sql<number>`COUNT(*) FILTER (WHERE ${sessions.status} = 'SCHEDULED' AND NOT EXISTS (SELECT 1 FROM attendance a WHERE a.session_id = ${sessions.id}))::int`,
         })
         .from(sessions)
         .where(eq(sessions.yearMonth, yearMonth)),
       this.db
         .select({
-          totalBillableSessions: sql<number>`COALESCE(SUM(${studentMonthlyRecords.eligibleSessions}), 0)::int`,
-          totalPaidSessions: sql<number>`COALESCE(SUM(
-            CASE 
-              WHEN ${studentMonthlyRecords.sessionPriceSnapshot} > 0 
-              THEN LEAST(
-                ${studentMonthlyRecords.eligibleSessions}, 
-                FLOOR(${studentMonthlyRecords.totalPaid} / ${studentMonthlyRecords.sessionPriceSnapshot})::int
+          totalBillableSessions: sql<number>`COALESCE(SUM(
+            CASE
+              WHEN ${studentMonthlyRecords.totalDue} > 0 AND ${studentMonthlyRecords.sessionPriceSnapshot} > 0
+              THEN GREATEST(
+                ${studentMonthlyRecords.eligibleSessions},
+                ROUND(${studentMonthlyRecords.totalDue} / ${studentMonthlyRecords.sessionPriceSnapshot})::int
               )
-              ELSE ${studentMonthlyRecords.eligibleSessions}
+              ELSE 0
+            END
+          ), 0)::int`,
+          totalPaidSessions: sql<number>`COALESCE(SUM(
+            CASE
+              WHEN ${studentMonthlyRecords.totalDue} > 0 AND ${studentMonthlyRecords.sessionPriceSnapshot} > 0
+              THEN LEAST(
+                GREATEST(
+                  ${studentMonthlyRecords.eligibleSessions},
+                  ROUND(${studentMonthlyRecords.totalDue} / ${studentMonthlyRecords.sessionPriceSnapshot})::int
+                ),
+                FLOOR(GREATEST(0, ${studentMonthlyRecords.totalPaid}) / ${studentMonthlyRecords.sessionPriceSnapshot})::int
+              )
+              ELSE 0
             END
           ), 0)::int`,
           totalUnpaidSessions: sql<number>`COALESCE(SUM(
-            CASE 
-              WHEN ${studentMonthlyRecords.sessionPriceSnapshot} > 0 
+            CASE
+              WHEN ${studentMonthlyRecords.totalDue} > 0 AND ${studentMonthlyRecords.sessionPriceSnapshot} > 0
               THEN GREATEST(
-                0, 
-                ${studentMonthlyRecords.eligibleSessions} - FLOOR(${studentMonthlyRecords.totalPaid} / ${studentMonthlyRecords.sessionPriceSnapshot})::int
+                0,
+                GREATEST(
+                  ${studentMonthlyRecords.eligibleSessions},
+                  ROUND(${studentMonthlyRecords.totalDue} / ${studentMonthlyRecords.sessionPriceSnapshot})::int
+                ) - FLOOR(GREATEST(0, ${studentMonthlyRecords.totalPaid}) / ${studentMonthlyRecords.sessionPriceSnapshot})::int
               )
               ELSE 0
             END
@@ -157,7 +172,7 @@ export class DashboardRepository {
       this.db
         .select({
           todayCollected: sql<string>`COALESCE(SUM(${payments.amount}), 0)::text`,
-          todayCount: sql<number>`COUNT(*)::int`,
+          todayCount: sql<number>`COUNT(*) FILTER (WHERE ${payments.amount} > 0)::int`,
         })
         .from(payments)
         .where(
@@ -206,9 +221,11 @@ export class DashboardRepository {
       this.db
         .select({
           studentId: studentMonthlyRecords.studentId,
-          totalDue: sql<string>`COALESCE(SUM(${studentMonthlyRecords.totalDue}), 0)::text`,
-          totalPaid: sql<string>`COALESCE(SUM(${studentMonthlyRecords.totalPaid}), 0)::text`,
-          remainingBalance: sql<string>`COALESCE(SUM(${studentMonthlyRecords.remainingBalance}), 0)::text`,
+          hasPartialRow: sql<boolean>`BOOL_OR(${studentMonthlyRecords.remainingBalance} > 0 AND ${studentMonthlyRecords.totalPaid} > 0)`,
+          hasUnpaidRow: sql<boolean>`BOOL_OR(${studentMonthlyRecords.remainingBalance} > 0 AND ${studentMonthlyRecords.totalPaid} <= 0)`,
+          hasBilledActivity: sql<boolean>`BOOL_OR(${studentMonthlyRecords.totalDue} > 0 OR ${studentMonthlyRecords.totalPaid} > 0 OR ${studentMonthlyRecords.remainingBalance} > 0)`,
+          partialRemainingBalance: sql<string>`COALESCE(SUM(CASE WHEN ${studentMonthlyRecords.remainingBalance} > 0 AND ${studentMonthlyRecords.totalPaid} > 0 THEN ${studentMonthlyRecords.remainingBalance} ELSE 0 END), 0)::text`,
+          totalRemainingBalance: sql<string>`COALESCE(SUM(CASE WHEN ${studentMonthlyRecords.remainingBalance} > 0 THEN ${studentMonthlyRecords.remainingBalance} ELSE 0 END), 0)::text`,
         })
         .from(studentMonthlyRecords)
         .where(eq(studentMonthlyRecords.yearMonth, yearMonth))
@@ -257,22 +274,25 @@ export class DashboardRepository {
     let partialStudentsCount = 0;
     let partialStudentsRemainingAmount = 0;
     let unpaidStudentsCount = 0;
+    let unpaidStudentsRemainingAmount = 0;
     for (const row of studentPaymentRows) {
-      const remaining = Number(row.remainingBalance ?? 0);
-      const totalDue = Number(row.totalDue ?? 0);
-      const totalPaid = Number(row.totalPaid ?? 0);
-      if (remaining > 0) {
-        if (totalPaid > 0) {
-          partialStudentsCount += 1;
-          partialStudentsRemainingAmount += remaining;
-        } else {
-          unpaidStudentsCount += 1;
-        }
-      } else if (totalDue > 0 || totalPaid > 0) {
+      const studentTotalRem = Number(
+        (row as { totalRemainingBalance?: string }).totalRemainingBalance ??
+          row.partialRemainingBalance ??
+          0,
+      );
+      if (row.hasPartialRow) {
+        partialStudentsCount += 1;
+        partialStudentsRemainingAmount += studentTotalRem;
+      } else if (row.hasUnpaidRow) {
+        unpaidStudentsCount += 1;
+        unpaidStudentsRemainingAmount += studentTotalRem;
+      } else if (row.hasBilledActivity) {
         paidStudentsCount += 1;
       }
     }
     partialStudentsRemainingAmount = Number(partialStudentsRemainingAmount.toFixed(2));
+    unpaidStudentsRemainingAmount = Number(unpaidStudentsRemainingAmount.toFixed(2));
     const totalBilledStudentsCount =
       paidStudentsCount + partialStudentsCount + unpaidStudentsCount;
     const monthlyActiveStudentsCount = totalBilledStudentsCount;
@@ -324,6 +344,7 @@ export class DashboardRepository {
         partialStudentsCount,
         partialStudentsRemainingAmount,
         unpaidStudentsCount,
+        unpaidStudentsRemainingAmount,
         totalBilledStudentsCount,
         paidGroupsCount,
         unpaidGroupsCount,

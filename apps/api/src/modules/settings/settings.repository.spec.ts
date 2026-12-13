@@ -1,6 +1,18 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { SettingsRepository } from './settings.repository';
-import { systemSettings, paymentAllocations, payments, studentMonthlyRecords } from '../../database/schemas';
+import { AssistantCalculationMethod } from '@edu-center/shared';
+import { systemSettings, paymentAllocations, payments, studentMonthlyRecords, assistantDues } from '../../database/schemas';
+
+function serializeSqlNodes(node: unknown): string {
+  if (Array.isArray(node)) return node.map(serializeSqlNodes).join(' ');
+  if (!node || typeof node !== 'object') return String(node ?? '');
+  if ('name' in node && typeof (node as any).name === 'string') return (node as any).name;
+  if ('value' in node) return serializeSqlNodes((node as any).value);
+  if ('queryChunks' in node && Array.isArray((node as any).queryChunks)) {
+    return (node as any).queryChunks.map(serializeSqlNodes).join(' ');
+  }
+  return '';
+}
 
 describe('SettingsRepository', () => {
   let repository: SettingsRepository;
@@ -8,11 +20,15 @@ describe('SettingsRepository', () => {
   let mockTx: any;
 
   beforeEach(() => {
+    const deleteWhere = vi.fn().mockResolvedValue(undefined);
+    const updateWhere = vi.fn().mockResolvedValue(undefined);
     mockTx = {
-      delete: vi.fn().mockResolvedValue(undefined),
+      delete: vi.fn().mockReturnValue({ where: deleteWhere }),
+      deleteWhere,
       execute: vi.fn().mockResolvedValue({ rows: [] }),
       update: vi.fn().mockImplementation(() => ({ set: mockTx.set })),
-      set: vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue(undefined) }),
+      set: vi.fn().mockReturnValue({ where: updateWhere }),
+      updateWhere,
     };
 
     mockDb = {
@@ -103,13 +119,36 @@ describe('SettingsRepository', () => {
   });
 
   describe('clearOperationalData', () => {
-    it('removes receipts and allocations while preserving enrollments and other operational history', async () => {
-      await expect(repository.clearOperationalData(false)).resolves.toEqual({ success: true, purgedStudents: false });
+    it('preserves closed historical months and only resets open-month student collections', async () => {
+      mockTx.execute
+        .mockResolvedValueOnce({ rows: [] }) // lockFinancePaymentReset
+        .mockResolvedValueOnce({ rows: [{ year_month: '2026-10' }] }) // closed months query
+        .mockResolvedValueOnce({ rows: [] }); // assistant monthly update
+
+      await expect(repository.clearOperationalData(false)).resolves.toEqual({
+        success: true,
+        purgedStudents: false,
+        preservedClosedMonths: ['2026-10'],
+      });
       expect(mockTx.delete).toHaveBeenCalledTimes(2);
       expect(mockTx.delete).toHaveBeenNthCalledWith(1, paymentAllocations);
       expect(mockTx.delete).toHaveBeenNthCalledWith(2, payments);
+      // Every delete MUST carry a where clause excluding closed months
+      expect(mockTx.deleteWhere).toHaveBeenCalledTimes(2);
+      const allocWhereSql = serializeSqlNodes(mockTx.deleteWhere.mock.calls[0]?.[0]);
+      const payWhereSql = serializeSqlNodes(mockTx.deleteWhere.mock.calls[1]?.[0]);
+      expect(allocWhereSql).toContain('2026-10');
+      expect(payWhereSql).toContain('2026-10');
+      // Every update MUST filter open/unlocked rows only (is_closed = false / is_locked = false)
       expect(mockTx.update).toHaveBeenCalledWith(studentMonthlyRecords);
-      expect(mockTx.set).toHaveBeenCalledWith(expect.objectContaining({ totalPaid: '0.00' }));
+      expect(mockTx.updateWhere.mock.calls.length).toBeGreaterThanOrEqual(4);
+      const studentUpdateWhere = serializeSqlNodes(mockTx.updateWhere.mock.calls[0]?.[0]);
+      expect(studentUpdateWhere).toContain('is_closed');
+      expect(mockTx.update).toHaveBeenCalledWith(assistantDues);
+      const execSql = serializeSqlNodes(mockTx.execute.mock.calls[2]?.[0]);
+      expect(execSql).toContain(AssistantCalculationMethod.SESSION_COMMISSION_PERCENT);
+      expect(execSql).toContain(AssistantCalculationMethod.PER_PAID_STUDENT);
+      expect(execSql).toContain('is_closed = false');
     });
 
     it('rejects legacy requests to delete student profiles before opening a transaction', async () => {

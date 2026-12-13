@@ -18,6 +18,10 @@ import {
   teacherPayouts,
 } from '../../database/schemas';
 import { FinancialPolicyInputDto, GroupAssistantAssignmentDto } from './dto/group-policy.dto';
+import {
+  preservePriorGroupPolicyInTx,
+  preservePriorPaidMonthsInTx,
+} from './enrollment-pricing-sync.helper';
 
 export interface CreateGroupWithRelationsInput {
   groupData: {
@@ -112,10 +116,23 @@ export class GroupsMutationRepository {
     primaryTeacherIdForSync?: string,
     coTeacherIds?: string[],
     assistantLinks?: GroupAssistantAssignmentDto[],
+    pricingOptions?: {
+      applyPriceToCustomEnrollments?: boolean;
+      syncEnrollmentPricing?: boolean;
+      actorUserId?: string;
+      currentYm?: string;
+      freezePolicyForMonthYm?: string;
+    },
   ) {
     return this.db.transaction(async (tx) => {
       const [lockedGroup] = await tx
-        .select({ maxStudents: groups.maxStudents })
+        .select({
+          primaryTeacherId: groups.primaryTeacherId,
+          maxStudents: groups.maxStudents,
+          monthlyPrice: groups.monthlyPrice,
+          monthlySessionsCount: groups.monthlySessionsCount,
+          calculatedSessionPrice: groups.calculatedSessionPrice,
+        })
         .from(groups)
         .where(eq(groups.id, id))
         .for('update')
@@ -147,31 +164,60 @@ export class GroupsMutationRepository {
           .where(eq(groups.id, id));
       }
 
-      if (
-        groupUpdates.monthlyPrice !== undefined ||
-        groupUpdates.monthlySessionsCount !== undefined ||
-        groupUpdates.calculatedSessionPrice !== undefined
-      ) {
-        const enrollmentPriceUpdates: Record<string, unknown> = { updatedAt: new Date() };
-        if (groupUpdates.monthlyPrice !== undefined) {
-          enrollmentPriceUpdates.agreedMonthlyPrice = groupUpdates.monthlyPrice;
+      const applyToAll = Boolean(pricingOptions?.applyPriceToCustomEnrollments);
+      const shouldSyncPricing =
+        pricingOptions?.syncEnrollmentPricing ??
+        (groupUpdates.monthlyPrice !== undefined ||
+          groupUpdates.monthlySessionsCount !== undefined ||
+          groupUpdates.calculatedSessionPrice !== undefined ||
+          applyToAll);
+
+      if (shouldSyncPricing) {
+        const enrollmentFilter = applyToAll
+          ? and(
+              eq(enrollments.groupId, id),
+              eq(enrollments.status, EnrollmentStatus.ACTIVE),
+            )
+          : and(
+              eq(enrollments.groupId, id),
+              eq(enrollments.status, EnrollmentStatus.ACTIVE),
+              eq(enrollments.hasCustomPricing, false),
+            );
+
+        if (pricingOptions?.currentYm) {
+          const targetStudents = await tx
+            .select({ studentId: enrollments.studentId })
+            .from(enrollments)
+            .where(enrollmentFilter);
+          await preservePriorPaidMonthsInTx(tx, {
+            groupId: id,
+            studentIds: targetStudents.map((s) => s.studentId),
+            beforeYearMonth: pricingOptions.currentYm,
+            actorUserId: pricingOptions.actorUserId,
+          });
+          await preservePriorGroupPolicyInTx(tx, {
+            groupId: id,
+            primaryTeacherId: lockedGroup.primaryTeacherId,
+            oldMonthlyPrice: Number(lockedGroup.monthlyPrice ?? 0),
+            beforeYearMonth: pricingOptions.currentYm,
+            ensureMonthYm: pricingOptions.freezePolicyForMonthYm,
+          });
         }
-        if (groupUpdates.monthlySessionsCount !== undefined) {
-          enrollmentPriceUpdates.agreedSessionsCount = groupUpdates.monthlySessionsCount;
-        }
-        if (groupUpdates.calculatedSessionPrice !== undefined) {
-          enrollmentPriceUpdates.agreedSessionPrice = groupUpdates.calculatedSessionPrice;
+
+        const enrollmentPriceUpdates: Record<string, unknown> = {
+          updatedAt: new Date(),
+          agreedMonthlyPrice: groupUpdates.monthlyPrice ?? lockedGroup.monthlyPrice,
+          agreedSessionsCount: groupUpdates.monthlySessionsCount ?? lockedGroup.monthlySessionsCount,
+          agreedSessionPrice:
+            groupUpdates.calculatedSessionPrice ?? lockedGroup.calculatedSessionPrice,
+        };
+        if (applyToAll) {
+          enrollmentPriceUpdates.hasCustomPricing = false;
         }
         await tx
           .update(enrollments)
           .set(enrollmentPriceUpdates)
-          .where(
-            and(
-              eq(enrollments.groupId, id),
-              eq(enrollments.status, EnrollmentStatus.ACTIVE),
-              eq(enrollments.hasCustomPricing, false),
-            ),
-          );
+          .where(enrollmentFilter);
       }
 
       if (policy) {
@@ -418,7 +464,13 @@ export class GroupsMutationRepository {
       const cancelledSess = await tx
         .update(sessions)
         .set({ status: SessionStatus.CANCELLED })
-        .where(and(eq(sessions.groupId, groupId), eq(sessions.status, SessionStatus.SCHEDULED)))
+        .where(
+          and(
+            eq(sessions.groupId, groupId),
+            eq(sessions.status, SessionStatus.SCHEDULED),
+            gte(sessions.sessionDate, todayIso),
+          ),
+        )
         .returning({ id: sessions.id });
 
       return {

@@ -351,4 +351,446 @@ describe('buildStaffSettlementBatch - edge-case accounting invariants', () => {
       totalDues: '15.00', // 3 groups * 5 EGP
     });
   });
+
+  it('prevents group_assistants dues from double-adding on top of a locked manual global override', () => {
+    const snap: any = {
+      allGroups: [],
+      allPolicies: [],
+      allGroupAssistants: [
+        {
+          assistantId: 'ast-1',
+          groupId: 'grp-1',
+          overrideCalculationMethod: AssistantCalculationMethod.FIXED_PER_SESSION,
+          overrideRateValue: '100.00',
+        },
+      ],
+      activeAssistants: [
+        {
+          id: 'ast-1',
+          calculationMethod: AssistantCalculationMethod.DYNAMIC_MONTHLY,
+          rateValue: '0.00',
+          customFormulaNote: null,
+        },
+      ],
+      existingTeacherDues: [],
+      existingTeacherRecords: [],
+      existingAssistantDues: [
+        {
+          assistantId: 'ast-1',
+          groupId: null,
+          yearMonth: '2026-11',
+          calculationMethod: AssistantCalculationMethod.DYNAMIC_MONTHLY,
+          amount: '1400.00',
+          calculationBreakdown: 'راتب شهري محدد (1400 ج.م)',
+          isLocked: true,
+        },
+      ],
+      existingAssistantRecords: [],
+      teacherPayoutsAgg: [],
+      assistantPayoutsAgg: [],
+      partialPaymentSplitPriority: PartialPaymentSplitPriority.CENTER_FIRST,
+    };
+
+    const studentBatch = createEmptyStudentBatch({
+      executedSessionsByGroup: new Map([
+        ['grp-1', [{ id: 's-1', groupId: 'grp-1', teacherId: 't-1' }] as any],
+      ]),
+    });
+
+    const res = buildStaffSettlementBatch('2026-11', snap, studentBatch);
+    expect(res.assistantDueRows.filter((r) => r.assistantId === 'ast-1')).toHaveLength(0);
+    expect(res.assistantMonthlyRows[0]).toMatchObject({
+      assistantId: 'ast-1',
+      totalDues: '1400.00',
+    });
+  });
+
+  it('discovers substitute teachers for FIXED_PER_SESSION from executed sessions even when payments belong to primary teacher', () => {
+    const snap: any = {
+      allGroups: [
+        {
+          id: 'grp-1',
+          primaryTeacherId: 'tch-primary',
+          isActive: true,
+          monthlyPrice: '500.00',
+        },
+      ],
+      allPolicies: [
+        {
+          groupId: 'grp-1',
+          revenueSplitMethod: GroupRevenueSplitMethod.FIXED_PER_SESSION,
+          teacherSharePerStudent: '200.00',
+          centerSharePerStudent: '0.00',
+          teacherPercentage: '0.00',
+        },
+      ],
+      allGroupAssistants: [],
+      activeAssistants: [],
+      existingTeacherDues: [],
+      existingTeacherRecords: [],
+      existingAssistantDues: [],
+      existingAssistantRecords: [],
+      teacherPayoutsAgg: [],
+      assistantPayoutsAgg: [],
+      staffPaymentRows: [
+        {
+          groupId: 'grp-1',
+          teacherId: 'tch-primary',
+          studentId: 'stu-1',
+          sessionRate: '200.00',
+          gross: '500.00',
+          teacherAmount: '0.00',
+          unpricedGross: '500.00',
+        },
+      ],
+      partialPaymentSplitPriority: PartialPaymentSplitPriority.CENTER_FIRST,
+    };
+
+    const studentBatch = createEmptyStudentBatch({
+      executedSessionsByGroup: new Map([
+        [
+          'grp-1',
+          [
+            { id: 's-1', groupId: 'grp-1', teacherId: 'tch-primary' },
+            { id: 's-2', groupId: 'grp-1', teacherId: 'tch-sub' },
+          ] as any,
+        ],
+      ]),
+      groupRevenueMap: new Map([['grp-1', 500]]),
+      groupBilledStudentsMap: new Map([['grp-1', 1]]),
+      groupStudentPaymentsMap: new Map([['grp-1', [500]]]),
+    });
+
+    const res = buildStaffSettlementBatch('2026-11', snap, studentBatch);
+    const primaryDue = res.teacherDueRows.find((d) => d.teacherId === 'tch-primary')!;
+    const subDue = res.teacherDueRows.find((d) => d.teacherId === 'tch-sub')!;
+
+    expect(primaryDue).toMatchObject({
+      executedSessionsCount: 1,
+      grossGroupRevenue: '300.00',
+      teacherAmount: '200.00',
+      centerAmount: '100.00',
+    });
+    expect(subDue).toMatchObject({
+      executedSessionsCount: 1,
+      grossGroupRevenue: '200.00',
+      teacherAmount: '200.00',
+      centerAmount: '0.00',
+    });
+  });
+
+  it('does not zero out primary teacher in multi-teacher FIXED_PER_SESSION when historical payments belong to a non-primary teacher', () => {
+    const snap: any = {
+      allGroups: [
+        {
+          id: 'grp-1',
+          primaryTeacherId: 'tch-primary',
+          isActive: true,
+          monthlyPrice: '400.00',
+        },
+      ],
+      allPolicies: [
+        {
+          groupId: 'grp-1',
+          revenueSplitMethod: GroupRevenueSplitMethod.FIXED_PER_SESSION,
+          teacherSharePerStudent: '200.00',
+          centerSharePerStudent: '0.00',
+          teacherPercentage: '0.00',
+        },
+      ],
+      allGroupAssistants: [],
+      activeAssistants: [],
+      existingTeacherDues: [],
+      existingTeacherRecords: [],
+      existingAssistantDues: [],
+      existingAssistantRecords: [],
+      teacherPayoutsAgg: [],
+      assistantPayoutsAgg: [],
+      staffPaymentRows: [
+        {
+          groupId: 'grp-1',
+          teacherId: 'tch-former',
+          studentId: 'stu-1',
+          sessionRate: '200.00',
+          gross: '400.00',
+          teacherAmount: '0.00',
+          unpricedGross: '400.00',
+        },
+      ],
+      partialPaymentSplitPriority: PartialPaymentSplitPriority.CENTER_FIRST,
+    };
+
+    const studentBatch = createEmptyStudentBatch({
+      executedSessionsByGroup: new Map([
+        [
+          'grp-1',
+          [
+            { id: 's-1', groupId: 'grp-1', teacherId: 'tch-primary' },
+            { id: 's-2', groupId: 'grp-1', teacherId: 'tch-primary' },
+          ] as any,
+        ],
+      ]),
+      groupRevenueMap: new Map([['grp-1', 400]]),
+      groupBilledStudentsMap: new Map([['grp-1', 1]]),
+      groupStudentPaymentsMap: new Map([['grp-1', [400]]]),
+    });
+
+    const res = buildStaffSettlementBatch('2026-11', snap, studentBatch);
+    const primaryDue = res.teacherDueRows.find((d) => d.teacherId === 'tch-primary')!;
+    const formerDue = res.teacherDueRows.find((d) => d.teacherId === 'tch-former')!;
+
+    expect(primaryDue).toMatchObject({
+      executedSessionsCount: 2,
+      grossGroupRevenue: '400.00',
+      teacherAmount: '400.00',
+      centerAmount: '0.00',
+    });
+    expect(formerDue).toMatchObject({
+      executedSessionsCount: 0,
+      grossGroupRevenue: '0.00',
+      teacherAmount: '0.00',
+      centerAmount: '0.00',
+    });
+  });
+
+  it('ignores zero-gross reversed FIXED_PER_SESSION payment rows when determining effectiveSessionRate', () => {
+    const snap: any = {
+      allGroups: [
+        {
+          id: 'grp-1',
+          primaryTeacherId: 'tch-primary',
+          isActive: true,
+          monthlyPrice: '500.00',
+        },
+      ],
+      allPolicies: [
+        {
+          groupId: 'grp-1',
+          revenueSplitMethod: GroupRevenueSplitMethod.FIXED_PER_SESSION,
+          teacherSharePerStudent: '200.00',
+          centerSharePerStudent: '0.00',
+          teacherPercentage: '0.00',
+        },
+      ],
+      allGroupAssistants: [],
+      activeAssistants: [],
+      existingTeacherDues: [],
+      existingTeacherRecords: [],
+      existingAssistantDues: [],
+      existingAssistantRecords: [],
+      teacherPayoutsAgg: [],
+      assistantPayoutsAgg: [],
+      staffPaymentRows: [
+        {
+          groupId: 'grp-1',
+          teacherId: 'tch-primary',
+          studentId: 'stu-1',
+          sessionRate: '500.00',
+          gross: '0.00',
+          teacherAmount: '0.00',
+          unpricedGross: '0.00',
+        },
+        {
+          groupId: 'grp-1',
+          teacherId: 'tch-primary',
+          studentId: 'stu-1',
+          sessionRate: '200.00',
+          gross: '1000.00',
+          teacherAmount: '0.00',
+          unpricedGross: '1000.00',
+        },
+      ],
+      partialPaymentSplitPriority: PartialPaymentSplitPriority.CENTER_FIRST,
+    };
+
+    const studentBatch = createEmptyStudentBatch({
+      executedSessionsByGroup: new Map([
+        [
+          'grp-1',
+          [
+            { id: 's-1', groupId: 'grp-1', teacherId: 'tch-primary' },
+            { id: 's-2', groupId: 'grp-1', teacherId: 'tch-primary' },
+          ] as any,
+        ],
+      ]),
+      groupRevenueMap: new Map([['grp-1', 1000]]),
+      groupBilledStudentsMap: new Map([['grp-1', 1]]),
+      groupStudentPaymentsMap: new Map([['grp-1', [1000]]]),
+    });
+
+    const res = buildStaffSettlementBatch('2026-11', snap, studentBatch);
+    const primaryDue = res.teacherDueRows.find((d) => d.teacherId === 'tch-primary')!;
+    expect(primaryDue).toMatchObject({
+      executedSessionsCount: 2,
+      grossGroupRevenue: '1000.00',
+      teacherAmount: '400.00',
+      centerAmount: '600.00',
+    });
+  });
+
+  it('preserves frozenForMonth settlementPolicy on open teacher_dues instead of applying next-month group policy retroactively', () => {
+    const snap: any = {
+      allGroups: [
+        {
+          id: 'grp-1',
+          primaryTeacherId: 'tch-1',
+          isActive: true,
+          monthlyPrice: '300.00', // updated for next month
+        },
+      ],
+      allPolicies: [
+        {
+          groupId: 'grp-1',
+          revenueSplitMethod: GroupRevenueSplitMethod.FIXED_PER_STUDENT,
+          teacherSharePerStudent: '180.00',
+          centerSharePerStudent: '120.00',
+          teacherPercentage: '0.00',
+        },
+      ],
+      allGroupAssistants: [],
+      activeAssistants: [],
+      existingTeacherDues: [
+        {
+          teacherId: 'tch-1',
+          groupId: 'grp-1',
+          yearMonth: '2026-11',
+          executedSessionsCount: 0,
+          studentsCount: 0,
+          grossGroupRevenue: '0.00',
+          teacherAmount: '0.00',
+          centerAmount: '0.00',
+          isLocked: false,
+          settlementPolicy: {
+            revenueSplitMethod: GroupRevenueSplitMethod.FIXED_PER_STUDENT,
+            teacherShare: 120,
+            centerShare: 80,
+            teacherPercentage: 0,
+            partialPaymentSplitPriority: PartialPaymentSplitPriority.CENTER_FIRST,
+            frozenForMonth: true,
+            frozenMonthlyPrice: 200,
+          },
+        },
+      ],
+      existingTeacherRecords: [],
+      existingAssistantDues: [],
+      existingAssistantRecords: [],
+      teacherPayoutsAgg: [],
+      assistantPayoutsAgg: [],
+      partialPaymentSplitPriority: PartialPaymentSplitPriority.CENTER_FIRST,
+    };
+
+    const studentBatch = createEmptyStudentBatch({
+      groupRevenueMap: new Map([['grp-1', 200]]),
+      groupBilledStudentsMap: new Map([['grp-1', 1]]),
+      groupStudentPaymentsMap: new Map([['grp-1', [200]]]),
+    });
+
+    const res = buildStaffSettlementBatch('2026-11', snap, studentBatch);
+    expect(res.teacherDueRows[0]).toMatchObject({
+      teacherAmount: '120.00',
+      centerAmount: '80.00',
+      settlementPolicy: expect.objectContaining({
+        teacherShare: 120,
+        centerShare: 80,
+        frozenForMonth: true,
+        frozenMonthlyPrice: 200,
+      }),
+    });
+  });
+
+  it('persists rateValueSnapshot for SESSION_COMMISSION_PERCENT and skips partially locked assistant groups without double counting', () => {
+    const snap: any = {
+      allGroups: [],
+      allPolicies: [],
+      allGroupAssistants: [
+        {
+          assistantId: 'ast-1',
+          groupId: 'grp-locked',
+          overrideCalculationMethod: AssistantCalculationMethod.SESSION_COMMISSION_PERCENT,
+          overrideRateValue: '10.00',
+        },
+        {
+          assistantId: 'ast-1',
+          groupId: 'grp-open',
+          overrideCalculationMethod: AssistantCalculationMethod.SESSION_COMMISSION_PERCENT,
+          overrideRateValue: '10.00',
+        },
+      ],
+      activeAssistants: [
+        {
+          id: 'ast-1',
+          calculationMethod: AssistantCalculationMethod.SESSION_COMMISSION_PERCENT,
+          rateValue: '10.00',
+          customFormulaNote: null,
+        },
+      ],
+      existingTeacherDues: [],
+      existingTeacherRecords: [],
+      existingAssistantDues: [
+        {
+          assistantId: 'ast-1',
+          groupId: 'grp-locked',
+          yearMonth: '2026-11',
+          calculationMethod: AssistantCalculationMethod.SESSION_COMMISSION_PERCENT,
+          rateValueSnapshot: '10.00',
+          amount: '100.00',
+          calculationBreakdown: 'مقفل',
+          isLocked: true,
+        },
+      ],
+      existingAssistantRecords: [],
+      teacherPayoutsAgg: [],
+      assistantPayoutsAgg: [],
+      partialPaymentSplitPriority: PartialPaymentSplitPriority.CENTER_FIRST,
+    };
+
+    const studentBatch = createEmptyStudentBatch({
+      groupRevenueMap: new Map([
+        ['grp-locked', 1000],
+        ['grp-open', 500],
+      ]),
+    });
+
+    const res = buildStaffSettlementBatch('2026-11', snap, studentBatch);
+    const astDues = res.assistantDueRows.filter((d) => d.assistantId === 'ast-1');
+    // Must NOT regenerate a duplicate row for grp-locked; only grp-open should be emitted
+    expect(astDues).toHaveLength(1);
+    expect(astDues[0]).toMatchObject({
+      groupId: 'grp-open',
+      amount: '50.00',
+      rateValueSnapshot: '10.00',
+    });
+    expect(res.assistantMonthlyRows[0]).toMatchObject({
+      assistantId: 'ast-1',
+      totalDues: '150.00', // 100 locked + 50 open (NOT 250!)
+    });
+  });
+
+  it('does not fabricate FIXED_MONTHLY dues for an assistant in open months strictly before their createdAt month', () => {
+    const snap: any = {
+      allGroups: [],
+      allPolicies: [],
+      allGroupAssistants: [],
+      activeAssistants: [
+        {
+          id: 'ast-new',
+          calculationMethod: AssistantCalculationMethod.FIXED_MONTHLY,
+          rateValue: '2000.00',
+          customFormulaNote: null,
+          createdAt: new Date('2026-11-10T10:00:00Z'),
+        },
+      ],
+      existingTeacherDues: [],
+      existingTeacherRecords: [],
+      existingAssistantDues: [],
+      existingAssistantRecords: [],
+      teacherPayoutsAgg: [],
+      assistantPayoutsAgg: [],
+      partialPaymentSplitPriority: PartialPaymentSplitPriority.CENTER_FIRST,
+    };
+
+    const res = buildStaffSettlementBatch('2026-09', snap, createEmptyStudentBatch());
+    expect(res.assistantDueRows.filter((d) => d.assistantId === 'ast-new')).toHaveLength(0);
+    expect(res.assistantMonthlyRows.filter((r) => r.assistantId === 'ast-new')).toHaveLength(0);
+  });
 });

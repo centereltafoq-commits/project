@@ -69,6 +69,12 @@ export function calculateGroupRevenueSplit(
   const teacherShare = roundMoney(Math.max(0, policy.teacherSharePerStudent));
   const centerShare = roundMoney(Math.max(0, policy.centerSharePerStudent));
   const monthlyPrice = roundMoney(Math.max(0, policy.monthlyPrice));
+  const effectiveCenterShare =
+    centerShare > 0
+      ? centerShare
+      : monthlyPrice > 0
+        ? roundMoney(Math.max(0, monthlyPrice - teacherShare))
+        : 0;
 
   let teacherAmount = 0;
   let centerAmount = 0;
@@ -86,17 +92,17 @@ export function calculateGroupRevenueSplit(
       let centerSum = 0;
       if (validPaidList.length > 0) {
         for (const paid of validPaidList) {
-          centerSum = roundMoney(centerSum + Math.min(roundMoney(paid), centerShare));
+          centerSum = roundMoney(centerSum + Math.min(roundMoney(paid), effectiveCenterShare));
         }
         centerSum = Math.min(cleanGross, centerSum);
       } else {
-        centerSum = Math.min(cleanGross, roundMoney(billedStudentsCount * centerShare));
+        centerSum = Math.min(cleanGross, roundMoney(billedStudentsCount * effectiveCenterShare));
       }
       const teacherSum = roundMoney(Math.max(0, cleanGross - centerSum));
       return {
         teacher: teacherSum,
         center: centerSum,
-        breakdown: `أولوية السنتر أولاً (${centerShare} ج.م سنتر والباقي للمدرس من محصّل ${cleanGross} ج.م لعدد ${billedStudentsCount} طالب)`,
+        breakdown: `أولوية السنتر أولاً (${effectiveCenterShare} ج.م سنتر والباقي للمدرس من محصّل ${cleanGross} ج.م لعدد ${billedStudentsCount} طالب)`,
       };
     }
 

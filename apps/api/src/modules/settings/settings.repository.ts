@@ -1,5 +1,5 @@
 import { BadRequestException, Inject, Injectable } from '@nestjs/common';
-import { eq, sql } from 'drizzle-orm';
+import { and, eq, inArray, notInArray, sql } from 'drizzle-orm';
 import { DRIZZLE_DB, DrizzleDatabase } from '../../database/database.module';
 import { systemSettings, studentMonthlyRecords, teacherMonthlyRecords, assistantMonthlyRecords, teacherDues, assistantDues, payments, paymentAllocations } from '../../database/schemas';
 import { lockFinancePaymentReset } from '../finance/repositories/finance-month-lock.util';
@@ -77,47 +77,134 @@ export class SettingsRepository {
   async clearOperationalData(purgeStudents: boolean): Promise<{
     success: boolean;
     purgedStudents: boolean;
+    preservedClosedMonths: string[];
   }> {
     if (purgeStudents) {
       throw new BadRequestException('بدء سنة جديدة يدعم تصفير تحصيلات الطلاب فقط.');
     }
+    let preservedClosedMonths: string[] = [];
     await this.db.transaction(async (tx) => {
       await lockFinancePaymentReset(tx);
 
-      await tx.delete(paymentAllocations);
-      await tx.delete(payments);
+      // Preserve all finalized/closed historical months intact so prior-year accounting & QR gate are never corrupted.
+      const closedRes = await tx.execute(sql`
+        SELECT DISTINCT year_month FROM ${studentMonthlyRecords} WHERE is_closed = true
+        UNION
+        SELECT DISTINCT year_month FROM ${teacherMonthlyRecords} WHERE is_closed = true
+        UNION
+        SELECT DISTINCT year_month FROM ${assistantMonthlyRecords} WHERE is_closed = true
+      `);
+      const closedRows = Array.isArray((closedRes as any)?.rows)
+        ? (closedRes as any).rows
+        : Array.isArray(closedRes)
+          ? closedRes
+          : [];
+      preservedClosedMonths = closedRows
+        .map((r: any) => String(r?.year_month ?? ''))
+        .filter((ym: string) => /^\d{4}-\d{2}$/.test(ym))
+        .sort();
+
+      const hasClosed = preservedClosedMonths.length > 0;
+      await tx
+        .delete(paymentAllocations)
+        .where(
+          hasClosed
+            ? notInArray(paymentAllocations.yearMonth, preservedClosedMonths)
+            : sql`true`,
+        );
+      await tx
+        .delete(payments)
+        .where(
+          hasClosed
+            ? notInArray(payments.yearMonth, preservedClosedMonths)
+            : sql`true`,
+        );
 
       const updatedAt = new Date();
-      await tx.update(studentMonthlyRecords).set({
-        totalPaid: '0.00', remainingBalance: sql`${studentMonthlyRecords.totalDue}`, updatedAt,
-      });
-      await tx.update(teacherDues).set({
-        grossGroupRevenue: '0.00', teacherAmount: '0.00', centerAmount: '0.00',
-        studentsCount: 0, updatedAt,
-      });
-      await tx.update(teacherMonthlyRecords).set({
-        totalDues: '0.00', remainingBalance: '0.00', updatedAt,
-      });
+      await tx
+        .update(studentMonthlyRecords)
+        .set({
+          totalPaid: '0.00',
+          remainingBalance: sql`${studentMonthlyRecords.totalDue}`,
+          updatedAt,
+        })
+        .where(
+          hasClosed
+            ? and(
+                eq(studentMonthlyRecords.isClosed, false),
+                notInArray(studentMonthlyRecords.yearMonth, preservedClosedMonths),
+              )
+            : eq(studentMonthlyRecords.isClosed, false),
+        );
+      await tx
+        .update(teacherDues)
+        .set({
+          grossGroupRevenue: '0.00',
+          teacherAmount: '0.00',
+          centerAmount: '0.00',
+          studentsCount: 0,
+          updatedAt,
+        })
+        .where(
+          hasClosed
+            ? and(
+                eq(teacherDues.isLocked, false),
+                notInArray(teacherDues.yearMonth, preservedClosedMonths),
+              )
+            : eq(teacherDues.isLocked, false),
+        );
+      await tx
+        .update(teacherMonthlyRecords)
+        .set({
+          totalDues: '0.00',
+          remainingBalance: '0.00',
+          updatedAt,
+        })
+        .where(
+          hasClosed
+            ? and(
+                eq(teacherMonthlyRecords.isClosed, false),
+                notInArray(teacherMonthlyRecords.yearMonth, preservedClosedMonths),
+              )
+            : eq(teacherMonthlyRecords.isClosed, false),
+        );
 
-      // Only revenue-based assistant entitlements depend on student collections.
+      // Only open/unlocked collection-based assistant entitlements depend on open-month student payments.
       await tx.execute(sql`
-        WITH commission AS (
+        WITH collection_based AS (
           SELECT assistant_id, year_month, SUM(amount) AS total
           FROM ${assistantDues}
-          WHERE calculation_method = ${AssistantCalculationMethod.SESSION_COMMISSION_PERCENT}
+          WHERE is_locked = false
+            AND calculation_method IN (
+              ${AssistantCalculationMethod.SESSION_COMMISSION_PERCENT},
+              ${AssistantCalculationMethod.PER_PAID_STUDENT}
+            )
           GROUP BY assistant_id, year_month
         )
         UPDATE ${assistantMonthlyRecords} AS monthly
-        SET total_dues = GREATEST(0, monthly.total_dues - commission.total),
-            remaining_balance = GREATEST(0, monthly.total_dues - commission.total - monthly.total_paid_out),
+        SET total_dues = GREATEST(0, monthly.total_dues - collection_based.total),
+            remaining_balance = GREATEST(0, monthly.total_dues - collection_based.total - monthly.total_paid_out),
             updated_at = now()
-        FROM commission
-        WHERE commission.assistant_id = monthly.assistant_id AND commission.year_month = monthly.year_month
+        FROM collection_based
+        WHERE monthly.is_closed = false
+          AND collection_based.assistant_id = monthly.assistant_id
+          AND collection_based.year_month = monthly.year_month
       `);
-      await tx.update(assistantDues).set({ amount: '0.00', updatedAt })
-        .where(eq(assistantDues.calculationMethod, AssistantCalculationMethod.SESSION_COMMISSION_PERCENT));
+      await tx
+        .update(assistantDues)
+        .set({ amount: '0.00', studentsCount: 0, updatedAt })
+        .where(
+          and(
+            eq(assistantDues.isLocked, false),
+            inArray(assistantDues.calculationMethod, [
+              AssistantCalculationMethod.SESSION_COMMISSION_PERCENT,
+              AssistantCalculationMethod.PER_PAID_STUDENT,
+            ]),
+            ...(hasClosed ? [notInArray(assistantDues.yearMonth, preservedClosedMonths)] : []),
+          ),
+        );
     });
 
-    return { success: true, purgedStudents: false };
+    return { success: true, purgedStudents: false, preservedClosedMonths };
   }
 }

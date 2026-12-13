@@ -328,6 +328,342 @@ describe('computeTeacherMonthlySummary', () => {
     expect(result.totals.totalPayouts).toBe(20);
     expect(result.totals.remainingBalance).toBe(10);
   });
+
+  it('excludes primary teacher revenue from co-teachers and honors payment_allocations.teacher_amount', () => {
+    // Teacher 't-samar' is primary on grp-samar (1530 gross, 1400 recorded teacherAmount)
+    // and co-teacher on grp-ali (primary = 't-ali', 1200 gross, 960 teacherAmount for 't-ali').
+    // 't-samar' must see ONLY 1400.00 (0.00 on grp-ali).
+    const bundle: any = {
+      teacherId: 't-samar',
+      storedDues: [],
+      storedMonthlyRecord: null,
+      payouts: [],
+      monthSessions: [],
+      monthAttendanceCounts: [],
+      allAttendanceCountsBySession: [],
+      allGroupStudentPayments: [
+        {
+          groupId: 'grp-samar',
+          yearMonth: '2026-11',
+          teacherId: 't-samar',
+          studentId: 'stu-1',
+          sessionRate: null,
+          paidSum: '1530.00',
+          teacherAmountSum: '1400.00',
+          unpricedGross: '0.00',
+        },
+        {
+          groupId: 'grp-ali',
+          yearMonth: '2026-11',
+          teacherId: 't-ali',
+          studentId: 'stu-2',
+          sessionRate: null,
+          paidSum: '1200.00',
+          teacherAmountSum: '960.00',
+          unpricedGross: '0.00',
+        },
+      ],
+      partialPaymentSplitPriority: PartialPaymentSplitPriority.CENTER_FIRST,
+      assignedGroups: [
+        {
+          id: 'grp-samar',
+          name: 'رياضة سمر',
+          primaryTeacherId: 't-samar',
+          isActive: true,
+          activeStudentsCount: 10,
+          monthlySessionsCount: 4,
+          monthlyPrice: 160,
+          calculatedSessionPrice: 40,
+          revenueSplitMethod: GroupRevenueSplitMethod.ACTUAL_ATTENDANCE_RATIO,
+          teacherSharePerStudent: 140,
+          centerSharePerStudent: 20,
+          teacherPercentage: 0,
+        },
+        {
+          id: 'grp-ali',
+          name: 'رياضة علي',
+          primaryTeacherId: 't-ali',
+          isActive: true,
+          activeStudentsCount: 10,
+          monthlySessionsCount: 4,
+          monthlyPrice: 120,
+          calculatedSessionPrice: 30,
+          revenueSplitMethod: GroupRevenueSplitMethod.ACTUAL_ATTENDANCE_RATIO,
+          teacherSharePerStudent: 96,
+          centerSharePerStudent: 24,
+          teacherPercentage: 0,
+        },
+      ],
+    };
+
+    const result = computeTeacherMonthlySummary('2026-11', bundle);
+    const samarGrp = result.groups.find((g) => g.groupId === 'grp-samar')!;
+    const aliGrp = result.groups.find((g) => g.groupId === 'grp-ali')!;
+
+    expect(samarGrp.grossRevenue).toBe(1530);
+    expect(samarGrp.teacherShare).toBe(1400);
+    expect(samarGrp.centerShare).toBe(130);
+
+    expect(aliGrp.grossRevenue).toBe(0);
+    expect(aliGrp.teacherShare).toBe(0);
+    expect(aliGrp.centerShare).toBe(0);
+    expect(result.totals.totalDues).toBe(1400);
+  });
+
+  it('attributes FIXED_PER_SESSION sessions strictly by session.teacherId for primary vs substitute co-teacher', () => {
+    const bundle: any = {
+      teacherId: 't-sub',
+      storedDues: [],
+      storedMonthlyRecord: null,
+      payouts: [],
+      monthSessions: [
+        { id: 's-1', groupId: 'grp-1', status: SessionStatus.COMPLETED, teacherId: 't-primary' },
+        { id: 's-2', groupId: 'grp-1', status: SessionStatus.COMPLETED, teacherId: 't-sub' },
+      ],
+      monthAttendanceCounts: [],
+      allAttendanceCountsBySession: [],
+      allGroupStudentPayments: [
+        {
+          groupId: 'grp-1',
+          yearMonth: '2026-11',
+          teacherId: 't-primary',
+          studentId: 'stu-1',
+          sessionRate: '200.00',
+          paidSum: '500.00',
+          teacherAmountSum: '0.00',
+          unpricedGross: '500.00',
+        },
+      ],
+      partialPaymentSplitPriority: PartialPaymentSplitPriority.CENTER_FIRST,
+      assignedGroups: [
+        {
+          id: 'grp-1',
+          name: 'فيزياء 3ث',
+          primaryTeacherId: 't-primary',
+          isActive: true,
+          activeStudentsCount: 5,
+          monthlySessionsCount: 4,
+          monthlyPrice: 500,
+          calculatedSessionPrice: 125,
+          revenueSplitMethod: GroupRevenueSplitMethod.FIXED_PER_SESSION,
+          teacherSharePerStudent: 200,
+          centerSharePerStudent: 0,
+          teacherPercentage: 0,
+        },
+      ],
+    };
+
+    const subResult = computeTeacherMonthlySummary('2026-11', bundle);
+    expect(subResult.groups[0]).toMatchObject({
+      executedSessionsCount: 1,
+      grossRevenue: 200,
+      teacherShare: 200,
+      centerShare: 0,
+    });
+
+    const primaryResult = computeTeacherMonthlySummary('2026-11', {
+      ...bundle,
+      teacherId: 't-primary',
+    });
+    expect(primaryResult.groups[0]).toMatchObject({
+      executedSessionsCount: 1,
+      grossRevenue: 300,
+      teacherShare: 200,
+      centerShare: 100,
+    });
+  });
+
+  it('deducts earlier substitute shares sequentially from FIXED_PER_SESSION remainingPool when multiple substitutes exist', () => {
+    const bundle: any = {
+      teacherId: 't-sub-2',
+      storedDues: [],
+      storedMonthlyRecord: null,
+      payouts: [],
+      monthSessions: [
+        { id: 's-1', groupId: 'grp-1', status: SessionStatus.COMPLETED, teacherId: 't-primary' },
+        { id: 's-2', groupId: 'grp-1', status: SessionStatus.COMPLETED, teacherId: 't-sub-1' },
+        { id: 's-3', groupId: 'grp-1', status: SessionStatus.COMPLETED, teacherId: 't-sub-2' },
+      ],
+      monthAttendanceCounts: [],
+      allAttendanceCountsBySession: [],
+      allGroupStudentPayments: [
+        {
+          groupId: 'grp-1',
+          yearMonth: '2026-11',
+          teacherId: 't-primary',
+          studentId: 'stu-1',
+          sessionRate: '200.00',
+          paidSum: '500.00',
+          teacherAmountSum: '0.00',
+          unpricedGross: '500.00',
+        },
+      ],
+      partialPaymentSplitPriority: PartialPaymentSplitPriority.CENTER_FIRST,
+      assignedGroups: [
+        {
+          id: 'grp-1',
+          name: 'فيزياء 3ث',
+          primaryTeacherId: 't-primary',
+          isActive: true,
+          activeStudentsCount: 5,
+          monthlySessionsCount: 4,
+          monthlyPrice: 500,
+          calculatedSessionPrice: 125,
+          revenueSplitMethod: GroupRevenueSplitMethod.FIXED_PER_SESSION,
+          teacherSharePerStudent: 200,
+          centerSharePerStudent: 0,
+          teacherPercentage: 0,
+        },
+      ],
+    };
+
+    const sub1Result = computeTeacherMonthlySummary('2026-11', {
+      ...bundle,
+      teacherId: 't-sub-1',
+    });
+    expect(sub1Result.groups[0]).toMatchObject({
+      executedSessionsCount: 1,
+      teacherShare: 200,
+    });
+
+    const sub2Result = computeTeacherMonthlySummary('2026-11', bundle);
+    // Pool is 500: primary took 200, sub-1 took 200, leaving only 100 for sub-2!
+    expect(sub2Result.groups[0]).toMatchObject({
+      executedSessionsCount: 1,
+      grossRevenue: 100,
+      teacherShare: 100,
+      centerShare: 0,
+    });
+  });
+
+  it('falls back to teacherSharePerStudent when FIXED_PER_SESSION teacherRows lack sessionRate', () => {
+    const bundle: any = {
+      teacherId: 't-sub',
+      storedDues: [],
+      storedMonthlyRecord: null,
+      payouts: [],
+      monthSessions: [
+        { id: 's-1', groupId: 'grp-1', status: SessionStatus.COMPLETED, teacherId: 't-sub' },
+      ],
+      monthAttendanceCounts: [],
+      allAttendanceCountsBySession: [],
+      allGroupStudentPayments: [
+        {
+          groupId: 'grp-1',
+          yearMonth: '2026-11',
+          teacherId: 't-sub',
+          studentId: 'stu-1',
+          sessionRate: null,
+          paidSum: '300.00',
+          teacherAmountSum: '0.00',
+          unpricedGross: '300.00',
+        },
+      ],
+      partialPaymentSplitPriority: PartialPaymentSplitPriority.CENTER_FIRST,
+      assignedGroups: [
+        {
+          id: 'grp-1',
+          name: 'كيمياء',
+          primaryTeacherId: 't-primary',
+          isActive: true,
+          activeStudentsCount: 5,
+          monthlySessionsCount: 4,
+          monthlyPrice: 300,
+          calculatedSessionPrice: 75,
+          revenueSplitMethod: GroupRevenueSplitMethod.FIXED_PER_SESSION,
+          teacherSharePerStudent: 150,
+          centerSharePerStudent: 0,
+          teacherPercentage: 0,
+        },
+      ],
+    };
+
+    const result = computeTeacherMonthlySummary('2026-11', bundle);
+    expect(result.groups[0]).toMatchObject({
+      executedSessionsCount: 1,
+      grossRevenue: 300,
+      teacherShare: 150,
+      centerShare: 150,
+    });
+  });
+
+  it('ignores zero-gross reversed FIXED_PER_SESSION rows for sessionRate and preserves settlementPolicy splitMethod on unlinked storedDues', () => {
+    const bundle: any = {
+      teacherId: 't-1',
+      storedDues: [
+        {
+          groupId: 'grp-archived',
+          groupName: 'مجموعة مؤرشفة',
+          executedSessionsCount: 4,
+          studentsCount: 5,
+          grossGroupRevenue: '1000.00',
+          teacherAmount: '700.00',
+          centerAmount: '300.00',
+          isLocked: true,
+          settlementPolicy: {
+            revenueSplitMethod: GroupRevenueSplitMethod.CUSTOM_PERCENTAGE,
+            teacherShare: 0,
+            centerShare: 0,
+            teacherPercentage: 70,
+            partialPaymentSplitPriority: PartialPaymentSplitPriority.CENTER_FIRST,
+          },
+        },
+      ],
+      storedMonthlyRecord: null,
+      payouts: [],
+      monthSessions: [
+        { id: 's-1', groupId: 'grp-1', status: SessionStatus.COMPLETED, teacherId: 't-1' },
+      ],
+      monthAttendanceCounts: [],
+      allAttendanceCountsBySession: [],
+      allGroupStudentPayments: [
+        {
+          groupId: 'grp-1',
+          yearMonth: '2026-11',
+          teacherId: 't-1',
+          studentId: 'stu-1',
+          sessionRate: '500.00',
+          paidSum: '0.00',
+          teacherAmountSum: '0.00',
+          unpricedGross: '0.00',
+        },
+        {
+          groupId: 'grp-1',
+          yearMonth: '2026-11',
+          teacherId: 't-1',
+          studentId: 'stu-1',
+          sessionRate: '200.00',
+          paidSum: '600.00',
+          teacherAmountSum: '0.00',
+          unpricedGross: '600.00',
+        },
+      ],
+      partialPaymentSplitPriority: PartialPaymentSplitPriority.CENTER_FIRST,
+      assignedGroups: [
+        {
+          id: 'grp-1',
+          name: 'فيزياء',
+          primaryTeacherId: 't-1',
+          isActive: true,
+          activeStudentsCount: 1,
+          monthlySessionsCount: 4,
+          monthlyPrice: 600,
+          calculatedSessionPrice: 150,
+          revenueSplitMethod: GroupRevenueSplitMethod.FIXED_PER_SESSION,
+          teacherSharePerStudent: 200,
+          centerSharePerStudent: 0,
+          teacherPercentage: 0,
+        },
+      ],
+    };
+
+    const result = computeTeacherMonthlySummary('2026-11', bundle);
+    const activeGrp = result.groups.find((g) => g.groupId === 'grp-1')!;
+    const archivedGrp = result.groups.find((g) => g.groupId === 'grp-archived')!;
+
+    expect(activeGrp.teacherShare).toBe(200);
+    expect(archivedGrp.revenueSplitMethod).toBe(GroupRevenueSplitMethod.CUSTOM_PERCENTAGE);
+  });
 });
 
 describe('classifyTeacherPayoutStatus & buildTeacherMonthsOverview', () => {

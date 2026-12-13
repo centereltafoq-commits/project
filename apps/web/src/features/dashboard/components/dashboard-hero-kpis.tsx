@@ -10,7 +10,7 @@ import {
   Layers,
   UserCheck,
 } from 'lucide-react';
-import { PERMISSIONS } from '@edu-center/shared';
+import { PERMISSIONS, StudentBillingPaymentStatus } from '@edu-center/shared';
 import { Badge, Card } from '@/design-system';
 import { useAuth } from '@/features/auth/auth-context';
 import { formatCurrency, formatDateAr, formatYearMonthAr } from '@/lib/formatters';
@@ -388,7 +388,7 @@ export function DashboardHeroKpis({ data }: DashboardHeroKpisProps) {
                 </strong>
               </span>
               <Link
-                to={`/finance?tab=student-billing&yearMonth=${data.yearMonth}`}
+                to={`/finance?tab=student-billing&yearMonth=${data.yearMonth}&paymentStatus=${StudentBillingPaymentStatus.PARTIAL}`}
                 className="font-bold text-primary hover:underline shrink-0"
               >
                 استكمال
@@ -432,10 +432,15 @@ export function DashboardHeroKpis({ data }: DashboardHeroKpisProps) {
             </div>
             <div className="flex items-center justify-between text-[11px] text-muted-foreground">
               <span className="truncate">
-                متأخرات: <strong className="text-rose-600 dark:text-rose-400">{formatCurrency(data.totalReceivables)}</strong>
+                متأخرات:{' '}
+                <strong className="text-rose-600 dark:text-rose-400">
+                  {formatCurrency(
+                    paymentStats.unpaidStudentsRemainingAmount ?? data.totalReceivables,
+                  )}
+                </strong>
               </span>
               <Link
-                to={`/finance?tab=student-billing&yearMonth=${data.yearMonth}`}
+                to={`/finance?tab=student-billing&yearMonth=${data.yearMonth}&paymentStatus=${StudentBillingPaymentStatus.UNPAID}`}
                 className="font-bold text-primary hover:underline shrink-0"
               >
                 تحصيل
@@ -524,7 +529,7 @@ export function DashboardHeroKpis({ data }: DashboardHeroKpisProps) {
             <div className="flex items-center justify-between text-[11px] text-muted-foreground">
               <span className="truncate">بها متأخرات تحصيل</span>
               <Link
-                to={`/finance?tab=student-billing&yearMonth=${data.yearMonth}`}
+                to={`/finance?tab=student-billing&yearMonth=${data.yearMonth}&paymentStatus=${StudentBillingPaymentStatus.ALL_DUE}`}
                 className="font-bold text-primary hover:underline shrink-0"
               >
                 متابعة

@@ -4,6 +4,7 @@ import { CacheService } from '../../common/cache/cache.module';
 import { AuthenticatedUser } from '../../common/decorators/current-user.decorator';
 import { normalizePagination } from '../../common/utils/pagination.util';
 import { MonthlySettlementService } from '../finance/monthly-settlement.service';
+import { getAccountingDate } from '../finance/utils/money.util';
 import { REPORT_TYPES, ReportQueryDto, ReportType } from './dto/report-query.dto';
 import { AcademicReportsRepository } from './repositories/academic-reports.repository';
 import { CashflowReportsRepository } from './repositories/cashflow-reports.repository';
@@ -177,9 +178,7 @@ export class ReportsService {
   }
 
   private getCurrentYearMonth(): string {
-    const now = new Date();
-    const m = String(now.getMonth() + 1).padStart(2, '0');
-    return `${now.getFullYear()}-${m}`;
+    return getAccountingDate().slice(0, 7);
   }
 
   private async dispatchReportQuery(

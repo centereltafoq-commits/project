@@ -35,4 +35,7 @@ apps/api/storage/
 apps/desktop/runtime/
 apps/desktop/resources/pgsql/
 *.sql.gz
+.wrangler/
+apps/parent-app/android/
+
 

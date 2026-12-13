@@ -62,4 +62,35 @@ describe('calculateGroupRevenueBreakdown', () => {
     expect(res.teacherShare).toBe(0);
     expect(res.centerShare).toBe(0);
   });
+
+  it('aligns ACTUAL_ATTENDANCE_RATIO with monthlyPrice denominator when centerSharePerStudent is omitted', () => {
+    const res = calculateGroupRevenueBreakdown({
+      activeStudentsCount: 2,
+      monthlyPrice: 500,
+      monthlySessionsCount: 4,
+      revenueSplitMethod: GroupRevenueSplitMethod.ACTUAL_ATTENDANCE_RATIO,
+      teacherSharePerStudent: 350,
+      centerSharePerStudent: 0,
+    });
+
+    // Matches server revenue-split.calculator.ts: 1000 * 350 / 500 = 700 teacher, 300 center
+    expect(res.totalRevenue).toBe(1000);
+    expect(res.teacherShare).toBe(700);
+    expect(res.centerShare).toBe(300);
+  });
+
+  it('caps FIXED_PER_STUDENT teacher share at totalRevenue and assigns remainder to center', () => {
+    const res = calculateGroupRevenueBreakdown({
+      activeStudentsCount: 2,
+      monthlyPrice: 100,
+      monthlySessionsCount: 4,
+      revenueSplitMethod: GroupRevenueSplitMethod.FIXED_PER_STUDENT,
+      teacherSharePerStudent: 120,
+      centerSharePerStudent: 0,
+    });
+
+    expect(res.totalRevenue).toBe(200);
+    expect(res.teacherShare).toBe(200);
+    expect(res.centerShare).toBe(0);
+  });
 });

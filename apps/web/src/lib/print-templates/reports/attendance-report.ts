@@ -1,3 +1,4 @@
+import { escapeHtml } from '../html-escape.util';
 import { ReportPrintContext, ReportTemplateResult } from './report-print-types';
 import {
   renderHeaderBanner,
@@ -13,12 +14,12 @@ export function renderAttendanceReport(ctx: ReportPrintContext): ReportTemplateR
             (r, idx) => `
         <tr>
           <td style="width: 35px; text-align: center;">${idx + 1}</td>
-          <td style="font-family: monospace; font-weight: bold; text-align: center; color: #1e3a8a;">${r.studentCode || '—'}</td>
-          <td style="font-weight: 700; color: #0f172a;">${r.studentName || r.fullName || '—'}</td>
-          <td style="font-weight: 600; color: #334155;">${r.groupName || '—'}</td>
-          <td style="text-align: center; font-weight: bold; color: #166534; background: #f0fdf4;">${r.presentCount ?? 0}</td>
-          <td style="text-align: center; font-weight: bold; color: #991b1b; background: #fef2f2;">${r.absentCount ?? 0}</td>
-          <td style="text-align: center; font-weight: bold; color: #854d0e; background: #fefce8;">${r.excusedCount ?? 0}</td>
+          <td style="font-family: monospace; font-weight: bold; text-align: center; color: #1e3a8a;">${escapeHtml(r.studentCode || '—')}</td>
+          <td style="font-weight: 700; color: #0f172a;">${escapeHtml(r.studentName || r.fullName || '—')}</td>
+          <td style="font-weight: 600; color: #334155;">${escapeHtml(r.groupName || '—')}</td>
+          <td style="text-align: center; font-weight: bold; color: #166534; background: #f0fdf4;">${Number(r.presentCount ?? 0)}</td>
+          <td style="text-align: center; font-weight: bold; color: #991b1b; background: #fef2f2;">${Number(r.absentCount ?? 0)}</td>
+          <td style="text-align: center; font-weight: bold; color: #854d0e; background: #fefce8;">${Number(r.excusedCount ?? 0)}</td>
           <td style="text-align: center; font-weight: 800;">
             <span style="display: inline-block; padding: 2px 6px; border-radius: 4px; font-size: 11px; ${
               Number(r.attendanceRate ?? 0) >= 80
@@ -27,7 +28,7 @@ export function renderAttendanceReport(ctx: ReportPrintContext): ReportTemplateR
                   ? 'background: #fef9c3; color: #854d0e;'
                   : 'background: #fee2e2; color: #991b1b;'
             }">
-              ${r.attendanceRate ?? 0}%
+              ${Number(r.attendanceRate ?? 0)}%
             </span>
           </td>
         </tr>

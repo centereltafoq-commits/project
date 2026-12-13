@@ -11,6 +11,7 @@ import { CacheService } from '../../common/cache/cache.module';
 import { createPaginatedResult } from '../../common/utils/pagination.util';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import { MonthlySettlementService } from '../finance/monthly-settlement.service';
+import { getAccountingDate } from '../finance/utils/money.util';
 import {
   BulkCreateEnrollmentsDto,
   CreateEnrollmentDto,
@@ -18,6 +19,7 @@ import {
   TransferEnrollmentDto,
   UpdateEnrollmentDto,
 } from './dto/enrollment.dto';
+import { hasCustomPricingMismatch } from './enrollment-pricing-sync.helper';
 import { GroupsRepository } from './groups.repository';
 import { EnrollmentsRepository } from './enrollments.repository';
 import {
@@ -96,11 +98,15 @@ export class EnrollmentsService {
       agreedMonthlyPrice: agreedMonthlyPrice.toFixed(2),
       agreedSessionsCount,
       agreedSessionPrice: agreedSessionPrice.toFixed(2),
-      hasCustomPricing:
-        agreedMonthlyPrice.toFixed(2) !== Number(group.monthlyPrice).toFixed(2) ||
-        agreedSessionsCount !== group.monthlySessionsCount ||
-        (dto.agreedSessionPrice !== undefined &&
-          agreedSessionPrice.toFixed(2) !== Number(group.calculatedSessionPrice).toFixed(2)),
+      hasCustomPricing: hasCustomPricingMismatch({
+        agreedMonthlyPrice,
+        agreedSessionsCount,
+        agreedSessionPrice: dto.agreedSessionPrice !== undefined ? agreedSessionPrice : undefined,
+        groupMonthlyPrice: Number(group.monthlyPrice),
+        groupSessionsCount: group.monthlySessionsCount,
+        groupCalculatedSessionPrice:
+          group.calculatedSessionPrice !== undefined ? Number(group.calculatedSessionPrice) : undefined,
+      }),
       status: EnrollmentStatus.ACTIVE,
       notes: dto.notes ?? null,
     });
@@ -167,11 +173,17 @@ export class EnrollmentsService {
         agreedMonthlyPrice: agreedMonthlyPrice.toFixed(2),
         agreedSessionsCount,
         agreedSessionPrice: agreedSessionPrice.toFixed(2),
-        hasCustomPricing:
-          agreedMonthlyPrice.toFixed(2) !== Number(group.monthlyPrice).toFixed(2) ||
-          agreedSessionsCount !== group.monthlySessionsCount ||
-          (dto.agreedSessionPrice !== undefined &&
-            agreedSessionPrice.toFixed(2) !== Number(group.calculatedSessionPrice).toFixed(2)),
+        hasCustomPricing: hasCustomPricingMismatch({
+          agreedMonthlyPrice,
+          agreedSessionsCount,
+          agreedSessionPrice: dto.agreedSessionPrice !== undefined ? agreedSessionPrice : undefined,
+          groupMonthlyPrice: Number(group.monthlyPrice),
+          groupSessionsCount: group.monthlySessionsCount,
+          groupCalculatedSessionPrice:
+            group.calculatedSessionPrice !== undefined
+              ? Number(group.calculatedSessionPrice)
+              : undefined,
+        }),
         notes: dto.notes ?? null,
       })),
     });
@@ -211,20 +223,36 @@ export class EnrollmentsService {
   }
 
   private getLocalIsoDate(): string {
-    const now = new Date();
-    const y = now.getFullYear();
-    const m = String(now.getMonth() + 1).padStart(2, '0');
-    const d = String(now.getDate()).padStart(2, '0');
-    return `${y}-${m}-${d}`;
+    return getAccountingDate();
   }
 
   private async recalculateAffectedMonths(dates: Array<string | null | undefined>): Promise<void> {
     if (!this.settlementService) return;
     const currentYm = this.getLocalIsoDate().slice(0, 7);
     const months = new Set<string>([currentYm]);
+    const validYms: string[] = [];
     for (const dt of dates) {
-      if (dt && dt.length >= 7) {
-        months.add(dt.slice(0, 7));
+      if (dt && /^\d{4}-\d{2}/.test(dt)) {
+        const ym = dt.slice(0, 7);
+        months.add(ym);
+        validYms.push(ym);
+      }
+    }
+    if (validYms.length >= 2) {
+      validYms.sort();
+      const startYm = validYms[0]!;
+      const endYm = validYms[validYms.length - 1]!;
+      let [y, m] = startYm.split('-').map(Number);
+      const [endY, endM] = endYm.split('-').map(Number);
+      let guard = 0;
+      while ((y! < endY! || (y === endY && m! <= endM!)) && guard < 24) {
+        months.add(`${y}-${String(m).padStart(2, '0')}`);
+        m! += 1;
+        if (m! > 12) {
+          m = 1;
+          y! += 1;
+        }
+        guard += 1;
       }
     }
     for (const ym of months) {
@@ -243,6 +271,7 @@ export class EnrollmentsService {
     }
 
     const today = this.getLocalIsoDate();
+    const nextStatus = dto.status ?? existing.status;
     let resolvedEndDate: string | null | undefined = dto.endDate;
     if (dto.status === EnrollmentStatus.ACTIVE && dto.endDate === undefined) {
       resolvedEndDate = null;
@@ -256,21 +285,84 @@ export class EnrollmentsService {
     }
 
     const updates: Parameters<EnrollmentsRepository['update']>[1] = {
-      status: dto.status,
+      ...(dto.status !== undefined ? { status: nextStatus } : {}),
       ...(resolvedEndDate !== undefined ? { endDate: resolvedEndDate } : {}),
       ...(dto.startDate !== undefined ? { startDate: dto.startDate } : {}),
       ...(dto.notes !== undefined ? { notes: dto.notes } : {}),
     };
 
-    if (dto.agreedMonthlyPrice !== undefined) {
-      updates.hasCustomPricing = true;
-      updates.agreedMonthlyPrice = dto.agreedMonthlyPrice.toFixed(2);
-      updates.agreedSessionPrice = (
-        dto.agreedMonthlyPrice / Math.max(1, existing.agreedSessionsCount)
-      ).toFixed(2);
+    const isPricingRequested =
+      Boolean(dto.resetToGroupPricing) ||
+      dto.agreedMonthlyPrice !== undefined ||
+      dto.agreedSessionsCount !== undefined;
+    let isPricingChanged = false;
+
+    if (isPricingRequested) {
+      const group = await this.groupsRepository.findDetailById(existing.groupId);
+      if (!group) {
+        throw new NotFoundException('المجموعة المرتبطة بالاشتراك غير موجودة');
+      }
+
+      if (dto.resetToGroupPricing) {
+        const groupPrice = Number(group.monthlyPrice);
+        const groupSessions = Math.max(1, Number(group.monthlySessionsCount));
+        const groupSessionPrice =
+          group.calculatedSessionPrice !== undefined
+            ? Number(group.calculatedSessionPrice)
+            : groupPrice / groupSessions;
+        isPricingChanged =
+          Boolean(existing.hasCustomPricing) ||
+          Math.abs(Math.round(groupPrice * 100) - Math.round(Number(existing.agreedMonthlyPrice) * 100)) > 0 ||
+          Math.trunc(groupSessions) !== Math.trunc(existing.agreedSessionsCount);
+        updates.hasCustomPricing = false;
+        updates.agreedMonthlyPrice = groupPrice.toFixed(2);
+        updates.agreedSessionsCount = groupSessions;
+        updates.agreedSessionPrice = groupSessionPrice.toFixed(2);
+      } else {
+        const nextMonthlyPrice =
+          dto.agreedMonthlyPrice !== undefined
+            ? dto.agreedMonthlyPrice
+            : Number(existing.agreedMonthlyPrice);
+        const nextSessionsCount =
+          dto.agreedSessionsCount !== undefined
+            ? dto.agreedSessionsCount
+            : existing.agreedSessionsCount;
+        const nextSessionPrice = nextMonthlyPrice / Math.max(1, nextSessionsCount);
+
+        isPricingChanged =
+          Math.abs(Math.round(nextMonthlyPrice * 100) - Math.round(Number(existing.agreedMonthlyPrice) * 100)) > 0 ||
+          Math.trunc(nextSessionsCount) !== Math.trunc(existing.agreedSessionsCount);
+
+        if (isPricingChanged) {
+          updates.agreedMonthlyPrice = nextMonthlyPrice.toFixed(2);
+          updates.agreedSessionsCount = nextSessionsCount;
+          updates.agreedSessionPrice = nextSessionPrice.toFixed(2);
+          updates.hasCustomPricing = hasCustomPricingMismatch({
+            agreedMonthlyPrice: nextMonthlyPrice,
+            agreedSessionsCount: nextSessionsCount,
+            agreedSessionPrice: nextSessionPrice,
+            groupMonthlyPrice: Number(group.monthlyPrice),
+            groupSessionsCount: group.monthlySessionsCount,
+            groupCalculatedSessionPrice:
+              group.calculatedSessionPrice !== undefined
+                ? Number(group.calculatedSessionPrice)
+                : undefined,
+          });
+        }
+      }
     }
 
-    const updated = await this.enrollmentsRepository.update(enrollmentId, updates);
+    const currentAccountingYm = getAccountingDate().slice(0, 7);
+    const updated = await this.enrollmentsRepository.update(
+      enrollmentId,
+      updates,
+      isPricingChanged
+        ? {
+            preservePriorPaidBeforeYm: currentAccountingYm,
+            actorUserId: actor.id,
+          }
+        : undefined,
+    );
     await this.audit.record({
       actorUserId: actor.id,
       actorName: actor.fullName,
@@ -281,12 +373,28 @@ export class EnrollmentsService {
       afterData: updated,
     });
 
-    await this.recalculateAffectedMonths([
-      existing.startDate,
-      existing.endDate,
-      dto.startDate,
-      updated?.endDate,
-    ]);
+    if (
+      isPricingChanged &&
+      dto.status === undefined &&
+      dto.startDate === undefined &&
+      dto.endDate === undefined
+    ) {
+      const openMonths =
+        (await this.groupsRepository.findOpenMonthsFrom?.(
+          existing.groupId,
+          currentAccountingYm,
+        )) ?? [currentAccountingYm];
+      for (const ym of openMonths) {
+        await this.settlementService?.recalculateMonth(ym);
+      }
+    } else {
+      await this.recalculateAffectedMonths([
+        existing.startDate,
+        existing.endDate,
+        dto.startDate,
+        updated?.endDate,
+      ]);
+    }
     try {
       await Promise.all([
         this.cache?.invalidatePrefix('dashboard:summary:'),

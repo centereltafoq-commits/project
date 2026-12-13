@@ -4,6 +4,7 @@ import { CacheService } from '../../common/cache/cache.module';
 import { AuthenticatedUser } from '../../common/decorators/current-user.decorator';
 import { AttendanceService } from '../attendance/attendance.service';
 import { MonthlySettlementService } from '../finance/monthly-settlement.service';
+import { getAccountingDate } from '../finance/utils/money.util';
 import { DashboardRepository } from './dashboard.repository';
 import { DashboardSummaryResponse } from './dashboard.types';
 
@@ -20,15 +21,19 @@ export class DashboardService {
 
   async getSummary(yearMonth?: string, actor?: AuthenticatedUser): Promise<DashboardSummaryResponse> {
     const now = new Date();
-    const effectiveMonth = yearMonth || this.formatYearMonth(now);
-    const todayDate = this.formatIsoDate(now);
+    const todayDate = getAccountingDate(now);
+    const currentYm = todayDate.slice(0, 7);
+    const effectiveMonth = yearMonth || currentYm;
     const currentTime = this.formatTimeHHmm(now);
     const timeMinuteBucket = currentTime; // cached for 30s per month
 
     const cacheKey = `dashboard:summary:${effectiveMonth}:${todayDate}:${timeMinuteBucket.slice(0, 4)}`;
     let summary = await this.cache.get<DashboardSummaryResponse>(cacheKey);
     if (!summary) {
-      if (this.attendanceService?.ensureMonthSessionsForActiveGroups) {
+      if (
+        effectiveMonth >= currentYm &&
+        this.attendanceService?.ensureMonthSessionsForActiveGroups
+      ) {
         await this.attendanceService.ensureMonthSessionsForActiveGroups(effectiveMonth);
       }
       if (this.settlementService?.ensureOpenMonthSynced) {

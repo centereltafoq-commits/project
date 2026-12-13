@@ -10,6 +10,7 @@ import {
 import { Badge, Button, Modal, Select, Textarea, useToast } from '@/design-system';
 import { apiClient, extractErrorMessage } from '@/lib/api-client';
 import { formatCurrency, formatYearMonthAr, getCurrentYearMonth } from '@/lib/formatters';
+import { invalidateGroupFinancialQueries } from './group-query-invalidation';
 import { EnrollmentRow, GroupDetailData } from './groups.types';
 
 type TransferBillingMode =
@@ -101,13 +102,13 @@ export function TransferStudentModal({
         },
       ),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['group-enrollments'] });
-      queryClient.invalidateQueries({ queryKey: ['group-detail'] });
-      queryClient.invalidateQueries({ queryKey: ['groups'] });
-      queryClient.invalidateQueries({ queryKey: ['student-profile'] });
-      queryClient.invalidateQueries({ queryKey: ['finance'] });
-      queryClient.invalidateQueries({ queryKey: ['dashboard-summary'] });
-      queryClient.invalidateQueries({ queryKey: ['report-data'] });
+      invalidateGroupFinancialQueries(queryClient, {
+        groupId: sourceGroup.id,
+        studentId: enrollment?.studentId,
+        includeLookups: true,
+        includeClassrooms: true,
+        includeStudents: true,
+      });
       notify(
         `تم نقل الطالب «${enrollment?.studentName}» إلى «${selectedTargetGroup?.name ?? 'المجموعة الجديدة'}» بنجاح بدون أي ازدواجية في الحسابات`,
         'success',

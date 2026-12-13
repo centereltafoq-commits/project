@@ -28,7 +28,7 @@ import {
   TabsTrigger,
   useToast,
 } from '@/design-system';
-import { PERMISSIONS } from '@edu-center/shared';
+import { PERMISSIONS, StudentBillingPaymentStatus } from '@edu-center/shared';
 import { useAuth } from '@/features/auth/auth-context';
 import { apiClient, extractErrorMessage } from '@/lib/api-client';
 import {
@@ -63,6 +63,8 @@ const VALID_FINANCE_TABS = new Set([
   'assistant-dues',
   'expenses',
 ]);
+
+const VALID_PAYMENT_FILTERS = new Set<string>(Object.values(StudentBillingPaymentStatus));
 
 export function FinancePage() {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -103,6 +105,26 @@ export function FinancePage() {
     rawMonth && /^\d{4}-(0[1-9]|1[0-2])$/.test(rawMonth)
       ? rawMonth
       : getCurrentYearMonth();
+  const rawPaymentStatus = searchParams.get('paymentStatus');
+  const paymentStatusFilter =
+    rawPaymentStatus && VALID_PAYMENT_FILTERS.has(rawPaymentStatus)
+      ? (rawPaymentStatus as StudentBillingPaymentStatus)
+      : undefined;
+
+  const handlePaymentStatusChange = (nextStatus?: StudentBillingPaymentStatus) => {
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        if (nextStatus) {
+          next.set('paymentStatus', nextStatus);
+        } else {
+          next.delete('paymentStatus');
+        }
+        return next;
+      },
+      { replace: true },
+    );
+  };
 
   const handleTabChange = (nextTab: string) => {
     setSearchParams(
@@ -463,6 +485,8 @@ export function FinancePage() {
                 yearMonth={yearMonth}
                 isMonthClosed={Boolean(summary?.isMonthClosed)}
                 lookups={lookups}
+                paymentStatus={paymentStatusFilter}
+                onPaymentStatusChange={handlePaymentStatusChange}
                 onShowReceipt={(r) => setActiveReceipt(r)}
                 onInspectStudent={(studentId) => {
                   setAuditStudentId(studentId);

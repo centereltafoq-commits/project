@@ -19,9 +19,16 @@ import {
   studentMonthBillings,
   studentMonthlyRecords,
   students,
+  teacherDues,
 } from '../../database/schemas';
 import { normalizePagination } from '../../common/utils/pagination.util';
+import {
+  isFinanceMonthClosed,
+  lockFinanceMonths,
+} from '../finance/repositories/finance-month-lock.util';
+import { getAccountingDate } from '../finance/utils/money.util';
 import { EnrollmentQueryDto } from './dto/enrollment.dto';
+import { preservePriorPaidMonthsInTx } from './enrollment-pricing-sync.helper';
 import { GroupMonthActivityBundle } from './enrollments-month-summary.calculator';
 
 @Injectable()
@@ -65,6 +72,7 @@ export class EnrollmentsRepository {
           agreedMonthlyPrice: enrollments.agreedMonthlyPrice,
           agreedSessionsCount: enrollments.agreedSessionsCount,
           agreedSessionPrice: enrollments.agreedSessionPrice,
+          hasCustomPricing: enrollments.hasCustomPricing,
           groupMonthlyPrice: groups.monthlyPrice,
           groupMonthlySessionsCount: groups.monthlySessionsCount,
           groupCalculatedSessionPrice: groups.calculatedSessionPrice,
@@ -327,6 +335,41 @@ export class EnrollmentsRepository {
 
         await this.assertStudentCanBeActivated(tx, data.groupId, data.studentId, group.maxStudents);
         const [created] = await tx.insert(enrollments).values(data).returning();
+
+        // If the group has a frozen current-month price (priceEffectiveNextMonth), apply it to new non-custom enrollments in that month.
+        if (!data.hasCustomPricing && data.startDate?.length >= 7) {
+          const startYm = data.startDate.slice(0, 7);
+          const [frozenDue] = await tx
+            .select({ settlementPolicy: teacherDues.settlementPolicy })
+            .from(teacherDues)
+            .where(
+              and(
+                eq(teacherDues.groupId, data.groupId),
+                eq(teacherDues.yearMonth, startYm),
+                sql`COALESCE((${teacherDues.settlementPolicy}->>'frozenForMonth')::boolean, false) = true`,
+              ),
+            )
+            .limit(1);
+          const frozenPrice = frozenDue?.settlementPolicy?.frozenMonthlyPrice;
+          if (typeof frozenPrice === 'number' && Number.isFinite(frozenPrice)) {
+            await tx
+              .insert(studentMonthBillings)
+              .values({
+                studentId: data.studentId,
+                groupId: data.groupId,
+                yearMonth: startYm,
+                amount: frozenPrice.toFixed(2),
+                notes: 'تطبيق سعر الشهر الحالي المثبّت قبل تفعيل السعر الجديد للشهر القادم',
+              })
+              .onConflictDoNothing({
+                target: [
+                  studentMonthBillings.studentId,
+                  studentMonthBillings.groupId,
+                  studentMonthBillings.yearMonth,
+                ],
+              });
+          }
+        }
         return created;
       });
     } catch (error) {
@@ -342,10 +385,15 @@ export class EnrollmentsRepository {
       startDate: string;
       endDate: string | null;
       agreedMonthlyPrice: string;
+      agreedSessionsCount: number;
       agreedSessionPrice: string;
       hasCustomPricing?: boolean;
       notes: string | null;
     }>,
+    pricingGuard?: {
+      preservePriorPaidBeforeYm: string;
+      actorUserId?: string;
+    },
   ) {
     try {
       return await this.db.transaction(async (tx) => {
@@ -433,6 +481,20 @@ export class EnrollmentsRepository {
               `لا يمكن إلغاء أو إيقاف اشتراك الطالب في شهر (${paidMonth.yearMonth}) لأنه تم تحصيل مبلغ (${paidAmount} ج.م) عنه بالفعل. إذا أردت رد المبلغ للطالب، تراجع عن إيصال الدفع أولاً؛ أو اختر حالة «منتهي / مكتمل» للاحتفاظ بتحصيل الشهر وإنهاء الاشتراك من الشهر القادم.`,
             );
           }
+        }
+
+        if (
+          pricingGuard?.preservePriorPaidBeforeYm &&
+          (updates.agreedMonthlyPrice !== undefined ||
+            updates.agreedSessionsCount !== undefined ||
+            updates.agreedSessionPrice !== undefined)
+        ) {
+          await preservePriorPaidMonthsInTx(tx, {
+            groupId: existing.groupId,
+            studentIds: [existing.studentId],
+            beforeYearMonth: pricingGuard.preservePriorPaidBeforeYm,
+            actorUserId: pricingGuard.actorUserId,
+          });
         }
 
         const [updated] = await tx
@@ -593,21 +655,19 @@ export class EnrollmentsRepository {
           return { created: [], skippedAlreadyEnrolledCount: 0, transferredCount: 0 };
         }
 
-        const [existingStudents, activeInTarget] = await Promise.all([
-          tx
-            .select({ id: students.id })
-            .from(students)
-            .where(inArray(students.id, uniqueStudentIds)),
-          tx
-            .select({ studentId: enrollments.studentId })
-            .from(enrollments)
-            .where(
-              and(
-                eq(enrollments.groupId, params.groupId),
-                eq(enrollments.status, EnrollmentStatus.ACTIVE),
-              ),
+        const existingStudents = await tx
+          .select({ id: students.id })
+          .from(students)
+          .where(inArray(students.id, uniqueStudentIds));
+        const activeInTarget = await tx
+          .select({ studentId: enrollments.studentId })
+          .from(enrollments)
+          .where(
+            and(
+              eq(enrollments.groupId, params.groupId),
+              eq(enrollments.status, EnrollmentStatus.ACTIVE),
             ),
-        ]);
+          );
 
         if (existingStudents.length !== uniqueStudentIds.length) {
           throw new NotFoundException('بعض الطلاب المختارين غير موجودين بالنظام');
@@ -646,6 +706,69 @@ export class EnrollmentsRepository {
           );
         }
 
+        if (params.sourceGroupId) {
+          const fallbackDate = getAccountingDate();
+          const transferYmByStudent = new Map<string, string>();
+          let minTransferYm = fallbackDate.slice(0, 7);
+          for (const [studentId, row] of uniqueRowsByStudent.entries()) {
+            const ym = (row.startDate || fallbackDate).slice(0, 7);
+            transferYmByStudent.set(studentId, ym);
+            if (ym < minTransferYm) minTransferYm = ym;
+          }
+          const activeSourceRows = await tx
+            .select({ studentId: enrollments.studentId })
+            .from(enrollments)
+            .where(
+              and(
+                eq(enrollments.groupId, params.sourceGroupId),
+                inArray(enrollments.studentId, uniqueStudentIds),
+                eq(enrollments.status, EnrollmentStatus.ACTIVE),
+              ),
+            );
+          const activeSourceStudentIds = activeSourceRows.map((r) => r.studentId);
+          if (activeSourceStudentIds.length > 0) {
+            const openPaidRows = await tx
+              .select({
+                studentId: payments.studentId,
+                yearMonth: paymentAllocations.yearMonth,
+                paidSum: sql<string>`COALESCE(SUM(${paymentAllocations.allocatedAmount}), 0)`,
+              })
+              .from(paymentAllocations)
+              .innerJoin(payments, eq(payments.id, paymentAllocations.paymentId))
+              .leftJoin(
+                studentMonthlyRecords,
+                and(
+                  eq(studentMonthlyRecords.studentId, payments.studentId),
+                  eq(studentMonthlyRecords.groupId, paymentAllocations.groupId),
+                  eq(studentMonthlyRecords.yearMonth, paymentAllocations.yearMonth),
+                ),
+              )
+              .where(
+                and(
+                  eq(paymentAllocations.groupId, params.sourceGroupId),
+                  inArray(payments.studentId, activeSourceStudentIds),
+                  gte(paymentAllocations.yearMonth, minTransferYm),
+                  or(
+                    isNull(studentMonthlyRecords.id),
+                    eq(studentMonthlyRecords.isClosed, false),
+                  )!,
+                ),
+              )
+              .groupBy(payments.studentId, paymentAllocations.yearMonth);
+
+            const paidEntry = openPaidRows.find((r) => {
+              const studentTransferYm = transferYmByStudent.get(r.studentId) ?? minTransferYm;
+              return r.yearMonth >= studentTransferYm && Number(r.paidSum || 0) > 0.009;
+            });
+            if (paidEntry) {
+              const paidAmount = Math.round(Number(paidEntry.paidSum) * 100) / 100;
+              throw new ConflictException(
+                `لا يمكن إلغاء ونقل اشتراك بعض الطلاب من المجموعة السابقة في شهر (${paidEntry.yearMonth}) لأنه تم تحصيل مبلغ (${paidAmount} ج.م) بالفعل. استخدم النقل الفردي للحفاظ على التحصيل أو تراجع عن الإيصال أولاً.`,
+              );
+            }
+          }
+        }
+
         const created =
           toInsertRows.length > 0
             ? await tx.insert(enrollments).values(toInsertRows).returning()
@@ -655,7 +778,7 @@ export class EnrollmentsRepository {
         if (params.sourceGroupId) {
           const transferStudentIds = uniqueStudentIds;
           const transferDate =
-            params.rows[0]?.startDate ?? new Date().toISOString().slice(0, 10);
+            params.rows[0]?.startDate ?? getAccountingDate();
           const cancelled = await tx
             .update(enrollments)
             .set({
@@ -701,6 +824,13 @@ export class EnrollmentsRepository {
 
     try {
       return await this.db.transaction(async (tx) => {
+        await lockFinanceMonths(tx, [params.effectiveYearMonth]);
+        if (await isFinanceMonthClosed(tx, params.effectiveYearMonth)) {
+          throw new ConflictException(
+            `الشهر المالي (${params.effectiveYearMonth}) مغلق نهائياً ولا يمكن تنفيذ نقل اشتراك عليه`,
+          );
+        }
+
         const [sourceEnr] = await tx
           .select()
           .from(enrollments)
@@ -790,17 +920,25 @@ export class EnrollmentsRepository {
           }
         }
 
+        const isSameMonthWaiveOld =
+          params.billingMode !== 'CURRENT_MONTH_WAIVE_NEW' &&
+          prevMonthLastDay < sourceEnr.startDate;
         const sourceEndDate =
           params.billingMode === 'CURRENT_MONTH_WAIVE_NEW'
             ? currMonthLastDay
-            : prevMonthLastDay;
+            : isSameMonthWaiveOld
+              ? sourceEnr.startDate
+              : prevMonthLastDay;
+        const sourceStatus = isSameMonthWaiveOld
+          ? EnrollmentStatus.CANCELLED
+          : EnrollmentStatus.COMPLETED;
 
         const transferNoteSuffix = `تم النقل إلى: ${targetGroup.name} (${params.effectiveYearMonth})${params.notes ? ` — ${params.notes}` : ''}`;
 
         const [updatedSource] = await tx
           .update(enrollments)
           .set({
-            status: EnrollmentStatus.COMPLETED,
+            status: sourceStatus,
             endDate: sourceEndDate,
             notes: sourceEnr.notes ? `${sourceEnr.notes}\n${transferNoteSuffix}` : transferNoteSuffix,
             updatedAt: new Date(),

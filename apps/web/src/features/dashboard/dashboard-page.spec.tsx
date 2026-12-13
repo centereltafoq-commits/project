@@ -264,6 +264,19 @@ describe('DashboardPage Bento Executive UX', () => {
     expect(screen.getByText('6')).toBeInTheDocument();
     expect(screen.getByText('22,000 ج.م')).toBeInTheDocument();
 
+    expect(screen.getByRole('link', { name: 'استكمال' })).toHaveAttribute(
+      'href',
+      '/finance?tab=student-billing&yearMonth=2026-11&paymentStatus=PARTIAL',
+    );
+    expect(screen.getByRole('link', { name: 'تحصيل' })).toHaveAttribute(
+      'href',
+      '/finance?tab=student-billing&yearMonth=2026-11&paymentStatus=UNPAID',
+    );
+    expect(screen.getByRole('link', { name: 'متابعة' })).toHaveAttribute(
+      'href',
+      '/finance?tab=student-billing&yearMonth=2026-11&paymentStatus=ALL_DUE',
+    );
+
     expect(screen.queryByText('وصول سريع:')).not.toBeInTheDocument();
 
     // Bento Today Sessions table renders both sessions

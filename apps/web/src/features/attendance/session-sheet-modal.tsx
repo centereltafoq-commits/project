@@ -97,10 +97,14 @@ export function SessionSheetModal({ sessionId, onClose }: SessionSheetModalProps
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['session-sheet', sessionId] });
       queryClient.invalidateQueries({ queryKey: ['attendance-sessions'] });
+      queryClient.invalidateQueries({ queryKey: ['group-sessions-summary'] });
       queryClient.invalidateQueries({ queryKey: ['dashboard-summary'] });
       queryClient.invalidateQueries({ queryKey: ['finance'] });
       queryClient.invalidateQueries({ queryKey: ['student-profile'] });
-      queryClient.invalidateQueries({ queryKey: ['reports'] });
+      queryClient.invalidateQueries({ queryKey: ['teacher-profile'] });
+      queryClient.invalidateQueries({ queryKey: ['assistant-profile'] });
+      queryClient.invalidateQueries({ queryKey: ['group-enrollments'] });
+      queryClient.invalidateQueries({ queryKey: ['report-data'] });
       notify('تم حفظ كشف الحضور بنجاح وتحديث حالة الحصة', 'success');
       onClose();
     },

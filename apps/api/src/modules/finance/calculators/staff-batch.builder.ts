@@ -13,7 +13,7 @@ import {
   NewTeacherDueRow,
   NewTeacherMonthlyRow,
 } from '../repositories/monthly-settlement-write.repository';
-import { parseMoney, roundMoney, toMoneyString } from '../utils/money.util';
+import { getAccountingDate, parseMoney, roundMoney, toMoneyString } from '../utils/money.util';
 
 export function computeSessionsHours(
   sessionsList: MonthlySettlementSnapshot['monthSessions'],
@@ -42,6 +42,9 @@ export function buildStaffSettlementBatch(
   studentBatch: StudentBatchBuildResult,
 ) {
   const policyByGroup = new Map(snap.allPolicies.map((p) => [p.groupId, p]));
+  const groupMonthlyPricingMap = new Map(
+    (snap.monthGroupPricings ?? []).map((p) => [p.groupId, p]),
+  );
   const existingTeacherDueMap = new Map(
     snap.existingTeacherDues.map((d) => [`${d.teacherId}:${d.groupId}`, d]),
   );
@@ -84,24 +87,210 @@ export function buildStaffSettlementBatch(
     }
 
     const policy = policyByGroup.get(grp.id);
+    const monthPricing = groupMonthlyPricingMap.get(grp.id);
+    const primaryExistingDue = existingTeacherDueMap.get(`${grp.primaryTeacherId}:${grp.id}`);
+    const frozenPolicySnapshot = !monthPricing
+      ? ((primaryExistingDue?.settlementPolicy?.frozenForMonth
+          ? primaryExistingDue.settlementPolicy
+          : undefined) ??
+        snap.existingTeacherDues.find(
+          (d) => d.groupId === grp.id && d.settlementPolicy?.frozenForMonth,
+        )?.settlementPolicy)
+      : undefined;
+
+    const monthlyPrice = monthPricing
+      ? parseMoney(monthPricing.monthlyPrice)
+      : frozenPolicySnapshot?.frozenMonthlyPrice !== undefined
+        ? roundMoney(frozenPolicySnapshot.frozenMonthlyPrice)
+        : parseMoney(grp.monthlyPrice);
+    const teacherSharePerStudent = monthPricing
+      ? parseMoney(monthPricing.teacherSharePerStudent)
+      : frozenPolicySnapshot
+        ? roundMoney(frozenPolicySnapshot.teacherShare)
+        : parseMoney(policy?.teacherSharePerStudent);
+    const rawCenterShare = monthPricing
+      ? parseMoney(monthPricing.centerSharePerStudent)
+      : frozenPolicySnapshot
+        ? roundMoney(frozenPolicySnapshot.centerShare)
+        : parseMoney(policy?.centerSharePerStudent);
+    const effectiveCenterShare =
+      rawCenterShare > 0
+        ? rawCenterShare
+        : monthlyPrice > 0
+          ? roundMoney(Math.max(0, monthlyPrice - teacherSharePerStudent))
+          : 0;
     const splitPolicy = {
-      revenueSplitMethod: policy?.revenueSplitMethod ?? GroupRevenueSplitMethod.ACTUAL_ATTENDANCE_RATIO,
-      monthlyPrice: parseMoney(grp.monthlyPrice),
-      teacherSharePerStudent: parseMoney(policy?.teacherSharePerStudent),
-      centerSharePerStudent: parseMoney(policy?.centerSharePerStudent),
-      teacherPercentage: parseMoney(policy?.teacherPercentage),
+      revenueSplitMethod:
+        monthPricing?.revenueSplitMethod ??
+        frozenPolicySnapshot?.revenueSplitMethod ??
+        policy?.revenueSplitMethod ??
+        GroupRevenueSplitMethod.ACTUAL_ATTENDANCE_RATIO,
+      monthlyPrice,
+      teacherSharePerStudent,
+      centerSharePerStudent: rawCenterShare,
+      teacherPercentage: monthPricing
+        ? parseMoney(monthPricing.teacherPercentage)
+        : frozenPolicySnapshot
+          ? roundMoney(frozenPolicySnapshot.teacherPercentage)
+          : parseMoney(policy?.teacherPercentage),
     };
     const settlementPolicy = {
       revenueSplitMethod: splitPolicy.revenueSplitMethod,
       teacherShare: splitPolicy.teacherSharePerStudent,
-      centerShare: splitPolicy.centerSharePerStudent,
+      centerShare: effectiveCenterShare,
       teacherPercentage: splitPolicy.teacherPercentage,
-      partialPaymentSplitPriority: snap.partialPaymentSplitPriority ?? PartialPaymentSplitPriority.CENTER_FIRST,
+      partialPaymentSplitPriority:
+        frozenPolicySnapshot?.partialPaymentSplitPriority ??
+        snap.partialPaymentSplitPriority ??
+        PartialPaymentSplitPriority.CENTER_FIRST,
+      ...(frozenPolicySnapshot?.frozenForMonth
+        ? {
+            frozenForMonth: true as const,
+            ...(frozenPolicySnapshot.frozenMonthlyPrice !== undefined
+              ? { frozenMonthlyPrice: frozenPolicySnapshot.frozenMonthlyPrice }
+              : {}),
+          }
+        : {}),
     };
+    const isPerSessionMethod =
+      splitPolicy.revenueSplitMethod === GroupRevenueSplitMethod.FIXED_PER_SESSION;
     const teacherIds = new Set([
       grp.primaryTeacherId,
       ...paymentRows.map((payment) => payment.teacherId ?? grp.primaryTeacherId),
+      ...(isPerSessionMethod
+        ? sessions.map((session) => session.teacherId).filter(Boolean)
+        : []),
     ]);
+
+    if (isPerSessionMethod && teacherIds.size > 1) {
+      const totalGroupGross = paymentRows.length
+        ? roundMoney(paymentRows.reduce((sum, row) => sum + parseMoney(row.gross), 0))
+        : gross;
+      const effectiveSessionRate =
+        paymentRows
+          .filter((row) => parseMoney(row.gross) > 0.009)
+          .reduce((max, row) => Math.max(max, parseMoney(row.sessionRate)), 0) ||
+        splitPolicy.teacherSharePerStudent;
+      const lockedTeacherIds = new Set<string>();
+      let lockedPoolUsed = 0;
+      let lockedGrossUsed = 0;
+      for (const tid of teacherIds) {
+        const locked = existingTeacherDueMap.get(`${tid}:${grp.id}`);
+        if (locked?.isLocked) {
+          lockedTeacherIds.add(tid);
+          lockedPoolUsed = roundMoney(lockedPoolUsed + parseMoney(locked.teacherAmount));
+          lockedGrossUsed = roundMoney(lockedGrossUsed + parseMoney(locked.grossGroupRevenue));
+        }
+      }
+      const openFixedShares = roundMoney(
+        paymentRows
+          .filter((row) => !lockedTeacherIds.has(row.teacherId ?? grp.primaryTeacherId))
+          .reduce((sum, row) => sum + parseMoney(row.teacherAmount), 0),
+      );
+      let remainingPool = roundMoney(
+        Math.max(0, totalGroupGross - openFixedShares - lockedPoolUsed),
+      );
+      const nonPrimaryIds = [...teacherIds].filter((tid) => tid !== grp.primaryTeacherId);
+      const orderedIds = [grp.primaryTeacherId, ...nonPrimaryIds];
+      const computedByTeacher = new Map<
+        string,
+        {
+          teacherSessions: number;
+          studentsCount: number;
+          grossRevenue: number;
+          teacherAmount: number;
+          centerAmount: number;
+        }
+      >();
+      let subGrossTotal = 0;
+
+      for (const teacherId of orderedIds) {
+        const key = `${teacherId}:${grp.id}`;
+        seenDueKeys.add(key);
+        const existingDue = existingTeacherDueMap.get(key);
+        if (existingDue?.isLocked) {
+          addTeacherDue(teacherId, existingDue.executedSessionsCount, parseMoney(existingDue.teacherAmount));
+          continue;
+        }
+        const teacherSessions = sessions.filter((s) => s.teacherId === teacherId).length;
+        const rows = paymentRows.filter((p) => (p.teacherId ?? grp.primaryTeacherId) === teacherId);
+        const studentPayments = new Map<string, number>();
+        for (const row of rows) {
+          studentPayments.set(row.studentId, roundMoney((studentPayments.get(row.studentId) ?? 0) + parseMoney(row.gross)));
+        }
+        const fixedShares = roundMoney(rows.reduce((sum, row) => sum + parseMoney(row.teacherAmount), 0));
+        const poolTake = roundMoney(Math.min(remainingPool, teacherSessions * effectiveSessionRate));
+        remainingPool = roundMoney(Math.max(0, remainingPool - poolTake));
+        const teacherAmount = roundMoney(fixedShares + poolTake);
+        const paidStudentsCount = paymentRows.length
+          ? [...studentPayments.values()].filter((amount) => amount > 0).length
+          : teacherId === grp.primaryTeacherId
+            ? (studentBatch.groupStudentPaymentsMap.get(grp.id) ?? []).length
+            : 0;
+
+        if (teacherId !== grp.primaryTeacherId) {
+          const subGross = teacherAmount;
+          subGrossTotal = roundMoney(subGrossTotal + subGross);
+          computedByTeacher.set(teacherId, {
+            teacherSessions,
+            studentsCount: paidStudentsCount,
+            grossRevenue: subGross,
+            teacherAmount,
+            centerAmount: 0,
+          });
+        } else {
+          computedByTeacher.set(teacherId, {
+            teacherSessions,
+            studentsCount: paidStudentsCount,
+            grossRevenue: 0, // resolved below after subGrossTotal
+            teacherAmount,
+            centerAmount: 0,
+          });
+        }
+      }
+
+      const availableOpenGross = roundMoney(Math.max(0, totalGroupGross - lockedGrossUsed));
+      const primaryEntry = computedByTeacher.get(grp.primaryTeacherId);
+      if (primaryEntry) {
+        const primaryGross = roundMoney(
+          Math.max(primaryEntry.teacherAmount, availableOpenGross - subGrossTotal),
+        );
+        primaryEntry.grossRevenue = primaryGross;
+        primaryEntry.centerAmount = roundMoney(Math.max(0, primaryGross - primaryEntry.teacherAmount));
+      } else {
+        const leftoverSurplus = roundMoney(Math.max(0, availableOpenGross - subGrossTotal));
+        const firstOpenNonPrimaryId = nonPrimaryIds.find((tid) => computedByTeacher.has(tid));
+        if (leftoverSurplus > 0 && firstOpenNonPrimaryId) {
+          const firstEntry = computedByTeacher.get(firstOpenNonPrimaryId)!;
+          firstEntry.grossRevenue = roundMoney(firstEntry.grossRevenue + leftoverSurplus);
+          firstEntry.centerAmount = roundMoney(Math.max(0, firstEntry.grossRevenue - firstEntry.teacherAmount));
+        }
+      }
+
+      for (const teacherId of orderedIds) {
+        const entry = computedByTeacher.get(teacherId);
+        if (!entry) continue;
+        teacherDueRows.push({
+          teacherId,
+          groupId: grp.id,
+          yearMonth,
+          executedSessionsCount: entry.teacherSessions,
+          studentsCount: entry.studentsCount,
+          grossGroupRevenue: toMoneyString(entry.grossRevenue),
+          teacherAmount: toMoneyString(entry.teacherAmount),
+          centerAmount: toMoneyString(entry.centerAmount),
+          calculationBreakdown:
+            entry.teacherSessions > 0
+              ? `مبلغ ثابت لكل حصة (${entry.teacherSessions} حصة × ${effectiveSessionRate} ج.م)`
+              : 'مبلغ ثابت لكل حصة (0 حصة منفذة للمدرس)',
+          settlementPolicy: { ...settlementPolicy, isPrimaryTeacher: teacherId === grp.primaryTeacherId },
+          isLocked: false,
+        });
+        addTeacherDue(teacherId, entry.teacherSessions, entry.teacherAmount);
+      }
+      continue;
+    }
+
     for (const teacherId of teacherIds) {
       const key = teacherId + ':' + grp.id;
       seenDueKeys.add(key);
@@ -134,7 +323,7 @@ export function buildStaffSettlementBatch(
       });
       if (paymentRows.length) {
         const fixedShares = rows.reduce((sum, row) => sum + parseMoney(row.teacherAmount), 0);
-        const perSession = rows.filter((row) => row.sessionRate != null);
+        const perSession = rows.filter((row) => row.sessionRate != null && parseMoney(row.gross) > 0.009);
         const sessionRevenue = perSession.reduce((sum, row) => sum + parseMoney(row.unpricedGross), 0);
         const sessionRate = perSession.reduce((max, row) => Math.max(max, parseMoney(row.sessionRate)), 0);
         const legacy = rows.filter((row) => row.sessionRate == null && parseMoney(row.unpricedGross) > 0);
@@ -232,10 +421,12 @@ export function buildStaffSettlementBatch(
   for (const asst of snap.activeAssistants) {
     handledAssistantIds.add(asst.id);
     if (existingAssistantMonthlyMap.get(asst.id)?.isClosed) continue;
-    openAssistantIdsToRefreshDues.push(asst.id);
 
     const lockedAssistantDues = snap.existingAssistantDues.filter(
       (d) => d.assistantId === asst.id && d.isLocked,
+    );
+    const lockedGroupIds = new Set(
+      lockedAssistantDues.map((d) => d.groupId).filter((gid): gid is string => Boolean(gid)),
     );
     const lockedDuesSum = lockedAssistantDues.reduce(
       (acc, d) => roundMoney(acc + parseMoney(d.amount)),
@@ -248,6 +439,28 @@ export function buildStaffSettlementBatch(
       asst.calculationMethod === AssistantCalculationMethod.CUSTOM_AGREEMENT;
     const isDynamicMonthly =
       asst.calculationMethod === AssistantCalculationMethod.DYNAMIC_MONTHLY;
+
+    const createdYm =
+      asst.createdAt instanceof Date
+        ? getAccountingDate(asst.createdAt).slice(0, 7)
+        : typeof asst.createdAt === 'string' && asst.createdAt
+          ? getAccountingDate(new Date(asst.createdAt)).slice(0, 7)
+          : null;
+    const hasPriorActivityInMonth =
+      lockedAssistantDues.length > 0 ||
+      Boolean(existingAssistantMonthlyMap.get(asst.id)) ||
+      (assistantPayoutMap.get(asst.id) ?? 0) > 0.009;
+    if (
+      isBaseMonthlyFlat &&
+      createdYm &&
+      yearMonth < createdYm &&
+      !hasPriorActivityInMonth &&
+      links.length === 0
+    ) {
+      continue;
+    }
+
+    openAssistantIdsToRefreshDues.push(asst.id);
 
     let openDuesSum = 0;
     const breakdownNotes: string[] = lockedAssistantDues
@@ -352,7 +565,14 @@ export function buildStaffSettlementBatch(
       });
     }
 
-    for (const link of isBaseMonthlyFlat ? overriddenLinks : links) {
+    const linksToProcess = hasLockedGlobalDue
+      ? []
+      : isBaseMonthlyFlat
+        ? overriddenLinks
+        : links;
+
+    for (const link of linksToProcess) {
+      if (lockedGroupIds.has(link.groupId)) continue;
       const groupSessions = studentBatch.executedSessionsByGroup.get(link.groupId) ?? [];
       const calc = calculateAssistantDues({
         assistant: {
@@ -383,9 +603,11 @@ export function buildStaffSettlementBatch(
         groupId: link.groupId,
         yearMonth,
         calculationMethod: calc.calculationMethod,
-        rateValueSnapshot: calc.calculationMethod === AssistantCalculationMethod.PER_PAID_STUDENT
-          ? toMoneyString(calc.effectiveRateValue)
-          : null,
+        rateValueSnapshot:
+          calc.calculationMethod === AssistantCalculationMethod.PER_PAID_STUDENT ||
+          calc.calculationMethod === AssistantCalculationMethod.SESSION_COMMISSION_PERCENT
+            ? toMoneyString(calc.effectiveRateValue)
+            : null,
         sessionsCount: calc.sessionsCount,
         studentsCount: calc.studentsCount,
         amount: toMoneyString(calc.amount),

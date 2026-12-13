@@ -1,4 +1,5 @@
 import { AssistantCalculationMethod } from '@edu-center/shared';
+import { getAccountingDate } from '../finance/utils/money.util';
 import { AssistantsProfileRepository } from './assistants-profile.repository';
 
 export type AssistantPayoutStatus = 'PAID' | 'PARTIAL' | 'UNPAID' | 'NO_DUES';
@@ -88,6 +89,7 @@ export function computeAssistantMonthlyBreakdown(params: {
   attendanceCounts: Array<{ groupId: string; presentEntries: number }>;
   groupCollectedRevenue?: Array<{ groupId: string; collectedSum: string | number }>;
   groupPaidStudents?: Array<{ groupId: string; paidStudentsCount: number }>;
+  groupEnrolledStudents?: Array<{ groupId: string; enrolledStudentsCount: number }>;
   centerPaidStudentsCount?: number;
   centerEnrolledStudentsCount?: number;
   centerAttendancesCount?: number;
@@ -103,6 +105,7 @@ export function computeAssistantMonthlyBreakdown(params: {
     attendanceCounts,
     groupCollectedRevenue,
     groupPaidStudents,
+    groupEnrolledStudents,
     centerPaidStudentsCount,
     centerEnrolledStudentsCount,
     centerAttendancesCount,
@@ -123,14 +126,34 @@ export function computeAssistantMonthlyBreakdown(params: {
   const paidStudentsByGroup = new Map(
     (groupPaidStudents ?? []).map((r) => [r.groupId, Math.max(0, Math.trunc(Number(r.paidStudentsCount || 0)))]),
   );
+  const hasEnrolledStudentsSource = Array.isArray(groupEnrolledStudents);
+  const enrolledStudentsByGroup = new Map(
+    (groupEnrolledStudents ?? []).map((r) => [
+      r.groupId,
+      Math.max(0, Math.trunc(Number(r.enrolledStudentsCount || 0))),
+    ]),
+  );
   const storedByGroup = new Map(storedDues.filter((d) => d.groupId).map((d) => [d.groupId!, d]));
+  const globalStoredDue = storedDues.find((d) => !d.groupId);
+  const hasLockedGlobalDue = Boolean(globalStoredDue?.isLocked);
 
-  const groupDues = linkedGroups.map((grp) => {
+  const groupDues = linkedGroups.flatMap((grp) => {
+    const stored = storedByGroup.get(grp.groupId);
+    if (hasLockedGlobalDue && !stored?.isLocked) {
+      return [];
+    }
     const sessionsCount = execByGroup.get(grp.groupId) ?? 0;
     const method = (grp.overrideCalculationMethod ||
       assistant.calculationMethod) as AssistantCalculationMethod;
     const paidCount = paidStudentsByGroup.get(grp.groupId) ?? 0;
-    const stored = storedByGroup.get(grp.groupId);
+    const presentEntries = presentByGroup.get(grp.groupId) ?? 0;
+    const activeStudentsCount = hasEnrolledStudentsSource
+      ? (enrolledStudentsByGroup.get(grp.groupId) ?? 0)
+      : Number(grp.activeStudentsCount || 0);
+    const rate = Number(grp.overrideRateValue ?? assistant.rateValue ?? 0);
+    const expectedCommission = round2(
+      ((collectedByGroup.get(grp.groupId) ?? 0) * Math.min(100, Math.max(0, rate))) / 100,
+    );
     const isStoredFresh =
       stored &&
       (stored.isLocked ||
@@ -138,9 +161,16 @@ export function computeAssistantMonthlyBreakdown(params: {
           stored.sessionsCount === sessionsCount &&
           (method !== AssistantCalculationMethod.PER_PAID_STUDENT ||
             !hasPaidStudentsSource ||
-            stored.studentsCount === paidCount)));
+            stored.studentsCount === paidCount) &&
+          (method !== AssistantCalculationMethod.FIXED_PER_STUDENT ||
+            stored.studentsCount === activeStudentsCount) &&
+          (method !== AssistantCalculationMethod.PER_ATTENDING_STUDENT ||
+            stored.studentsCount === presentEntries) &&
+          (method !== AssistantCalculationMethod.SESSION_COMMISSION_PERCENT ||
+            !hasCollectedRevenueSource ||
+            Math.abs(Number(stored.amount) - expectedCommission) < 0.01)));
     if (isStoredFresh) {
-      return {
+      return [{
         groupId: grp.groupId,
         groupName: grp.groupName,
         calculationMethod: stored.calculationMethod,
@@ -149,16 +179,16 @@ export function computeAssistantMonthlyBreakdown(params: {
         studentsCount: stored.studentsCount,
         amount: Number(stored.amount),
         isLocked: stored.isLocked,
-      };
+      }];
     }
 
-    const rate = Number(grp.overrideRateValue ?? assistant.rateValue ?? 0);
     const hoursCount = hoursByGroup.get(grp.groupId) ?? sessionsCount * 2;
     const studentsCount =
       method === AssistantCalculationMethod.PER_PAID_STUDENT
         ? paidCount
-        : Number(grp.activeStudentsCount || 0);
-    const presentEntries = presentByGroup.get(grp.groupId) ?? 0;
+        : method === AssistantCalculationMethod.PER_ATTENDING_STUDENT
+          ? presentEntries
+          : activeStudentsCount;
     const sessionPrice = Number(grp.calculatedSessionPrice || 0);
 
     let amount = 0;
@@ -186,7 +216,7 @@ export function computeAssistantMonthlyBreakdown(params: {
       amount = grp.overrideRateValue !== null ? rate : 0;
     }
 
-    return {
+    return [{
       groupId: grp.groupId,
       groupName: grp.groupName,
       calculationMethod: method,
@@ -195,10 +225,9 @@ export function computeAssistantMonthlyBreakdown(params: {
       studentsCount,
       amount: round2(amount),
       isLocked: false,
-    };
+    }];
   });
 
-  const globalStoredDue = storedDues.find((d) => !d.groupId);
   const hasNonOverriddenOrNoLinks =
     linkedGroups.length === 0 ||
     linkedGroups.some((g) => !g.overrideCalculationMethod && g.overrideRateValue === null);
@@ -290,8 +319,12 @@ export function computeAssistantMonthlyBreakdown(params: {
 
 function toCreatedYearMonth(createdAt?: Date | string | null): string | null {
   if (!createdAt) return null;
-  const iso = createdAt instanceof Date ? createdAt.toISOString() : String(createdAt);
-  const ym = iso.slice(0, 7);
+  const dateObj = createdAt instanceof Date ? createdAt : new Date(createdAt);
+  if (Number.isNaN(dateObj.getTime())) {
+    const ym = String(createdAt).slice(0, 7);
+    return YEAR_MONTH_REGEX.test(ym) ? ym : null;
+  }
+  const ym = getAccountingDate(dateObj).slice(0, 7);
   return YEAR_MONTH_REGEX.test(ym) ? ym : null;
 }
 
@@ -301,7 +334,7 @@ export function collectAssistantYearMonths(params: {
   createdAt?: Date | string | null;
   bundle: Partial<AssistantBundle>;
 }): string[] {
-  const currentYm = params.currentYearMonth || new Date().toISOString().slice(0, 7);
+  const currentYm = params.currentYearMonth || getAccountingDate().slice(0, 7);
   const months = new Set<string>();
 
   const addIfValid = (ym?: string | null) => {
@@ -429,6 +462,11 @@ export function buildAssistantMonthsOverview(params: {
       : ym === requestedYearMonth && bundle.groupPaidStudents
         ? bundle.groupPaidStudents
         : undefined;
+    const groupEnrolledStudents = bundle.allGroupEnrolledStudents
+      ? bundle.allGroupEnrolledStudents.filter((r) => r.yearMonth === ym)
+      : ym === requestedYearMonth && bundle.groupEnrolledStudents
+        ? bundle.groupEnrolledStudents
+        : undefined;
     const centerPaidStudentsCount = bundle.allCenterPaidStudents
       ? (bundle.allCenterPaidStudents.find((r) => r.yearMonth === ym)?.paidStudentsCount ?? 0)
       : ym === requestedYearMonth
@@ -456,6 +494,7 @@ export function buildAssistantMonthsOverview(params: {
       attendanceCounts,
       groupCollectedRevenue,
       groupPaidStudents,
+      groupEnrolledStudents,
       centerPaidStudentsCount,
       centerEnrolledStudentsCount,
       centerAttendancesCount,

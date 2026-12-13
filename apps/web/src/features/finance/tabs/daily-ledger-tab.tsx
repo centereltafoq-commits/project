@@ -225,14 +225,14 @@ export function DailyLedgerTab({
                     <div>
                       <span className="text-muted-foreground block">الوارد (+)</span>
                       <span className="font-bold text-emerald-600 dark:text-emerald-400">
-                        +{formatCurrency(day.totalInflow)}
+                        {day.totalInflow >= 0 ? `+${formatCurrency(day.totalInflow)}` : formatCurrency(day.totalInflow)}
                       </span>
                     </div>
                     {(canViewFullFinance || canViewPayouts || canViewExpenses) && (
                       <div>
                         <span className="text-muted-foreground block">المنصرف (-)</span>
                         <span className="font-bold text-rose-600 dark:text-rose-400">
-                          -{formatCurrency(day.totalOutflow)}
+                          {day.totalOutflow > 0 ? `-${formatCurrency(day.totalOutflow)}` : formatCurrency(day.totalOutflow)}
                         </span>
                       </div>
                     )}

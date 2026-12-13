@@ -83,3 +83,10 @@ export enum ExpenseCategory {
   OTHER = 'OTHER',
 }
 
+export enum StudentBillingPaymentStatus {
+  PARTIAL = 'PARTIAL',
+  UNPAID = 'UNPAID',
+  PAID = 'PAID',
+  ALL_DUE = 'ALL_DUE',
+}
+

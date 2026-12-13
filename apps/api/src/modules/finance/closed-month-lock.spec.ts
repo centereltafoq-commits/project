@@ -1,4 +1,4 @@
-import { ConflictException } from '@nestjs/common';
+import { BadRequestException, ConflictException } from '@nestjs/common';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ExpenseCategory, PaymentMethod, SystemRole } from '@edu-center/shared';
 import { AuthenticatedUser } from '../../common/decorators/current-user.decorator';
@@ -226,5 +226,50 @@ describe('Finance Closed-Month Lock Enforcement', () => {
     expect(expensesRepo.create).not.toHaveBeenCalled();
     expect(expensesRepo.update).not.toHaveBeenCalled();
     expect(expensesRepo.delete).not.toHaveBeenCalled();
+  });
+
+  it('rejects closing an empty month that has zero records instead of silently succeeding while staying open', async () => {
+    overviewRepo.fetchMonthExecutiveSummary.mockResolvedValue({
+      yearMonth: '2026-08',
+      isMonthClosed: false,
+      students: { totalDue: 0, totalPaid: 0, remainingBalance: 0 },
+      teachers: { totalDues: 0, totalPaidOut: 0, remainingBalance: 0 },
+      assistants: { totalDues: 0, totalPaidOut: 0, remainingBalance: 0 },
+      expenses: { totalAmount: 0 },
+      netCenterProfit: 0,
+      netCashFlow: 0,
+    });
+    readRepo.fetchMonthSettlementSnapshot.mockResolvedValue({
+      allGroups: [],
+      allPolicies: [],
+      allGroupAssistants: [],
+      monthEnrollments: [],
+      monthSessions: [],
+      sessionAttendances: [],
+      activeAssistants: [],
+      existingStudentRecords: [],
+      monthExplicitBillings: [],
+      existingTeacherDues: [],
+      existingTeacherRecords: [],
+      existingAssistantDues: [],
+      existingAssistantRecords: [],
+      allocationsAgg: [],
+      teacherPayoutsAgg: [],
+      assistantPayoutsAgg: [],
+      staffPaymentRows: [],
+      partialPaymentSplitPriority: 'CENTER_FIRST',
+    });
+    writeRepo.persistRecalculationBatch.mockResolvedValue(undefined);
+    writeRepo.lockMonthRecords.mockResolvedValue({
+      closedStudentRecords: 0,
+      closedTeacherRecords: 0,
+      closedAssistantRecords: 0,
+      lockedTeacherDues: 0,
+      lockedAssistantDues: 0,
+    });
+
+    await expect(settlementService.closeMonth('2026-08', actor)).rejects.toThrow(
+      BadRequestException,
+    );
   });
 });

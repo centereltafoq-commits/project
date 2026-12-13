@@ -37,6 +37,7 @@ export interface GroupRow {
   isActive: boolean;
   notes: string | null;
   activeStudentsCount: number;
+  customPricedStudentsCount?: number;
   revenueSplitMethod: GroupRevenueSplitMethod | null;
   teacherSharePerStudent: string | null;
   centerSharePerStudent: string | null;
@@ -103,6 +104,7 @@ export interface EnrollmentRow {
   agreedMonthlyPrice: string;
   agreedSessionsCount: number;
   agreedSessionPrice: string;
+  hasCustomPricing?: boolean;
   status: EnrollmentStatus;
   notes: string | null;
   monthSummary?: EnrollmentMonthSummary;
@@ -154,3 +156,60 @@ export const ENROLLMENT_STATUS_OPTIONS = [
   { value: EnrollmentStatus.CANCELLED, label: 'متوقف / ملغي' },
   { value: EnrollmentStatus.COMPLETED, label: 'مكتمل' },
 ];
+
+export interface GroupSessionSummaryItem {
+  id: string;
+  sessionDate: string;
+  startTime: string;
+  endTime: string;
+  status: string;
+  sequenceInMonth: number | null;
+  presentCount: number;
+  recordedCount: number;
+}
+
+export interface GroupSessionsSummaryResponse {
+  groupId: string;
+  yearMonth: string;
+  monthlySessionsCount: number;
+  completedCount: number;
+  scheduledCount: number;
+  cancelledCount: number;
+  extraSessionsCount: number;
+  completionPercent: number;
+  sessions: GroupSessionSummaryItem[];
+}
+
+export interface GroupMonthlyPricingEntry {
+  yearMonth: string;
+  monthNumber: number;
+  isCustom: boolean;
+  isClosed: boolean;
+  monthlyPrice: number;
+  monthlySessionsCount: number;
+  calculatedSessionPrice: number;
+  revenueSplitMethod: GroupRevenueSplitMethod | string;
+  teacherSharePerStudent: number;
+  centerSharePerStudent: number;
+  teacherPercentage: number;
+  notes: string | null;
+  updatedAt: string | null;
+}
+
+export interface GroupMonthlyPricingYearResponse {
+  groupId: string;
+  groupName: string;
+  groupCode: string;
+  year: number;
+  currentYearMonth: string;
+  defaultPricing: {
+    monthlyPrice: number;
+    monthlySessionsCount: number;
+    calculatedSessionPrice: number;
+    revenueSplitMethod: GroupRevenueSplitMethod | string;
+    teacherSharePerStudent: number;
+    centerSharePerStudent: number;
+    teacherPercentage: number;
+  };
+  months: GroupMonthlyPricingEntry[];
+}

@@ -64,6 +64,13 @@
       "when": 1796690000000,
       "tag": "0008_assistant_due_rate_snapshot",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1796750000000,
+      "tag": "0009_group_monthly_pricings",
+      "breakpoints": true
     }
   ]
 }

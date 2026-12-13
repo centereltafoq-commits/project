@@ -62,20 +62,22 @@ export function calculateGroupRevenueBreakdown(
       }
 
       case GroupRevenueSplitMethod.FIXED_PER_STUDENT: {
-        teacherShare = round2(activeStudentsCount * teacherUnit);
-        centerShare =
-          centerUnit > 0
-            ? round2(activeStudentsCount * centerUnit)
-            : round2(Math.max(0, totalRevenue - teacherShare));
+        teacherShare = Math.min(totalRevenue, round2(activeStudentsCount * teacherUnit));
+        centerShare = round2(Math.max(0, totalRevenue - teacherShare));
         break;
       }
 
       case GroupRevenueSplitMethod.ACTUAL_ATTENDANCE_RATIO:
       default: {
         const sharesSum = round2(teacherUnit + centerUnit);
-        if (sharesSum > 0) {
-          teacherShare = round2(totalRevenue * (teacherUnit / sharesSum));
-          centerShare = round2(Math.max(0, totalRevenue - teacherShare));
+        const denominator = monthlyPrice > 0 ? monthlyPrice : sharesSum;
+        if (denominator > 0) {
+          teacherShare = Math.min(totalRevenue, round2((totalRevenue * teacherUnit) / denominator));
+          if (centerUnit <= 0 || Math.abs(sharesSum - denominator) < 0.01) {
+            centerShare = round2(Math.max(0, totalRevenue - teacherShare));
+          } else {
+            centerShare = round2((totalRevenue * centerUnit) / denominator);
+          }
         } else {
           teacherShare = 0;
           centerShare = totalRevenue;

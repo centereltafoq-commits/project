@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { BookOpen, CheckCircle2, Loader2, Search, UserPlus } from 'lucide-react';
 import { EnrollmentStatus, PaginatedResult } from '@edu-center/shared';
 import { Badge, Button, DatePicker, Modal, Textarea, useToast } from '@/design-system';
+import { invalidateGroupFinancialQueries } from '@/features/groups/group-query-invalidation';
 import { GroupRow } from '@/features/groups/groups.types';
 import { apiClient, extractErrorMessage } from '@/lib/api-client';
 import { formatCurrency, getTodayIsoDate } from '@/lib/formatters';
@@ -130,14 +131,11 @@ export function EnrollStudentInGroupsModal({
       return { succeeded, failed };
     },
     onSuccess: ({ succeeded, failed }) => {
-      queryClient.invalidateQueries({ queryKey: ['student-profile', student.id] });
-      queryClient.invalidateQueries({ queryKey: ['students'] });
-      queryClient.invalidateQueries({ queryKey: ['groups'] });
-      queryClient.invalidateQueries({ queryKey: ['active-groups-for-student-link'] });
-      queryClient.invalidateQueries({ queryKey: ['group-enrollments'] });
-      queryClient.invalidateQueries({ queryKey: ['group-detail'] });
-      queryClient.invalidateQueries({ queryKey: ['finance'] });
-      queryClient.invalidateQueries({ queryKey: ['dashboard-summary'] });
+      invalidateGroupFinancialQueries(queryClient, {
+        studentId: student.id,
+        includeLookups: true,
+        includeStudents: true,
+      });
 
       if (succeeded.length > 0 && failed.length === 0) {
         notify(

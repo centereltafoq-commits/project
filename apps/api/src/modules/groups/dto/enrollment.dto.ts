@@ -108,8 +108,9 @@ export class BulkCreateEnrollmentsDto {
 }
 
 export class UpdateEnrollmentDto {
+  @IsOptional()
   @IsEnum(EnrollmentStatus, { message: 'حالة الاشتراك غير صالحة' })
-  status: EnrollmentStatus;
+  status?: EnrollmentStatus;
 
   @IsOptional()
   @IsDateString({}, { message: 'تاريخ الإيقاف أو الانتهاء غير صالح' })
@@ -124,6 +125,16 @@ export class UpdateEnrollmentDto {
   @IsNumber()
   @Min(0)
   agreedMonthlyPrice?: number;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  agreedSessionsCount?: number;
+
+  @IsOptional()
+  @IsBoolean()
+  resetToGroupPricing?: boolean;
 
   @IsOptional()
   @IsString()

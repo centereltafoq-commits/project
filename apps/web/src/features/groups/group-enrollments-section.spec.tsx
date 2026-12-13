@@ -263,4 +263,46 @@ describe('GroupEnrollmentsSection', () => {
     expect(screen.getByRole('button', { name: /استيراد \/ نقل Excel/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /تصدير Excel/i })).toBeInTheDocument();
   });
+
+  it('shows custom price badge and allows resetting an enrollment back to group default price', async () => {
+    useAuthMock.mockReturnValue({
+      hasPermission: (perm: string) =>
+        perm === PERMISSIONS.FINANCE_VIEW || perm === PERMISSIONS.ENROLLMENTS_MANAGE,
+    } as any);
+
+    const apiPatchMock = vi.mocked(apiClient.patch);
+    apiPatchMock.mockResolvedValue({ data: { id: 'enr-1' } } as any);
+    apiGetMock.mockResolvedValueOnce({
+      data: {
+        data: [
+          {
+            ...sampleEnrollments[0]!,
+            agreedMonthlyPrice: '150',
+            agreedSessionsCount: 4,
+            agreedSessionPrice: '37.50',
+            hasCustomPricing: true,
+          },
+        ],
+        meta: { page: 1, limit: 25, totalItems: 1, totalPages: 1 },
+      },
+    } as any);
+
+    renderSection();
+
+    await waitFor(() => {
+      expect(screen.getByText('سعر خاص')).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'السعر' }));
+    const resetBtn = await screen.findByRole('button', {
+      name: /ضبط تلقائياً على سعر المجموعة/i,
+    });
+    fireEvent.click(resetBtn);
+
+    await waitFor(() => {
+      expect(apiPatchMock).toHaveBeenCalledWith('/groups/enrollments/enr-1', {
+        resetToGroupPricing: true,
+      });
+    });
+  });
 });

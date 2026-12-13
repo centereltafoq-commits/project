@@ -17,6 +17,8 @@ import { CacheService } from '../../common/cache/cache.module';
 import { createPaginatedResult } from '../../common/utils/pagination.util';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import { MonthlySettlementService } from '../finance/monthly-settlement.service';
+import { getAccountingDate } from '../finance/utils/money.util';
+import { ParentNotificationsService } from '../parent-notifications/parent-notifications.service';
 import { AttendanceRepository } from './attendance.repository';
 import { RecordSessionAttendanceDto } from './dto/attendance-record.dto';
 import {
@@ -42,6 +44,7 @@ export class AttendanceService {
     private readonly audit: AuditLogsService,
     private readonly cache: CacheService,
     @Optional() private readonly settlementService?: MonthlySettlementService,
+    @Optional() private readonly parentNotifications?: ParentNotificationsService,
   ) {}
 
   async getLookups(actor?: AuthenticatedUser) {
@@ -126,6 +129,18 @@ export class AttendanceService {
     }> = [];
 
     for (const group of scheduledGroups) {
+      const groupCreatedAt = (group as { createdAt?: Date | string | null }).createdAt;
+      if (groupCreatedAt) {
+        const createdDate =
+          groupCreatedAt instanceof Date ? groupCreatedAt : new Date(groupCreatedAt);
+        if (!Number.isNaN(createdDate.getTime())) {
+          const createdYm = getAccountingDate(createdDate).slice(0, 7);
+          if (yearMonth < createdYm) {
+            continue;
+          }
+        }
+      }
+
       let candidates;
       try {
         candidates = buildMonthSessionDates(yearMonth, group.scheduleSlots);
@@ -392,6 +407,20 @@ export class AttendanceService {
       inserts,
       updates,
     });
+
+    const changedEntries = [
+      ...inserts.map((i) => ({ studentId: i.studentId, status: i.status })),
+      ...updates.map((u) => ({ studentId: u.studentId, status: u.status })),
+    ];
+    if (changedEntries.length > 0) {
+      void this.parentNotifications?.notifyAttendanceRecorded({
+        sessionId,
+        groupName: session.groupName || 'الحصة الدراسية',
+        sessionDate: session.sessionDate,
+        yearMonth: session.yearMonth,
+        entries: changedEntries,
+      });
+    }
 
     if (updates.length > 0) {
       await this.audit.record({

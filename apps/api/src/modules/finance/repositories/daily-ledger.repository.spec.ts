@@ -125,4 +125,105 @@ describe('DailyLedgerRepository - Strict Month Isolation', () => {
     expect(ledger.daysSummary[0]?.netCashFlow).toBe(0);
     expect(ledger.entries).toHaveLength(1);
   });
+
+  it('reduces totalInflow on receipt reversals and reduces totalOutflow on payout reversals instead of inflating the opposite side', async () => {
+    const mockDb = {
+      select: () => ({
+        from: (table: unknown) => {
+          const rows =
+            table === payments
+              ? [
+                  {
+                    id: 'pay-1',
+                    receiptNumber: 'RCP-1',
+                    yearMonth: '2026-11',
+                    amount: '103460.00',
+                    paymentDate: '2026-12-07',
+                    paymentMethod: 'CASH',
+                    notes: null,
+                    createdAt: new Date('2026-12-07T10:00:00Z'),
+                    studentName: 'طالب 1',
+                    studentCode: 'ST-1',
+                    receivedByName: 'موظف',
+                  },
+                  {
+                    id: 'pay-rev',
+                    receiptNumber: 'REV-RCP-1',
+                    yearMonth: '2026-11',
+                    amount: '-5660.00',
+                    paymentDate: '2026-12-07',
+                    paymentMethod: 'CASH',
+                    notes: 'عكس',
+                    createdAt: new Date('2026-12-07T11:00:00Z'),
+                    studentName: 'طالب 1',
+                    studentCode: 'ST-1',
+                    receivedByName: 'موظف',
+                  },
+                ]
+              : table === teacherPayouts
+                ? [
+                    {
+                      id: 'tp-1',
+                      referenceNumber: 'PAY-1',
+                      yearMonth: '2026-12',
+                      amount: '1000.00',
+                      payoutDate: '2026-12-07',
+                      paymentMethod: 'CASH',
+                      notes: null,
+                      createdAt: new Date('2026-12-07T12:00:00Z'),
+                      teacherName: 'أ. علي',
+                      teacherCode: 'TCH-1',
+                      paidByName: 'مدير',
+                    },
+                    {
+                      id: 'tp-rev',
+                      referenceNumber: 'REV-PAY-1',
+                      yearMonth: '2026-12',
+                      amount: '-400.00',
+                      payoutDate: '2026-12-07',
+                      paymentMethod: 'CASH',
+                      notes: 'عكس صرف',
+                      createdAt: new Date('2026-12-07T13:00:00Z'),
+                      teacherName: 'أ. علي',
+                      teacherCode: 'TCH-1',
+                      paidByName: 'مدير',
+                    },
+                  ]
+                : [];
+          return {
+            innerJoin: () => ({
+              leftJoin: () => ({
+                where: () => ({
+                  orderBy: async () => rows,
+                }),
+              }),
+            }),
+            leftJoin: () => ({
+              where: () => ({
+                orderBy: async () => rows,
+              }),
+            }),
+          };
+        },
+      }),
+    };
+
+    const repo = new DailyLedgerRepository(mockDb as any);
+    const ledger = await repo.getDailyLedger({ yearMonth: '2026-12' });
+
+    expect(ledger.summary.paymentsTotal).toBe(97800);
+    expect(ledger.summary.totalInflow).toBe(97800);
+    expect(ledger.summary.teacherPayoutsTotal).toBe(600);
+    expect(ledger.summary.totalOutflow).toBe(600);
+    expect(ledger.summary.netCashFlow).toBe(97200);
+    expect(ledger.daysSummary[0]).toMatchObject({
+      paymentsCount: 1,
+      teacherPayoutsCount: 1,
+      totalInflow: 97800,
+      totalOutflow: 600,
+      netCashFlow: 97200,
+    });
+    expect(ledger.summary.paymentsCount).toBe(1);
+    expect(ledger.summary.teacherPayoutsCount).toBe(1);
+  });
 });

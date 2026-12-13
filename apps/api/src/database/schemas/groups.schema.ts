@@ -13,6 +13,7 @@ import {
   uniqueIndex,
 } from 'drizzle-orm/pg-core';
 import { sql } from 'drizzle-orm';
+import { users } from './identity.schema';
 import { students, teachers, assistants } from './profiles.schema';
 import { classrooms } from './classrooms.schema';
 
@@ -157,6 +158,45 @@ export const enrollments = pgTable(
     uniqueIndex('uq_enrollments_group_student_active')
       .on(t.groupId, t.studentId)
       .where(sql`${t.status} = 'ACTIVE'`),
+  ],
+);
+
+export const groupMonthlyPricings = pgTable(
+  'group_monthly_pricings',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    groupId: uuid('group_id')
+      .notNull()
+      .references(() => groups.id, { onDelete: 'cascade' }),
+    yearMonth: varchar('year_month', { length: 7 }).notNull(),
+    monthlyPrice: numeric('monthly_price', { precision: 12, scale: 2 }).notNull(),
+    monthlySessionsCount: integer('monthly_sessions_count').notNull(),
+    calculatedSessionPrice: numeric('calculated_session_price', {
+      precision: 12,
+      scale: 2,
+    }).notNull(),
+    revenueSplitMethod: varchar('revenue_split_method', { length: 48 }).notNull(),
+    teacherSharePerStudent: numeric('teacher_share_per_student', {
+      precision: 12,
+      scale: 2,
+    }).notNull(),
+    centerSharePerStudent: numeric('center_share_per_student', {
+      precision: 12,
+      scale: 2,
+    }).notNull(),
+    teacherPercentage: numeric('teacher_percentage', { precision: 5, scale: 2 })
+      .default('0.00')
+      .notNull(),
+    notes: text('notes'),
+    updatedByUserId: uuid('updated_by_user_id').references(() => users.id, {
+      onDelete: 'set null',
+    }),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    uniqueIndex('uq_group_monthly_pricing_group_month').on(t.groupId, t.yearMonth),
+    index('idx_group_monthly_pricing_month').on(t.yearMonth),
   ],
 );
 

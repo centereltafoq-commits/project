@@ -1,5 +1,6 @@
 import { CenterSettings } from '@/features/settings/settings.types';
 import { formatDateAr } from '@/lib/formatters';
+import { escapeHtml, sanitizePrintUrl } from './html-escape.util';
 import { printDocument } from '../print-service';
 
 export interface AttendanceSheetPrintOptions {
@@ -25,18 +26,19 @@ export interface AttendanceSheetPrintOptions {
 
 export async function printAttendanceSheetA4(options: AttendanceSheetPrintOptions): Promise<void> {
   const { session, students, settings } = options;
-  const centerName = settings.centerName || 'سنتر النخبة التعليمي';
-  const formattedDate = formatDateAr(session.sessionDate);
+  const centerName = escapeHtml(settings.centerName || 'سنتر النخبة التعليمي');
+  const safeLogoUrl = sanitizePrintUrl(settings.logoUrl);
+  const formattedDate = escapeHtml(formatDateAr(session.sessionDate));
 
   const studentRows = students
     .map(
       (st, idx) => `
       <tr>
         <td style="width: 30px; text-align: center;">${idx + 1}</td>
-        <td style="font-family: monospace; font-size: 11px; text-align: center; font-weight: bold; color: #1e3a8a;">${st.studentCode}</td>
-        <td style="font-weight: 700; color: #0f172a;">${st.studentName}</td>
-        <td style="font-size: 10px; color: #475569; font-family: monospace;">${st.phone || '—'}</td>
-        <td style="font-size: 10px; color: #475569; font-family: monospace;">${st.parentPhone || '—'}</td>
+        <td style="font-family: monospace; font-size: 11px; text-align: center; font-weight: bold; color: #1e3a8a;">${escapeHtml(st.studentCode)}</td>
+        <td style="font-weight: 700; color: #0f172a;">${escapeHtml(st.studentName)}</td>
+        <td style="font-size: 10px; color: #475569; font-family: monospace;">${escapeHtml(st.phone || '—')}</td>
+        <td style="font-size: 10px; color: #475569; font-family: monospace;">${escapeHtml(st.parentPhone || '—')}</td>
         <td style="width: 80px; text-align: center; font-weight: bold;">
           ${
             st.status === 'PRESENT'
@@ -51,7 +53,7 @@ export async function printAttendanceSheetA4(options: AttendanceSheetPrintOption
           }
         </td>
         <td style="width: 65px; text-align: center; font-size: 10px; color: #64748b;">[ &nbsp; ]</td>
-        <td style="font-size: 10px; color: #475569;">${st.notes || ''}</td>
+        <td style="font-size: 10px; color: #475569;">${escapeHtml(st.notes || '')}</td>
       </tr>
     `,
     )
@@ -62,8 +64,8 @@ export async function printAttendanceSheetA4(options: AttendanceSheetPrintOption
       <div class="header-banner">
         <div class="header-right">
           ${
-            settings.logoUrl
-              ? `<img src="${settings.logoUrl}" alt="${centerName}" class="center-logo" />`
+            safeLogoUrl
+              ? `<img src="${safeLogoUrl}" alt="${centerName}" class="center-logo" />`
               : ''
           }
           <div>
@@ -73,11 +75,11 @@ export async function printAttendanceSheetA4(options: AttendanceSheetPrintOption
         </div>
 
         <div class="meta-box">
-          <div>المجموعة: <strong>${session.groupName}</strong></div>
-          <div>المدرس: <strong>${session.teacherName || '—'}</strong></div>
-          <div>القاعة: <strong>${session.classroomName || '—'}</strong></div>
-          <div>التاريخ: <strong>${formattedDate} (${session.startTime} - ${session.endTime})</strong></div>
-          ${session.topic ? `<div>موضوع الدرس: <strong>${session.topic}</strong></div>` : ''}
+          <div>المجموعة: <strong>${escapeHtml(session.groupName)}</strong></div>
+          <div>المدرس: <strong>${escapeHtml(session.teacherName || '—')}</strong></div>
+          <div>القاعة: <strong>${escapeHtml(session.classroomName || '—')}</strong></div>
+          <div>التاريخ: <strong>${formattedDate} (${escapeHtml(session.startTime)} - ${escapeHtml(session.endTime)})</strong></div>
+          ${session.topic ? `<div>موضوع الدرس: <strong>${escapeHtml(session.topic)}</strong></div>` : ''}
         </div>
       </div>
 

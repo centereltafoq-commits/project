@@ -62,4 +62,36 @@ describe('FinancialSummaryRepository - Monthly Center Net Profit', () => {
     expect(netKpi?.value).toBe(-100);
     expect(cashRow?.amount).toBe(900);
   });
+
+  it('counts only positive issued receipts and payouts in daily financial summary notes while tracking reversals separately', async () => {
+    const mockDb = {
+      select: () => ({
+        from: (table: unknown) => ({
+          where: () => {
+            if (table === payments) {
+              return Promise.resolve([{ collected: '900.00', count: 3, reversalsCount: 1 }]);
+            }
+            if (table === teacherPayouts) {
+              return Promise.resolve([{ paid: '400.00', count: 1, reversalsCount: 1 }]);
+            }
+            if (table === assistantPayouts) {
+              return Promise.resolve([{ paid: '0.00', count: 0, reversalsCount: 0 }]);
+            }
+            if (table === expenses) {
+              return { groupBy: async () => [] };
+            }
+            return Promise.resolve([]);
+          },
+        }),
+      }),
+    };
+
+    const repo = new FinancialSummaryRepository(mockDb as any);
+    const report = await repo.getFinancialSummaryReport('2026-12', '2026-12-07');
+    const collRow = report.data.find((r) => r.id === 'rev-coll');
+    const tchRow = report.data.find((r) => r.id === 'split-tch');
+    expect(collRow?.notes).toContain('3 إيصال');
+    expect(collRow?.notes).toContain('1');
+    expect(tchRow?.notes).toContain('1');
+  });
 });

@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { desc, eq, inArray, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, ne, sql } from 'drizzle-orm';
 import { DRIZZLE_DB, DrizzleDatabase } from '../../database/database.module';
 import {
   assistantDues,
@@ -85,24 +85,28 @@ export class AssistantsProfileRepository {
       allAttendanceCounts,
       allGroupCollectedRevenue,
       allGroupPaidStudents,
+      allGroupEnrolledStudents,
       allCenterPaidStudents,
       allCenterEnrolledStudents,
       allCenterAttendances,
     ] =
       groupIds.length > 0
         ? await Promise.all([
-            this.db
-              .select({
-                groupId: sessions.groupId,
-                yearMonth: sessions.yearMonth,
-                executedCount: sql<number>`COUNT(*) FILTER (WHERE ${sessions.status} = 'COMPLETED')::int`,
-                executedMinutes: sql<number>`COALESCE(SUM(
-                  EXTRACT(EPOCH FROM (${sessions.endTime}::time - ${sessions.startTime}::time)) / 60
-                ) FILTER (WHERE ${sessions.status} = 'COMPLETED'), 0)::float`,
-              })
-              .from(sessions)
-              .where(inArray(sessions.groupId, groupIds))
-              .groupBy(sessions.groupId, sessions.yearMonth),
+            (() => {
+              const isExecutedSessionSql = sql`${sessions.status} != 'CANCELLED' AND (${sessions.status} = 'COMPLETED' OR EXISTS (SELECT 1 FROM ${attendance} a WHERE a.session_id = ${sessions.id}))`;
+              return this.db
+                .select({
+                  groupId: sessions.groupId,
+                  yearMonth: sessions.yearMonth,
+                  executedCount: sql<number>`COUNT(*) FILTER (WHERE ${isExecutedSessionSql})::int`,
+                  executedMinutes: sql<number>`COALESCE(SUM(
+                    EXTRACT(EPOCH FROM (${sessions.endTime}::time - ${sessions.startTime}::time)) / 60
+                  ) FILTER (WHERE ${isExecutedSessionSql}), 0)::float`,
+                })
+                .from(sessions)
+                .where(inArray(sessions.groupId, groupIds))
+                .groupBy(sessions.groupId, sessions.yearMonth);
+            })(),
             this.db
               .select({
                 groupId: sessions.groupId,
@@ -111,7 +115,7 @@ export class AssistantsProfileRepository {
               })
               .from(attendance)
               .innerJoin(sessions, eq(attendance.sessionId, sessions.id))
-              .where(inArray(sessions.groupId, groupIds))
+              .where(and(inArray(sessions.groupId, groupIds), ne(sessions.status, 'CANCELLED')))
               .groupBy(sessions.groupId, sessions.yearMonth),
             this.db
               .select({
@@ -149,6 +153,15 @@ export class AssistantsProfileRepository {
                 .from(paidPerStudentGroupSq)
                 .groupBy(paidPerStudentGroupSq.groupId, paidPerStudentGroupSq.yearMonth);
             })(),
+            this.db
+              .select({
+                groupId: studentMonthlyRecords.groupId,
+                yearMonth: studentMonthlyRecords.yearMonth,
+                enrolledStudentsCount: sql<number>`COUNT(*) FILTER (WHERE ${studentMonthlyRecords.totalDue} > 0 OR ${studentMonthlyRecords.totalPaid} > 0 OR ${studentMonthlyRecords.presentCount} > 0)::int`,
+              })
+              .from(studentMonthlyRecords)
+              .where(inArray(studentMonthlyRecords.groupId, groupIds))
+              .groupBy(studentMonthlyRecords.groupId, studentMonthlyRecords.yearMonth),
             Promise.resolve([] as Array<{ yearMonth: string; paidStudentsCount: number }>),
             Promise.resolve([] as Array<{ yearMonth: string; enrolledStudentsCount: number }>),
             Promise.resolve([] as Array<{ yearMonth: string; presentEntries: number }>),
@@ -158,6 +171,7 @@ export class AssistantsProfileRepository {
             Promise.resolve([] as Array<{ groupId: string; yearMonth: string; presentEntries: number }>),
             Promise.resolve([] as Array<{ groupId: string; yearMonth: string; collectedSum: string }>),
             Promise.resolve([] as Array<{ groupId: string; yearMonth: string; paidStudentsCount: number }>),
+            Promise.resolve([] as Array<{ groupId: string; yearMonth: string; enrolledStudentsCount: number }>),
             (() => {
               const centerPaidSq = this.db
                 .select({
@@ -209,6 +223,7 @@ export class AssistantsProfileRepository {
       (r) => r.yearMonth === yearMonth,
     );
     const groupPaidStudents = allGroupPaidStudents.filter((r) => r.yearMonth === yearMonth);
+    const groupEnrolledStudents = allGroupEnrolledStudents.filter((r) => r.yearMonth === yearMonth);
     const centerPaidStudentsCount =
       allCenterPaidStudents.find((r) => r.yearMonth === yearMonth)?.paidStudentsCount ?? 0;
     const centerEnrolledStudentsCount =
@@ -225,6 +240,7 @@ export class AssistantsProfileRepository {
       attendanceCounts,
       groupCollectedRevenue,
       groupPaidStudents,
+      groupEnrolledStudents,
       centerPaidStudentsCount,
       centerEnrolledStudentsCount,
       centerAttendancesCount,
@@ -234,6 +250,7 @@ export class AssistantsProfileRepository {
       allAttendanceCounts,
       allGroupCollectedRevenue,
       allGroupPaidStudents,
+      allGroupEnrolledStudents,
       allCenterPaidStudents,
       allCenterEnrolledStudents,
       allCenterAttendances,

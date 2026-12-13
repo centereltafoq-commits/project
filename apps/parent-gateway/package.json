@@ -1,0 +1,23 @@
+{
+  "name": "@edu-center/parent-gateway",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Isolated Cloudflare Worker + Turso SQLite gateway for Parent Notification APK",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@libsql/client": "^0.14.0",
+    "hono": "^4.6.14"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^4.20241127.0",
+    "typescript": "^5.6.3",
+    "vitest": "^2.1.9",
+    "wrangler": "^3.91.0"
+  }
+}

@@ -116,6 +116,8 @@ export interface TeacherSettlementPolicy {
   teacherPercentage: number;
   partialPaymentSplitPriority: string;
   isPrimaryTeacher?: boolean;
+  frozenForMonth?: boolean;
+  frozenMonthlyPrice?: number;
 }
 
 export const teacherDues = pgTable(

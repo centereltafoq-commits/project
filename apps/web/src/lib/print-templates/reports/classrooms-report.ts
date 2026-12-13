@@ -1,3 +1,4 @@
+import { escapeHtml } from '../html-escape.util';
 import { ReportPrintContext, ReportTemplateResult } from './report-print-types';
 import {
   renderHeaderBanner,
@@ -13,9 +14,9 @@ export function renderClassroomsReport(ctx: ReportPrintContext): ReportTemplateR
             (r, idx) => `
         <tr>
           <td style="width: 35px; text-align: center;">${idx + 1}</td>
-          <td style="font-family: monospace; font-weight: bold; text-align: center; color: #1e3a8a;">${r.roomNumber || idx + 1}</td>
-          <td style="font-weight: 700; color: #0f172a;">${r.name || 'قاعة دراسية'}</td>
-          <td style="text-align: center; font-weight: 800; color: #047857;">${r.maxCapacity ?? 0} مقعد</td>
+          <td style="font-family: monospace; font-weight: bold; text-align: center; color: #1e3a8a;">${escapeHtml(r.roomNumber || idx + 1)}</td>
+          <td style="font-weight: 700; color: #0f172a;">${escapeHtml(r.name || 'قاعة دراسية')}</td>
+          <td style="text-align: center; font-weight: 800; color: #047857;">${Number(r.maxCapacity ?? 0)} مقعد</td>
           <td style="text-align: center;">
             <span style="display: inline-block; padding: 2px 6px; border-radius: 4px; font-size: 11px; font-weight: bold; ${
               r.status === 'AVAILABLE' || r.statusAr === 'متاحة'
@@ -24,10 +25,10 @@ export function renderClassroomsReport(ctx: ReportPrintContext): ReportTemplateR
                   ? 'background: #eff6ff; color: #1e40af;'
                   : 'background: #fee2e2; color: #991b1b;'
             }">
-              ${r.statusAr || r.status || 'متاحة'}
+              ${escapeHtml(r.statusAr || r.status || 'متاحة')}
             </span>
           </td>
-          <td style="text-align: center; font-weight: bold;">${r.sessionsCount ?? 0} حصة</td>
+          <td style="text-align: center; font-weight: bold;">${Number(r.sessionsCount ?? 0)} حصة</td>
         </tr>
       `,
           )

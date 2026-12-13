@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNull, or, sql } from 'drizzle-orm';
 import { AssistantCalculationMethod, EnrollmentStatus } from '@edu-center/shared';
 import { DRIZZLE_DB, DrizzleDatabase } from '../../../database/database.module';
 import {
@@ -287,7 +287,7 @@ export class MonthBillingsRepository {
           and(
             eq(assistantDues.assistantId, params.assistantId),
             eq(assistantDues.yearMonth, params.yearMonth),
-            isNull(assistantDues.groupId),
+            or(isNull(assistantDues.groupId), eq(assistantDues.isLocked, false)),
           ),
         );
       const [inserted] = await tx

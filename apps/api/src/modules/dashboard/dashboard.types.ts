@@ -49,6 +49,7 @@ export interface DashboardMonthlyPaymentStats {
   partialStudentsCount?: number;
   partialStudentsRemainingAmount?: number;
   unpaidStudentsCount: number;
+  unpaidStudentsRemainingAmount?: number;
   totalBilledStudentsCount: number;
   paidGroupsCount: number;
   unpaidGroupsCount: number;

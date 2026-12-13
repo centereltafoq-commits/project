@@ -122,8 +122,30 @@ export function PaymentsHistoryTab({
     {
       key: 'amount',
       header: 'المبلغ المحصّل',
-      className: 'whitespace-nowrap font-extrabold text-emerald-600 dark:text-emerald-400 text-xs',
-      render: (r) => formatCurrency(r.amount),
+      className: 'whitespace-nowrap font-extrabold text-xs',
+      render: (r) => {
+        if (r.amount < 0) {
+          return (
+            <div className="text-rose-600 dark:text-rose-400">
+              <div>{formatCurrency(r.amount)}</div>
+              <span className="text-[10px] font-semibold">قيد عكسي</span>
+            </div>
+          );
+        }
+        if (r.isReversed) {
+          return (
+            <div className="text-muted-foreground">
+              <div className="line-through">{formatCurrency(r.amount)}</div>
+              <span className="text-[10px] font-semibold text-rose-600 dark:text-rose-400">تم عكسه</span>
+            </div>
+          );
+        }
+        return (
+          <span className="text-emerald-600 dark:text-emerald-400">
+            {formatCurrency(r.amount)}
+          </span>
+        );
+      },
     },
     {
       key: 'method',
@@ -208,7 +230,11 @@ export function PaymentsHistoryTab({
       meta={data?.meta}
       isLoading={isLoading}
       rowKey={(r) => r.id}
-      onRowClick={(r) => onShowReceipt(r)}
+      onRowClick={(r) => {
+        if (r.amount > 0 && !r.isReversed) {
+          onShowReceipt(r);
+        }
+      }}
       searchPlaceholder="ابحث برقم الإيصال أو اسم الطالب أو الكود أو الهاتف..."
       searchValue={search}
       onSearchChange={(val) => {

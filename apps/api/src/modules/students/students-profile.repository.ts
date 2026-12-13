@@ -5,6 +5,7 @@ import {
   attendance,
   enrollments,
   financialPolicies,
+  groupMonthlyPricings,
   groups,
   paymentAllocations,
   payments,
@@ -41,6 +42,7 @@ export class StudentsProfileRepository {
           startDate: enrollments.startDate,
           endDate: enrollments.endDate,
           agreedMonthlyPrice: enrollments.agreedMonthlyPrice,
+          hasCustomPricing: enrollments.hasCustomPricing,
           agreedSessionsCount: enrollments.agreedSessionsCount,
           agreedSessionPrice: enrollments.agreedSessionPrice,
           groupMonthlyPrice: groups.monthlyPrice,
@@ -132,30 +134,47 @@ export class StudentsProfileRepository {
     ]);
 
     const enrolledGroupIds = Array.from(new Set(studentEnrollments.map((e) => e.groupId)));
-    const allGroupSessions =
+    const [allGroupSessions, allGroupMonthlyPricings] =
       enrolledGroupIds.length > 0
-        ? await this.db
-            .select({
-              id: sessions.id,
-              groupId: sessions.groupId,
-              yearMonth: sessions.yearMonth,
-              sessionDate: sessions.sessionDate,
-              status: sessions.status,
-            })
-            .from(sessions)
-            .where(
-              and(
-                inArray(sessions.groupId, enrolledGroupIds),
-                ne(sessions.status, 'CANCELLED'),
+        ? await Promise.all([
+            this.db
+              .select({
+                id: sessions.id,
+                groupId: sessions.groupId,
+                yearMonth: sessions.yearMonth,
+                sessionDate: sessions.sessionDate,
+                status: sessions.status,
+              })
+              .from(sessions)
+              .where(
+                and(
+                  inArray(sessions.groupId, enrolledGroupIds),
+                  ne(sessions.status, 'CANCELLED'),
+                ),
               ),
-            )
-        : [];
+            this.db
+              .select({
+                groupId: groupMonthlyPricings.groupId,
+                yearMonth: groupMonthlyPricings.yearMonth,
+                monthlyPrice: groupMonthlyPricings.monthlyPrice,
+                monthlySessionsCount: groupMonthlyPricings.monthlySessionsCount,
+                calculatedSessionPrice: groupMonthlyPricings.calculatedSessionPrice,
+                revenueSplitMethod: groupMonthlyPricings.revenueSplitMethod,
+                teacherSharePerStudent: groupMonthlyPricings.teacherSharePerStudent,
+                centerSharePerStudent: groupMonthlyPricings.centerSharePerStudent,
+                teacherPercentage: groupMonthlyPricings.teacherPercentage,
+              })
+              .from(groupMonthlyPricings)
+              .where(inArray(groupMonthlyPricings.groupId, enrolledGroupIds)),
+          ])
+        : [[], []];
 
     const monthlyRecords = allMonthlyRecords.filter((r) => r.yearMonth === yearMonth);
     const monthAttendance = allStudentAttendance.filter((r) => r.yearMonth === yearMonth);
     const monthAllocations = allPaymentAllocations.filter((r) => r.yearMonth === yearMonth);
     const groupSessionsInMonth = allGroupSessions.filter((s) => s.yearMonth === yearMonth);
     const monthExplicitBillings = allExplicitBillings.filter((b) => b.yearMonth === yearMonth);
+    const monthGroupPricings = allGroupMonthlyPricings.filter((p) => p.yearMonth === yearMonth);
 
     return {
       studentEnrollments,
@@ -165,11 +184,13 @@ export class StudentsProfileRepository {
       monthAllocations,
       groupSessionsInMonth,
       monthExplicitBillings,
+      monthGroupPricings,
       allMonthlyRecords,
       allStudentAttendance,
       allPaymentAllocations,
       allGroupSessions,
       allExplicitBillings,
+      allGroupMonthlyPricings,
     };
   }
 }

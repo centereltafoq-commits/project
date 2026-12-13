@@ -6,9 +6,12 @@ import {
   eq,
   gt,
   ilike,
+  lte,
   or,
   SQL,
+  sql,
 } from 'drizzle-orm';
+import { StudentBillingPaymentStatus } from '@edu-center/shared';
 import { DRIZZLE_DB, DrizzleDatabase } from '../../../database/database.module';
 import {
   groups,
@@ -18,6 +21,42 @@ import {
 import { normalizePagination } from '../../../common/utils/pagination.util';
 import { StudentRecordsQueryDto } from '../dto/settlement.dto';
 import { parseMoney } from '../utils/money.util';
+
+/**
+ * Builds subscription-row SQL predicates matching Dashboard payment buckets:
+ * - PARTIAL: paid part of the subscription (`total_paid > 0`) with positive remaining balance.
+ * - UNPAID: zero paid (`total_paid <= 0`) with positive remaining balance.
+ * - ALL_DUE: any positive remaining balance (`PARTIAL ∪ UNPAID`).
+ * - PAID: settled (`remaining_balance <= 0`) with billed or paid activity.
+ */
+function buildPaymentStatusConditions(
+  paymentStatus?: StudentBillingPaymentStatus,
+  onlyUnpaid?: boolean,
+): SQL[] {
+  const effectiveStatus =
+    paymentStatus ?? (onlyUnpaid ? StudentBillingPaymentStatus.ALL_DUE : undefined);
+  if (!effectiveStatus) return [];
+
+  if (effectiveStatus === StudentBillingPaymentStatus.PAID) {
+    return [
+      lte(studentMonthlyRecords.remainingBalance, '0.00'),
+      or(
+        gt(studentMonthlyRecords.totalDue, '0.00'),
+        gt(studentMonthlyRecords.totalPaid, '0.00'),
+      )!,
+    ];
+  }
+
+  const conditions: SQL[] = [gt(studentMonthlyRecords.remainingBalance, '0.00')];
+
+  if (effectiveStatus === StudentBillingPaymentStatus.PARTIAL) {
+    conditions.push(gt(studentMonthlyRecords.totalPaid, '0.00'));
+  } else if (effectiveStatus === StudentBillingPaymentStatus.UNPAID) {
+    conditions.push(lte(studentMonthlyRecords.totalPaid, '0.00'));
+  }
+
+  return conditions;
+}
 
 @Injectable()
 export class StudentRecordsRepository {
@@ -36,9 +75,9 @@ export class StudentRecordsRepository {
     if (query.studentId) {
       conditions.push(eq(studentMonthlyRecords.studentId, query.studentId));
     }
-    if (query.onlyUnpaid) {
-      conditions.push(gt(studentMonthlyRecords.remainingBalance, '0.00'));
-    }
+    conditions.push(
+      ...buildPaymentStatusConditions(query.paymentStatus, query.onlyUnpaid),
+    );
     if (query.search) {
       const pattern = `%${query.search.trim()}%`;
       conditions.push(

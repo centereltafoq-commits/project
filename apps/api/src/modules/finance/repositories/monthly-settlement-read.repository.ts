@@ -19,6 +19,7 @@ import {
   enrollments,
   financialPolicies,
   groupAssistants,
+  groupMonthlyPricings,
   groups,
   paymentAllocations,
   payments,
@@ -39,7 +40,8 @@ import {
 } from './finance-month-lock.util';
 
 type Snapshot = Awaited<ReturnType<MonthlySettlementReadRepository['fetchMonthSettlementSnapshot']>>;
-export type MonthlySettlementSnapshot = Omit<Snapshot, 'staffPaymentRows'> & Partial<Pick<Snapshot, 'staffPaymentRows'>>;
+export type MonthlySettlementSnapshot = Omit<Snapshot, 'staffPaymentRows' | 'monthGroupPricings'> &
+  Partial<Pick<Snapshot, 'staffPaymentRows' | 'monthGroupPricings'>>;
 
 @Injectable()
 export class MonthlySettlementReadRepository {
@@ -126,6 +128,9 @@ export class MonthlySettlementReadRepository {
         .groupBy(
           paymentAllocations.groupId, paymentAllocations.teacherId,
           payments.studentId, paymentAllocations.sessionRate,
+        )
+        .having(
+          sql`SUM(${paymentAllocations.allocatedAmount}) <> 0 OR COALESCE(SUM(${paymentAllocations.teacherAmount}), 0) <> 0`,
         ),
       () => executor
         .select({
@@ -134,6 +139,10 @@ export class MonthlySettlementReadRepository {
         .from(systemSettings)
         .where(eq(systemSettings.id, 'default'))
         .limit(1),
+      () => executor
+        .select()
+        .from(groupMonthlyPricings)
+        .where(eq(groupMonthlyPricings.yearMonth, yearMonth)),
     ] as const;
     const [
       allGroups,
@@ -153,6 +162,7 @@ export class MonthlySettlementReadRepository {
       assistantPayoutsAgg,
       staffPaymentRows,
       settingsRows,
+      monthGroupPricings,
     ] = tx
       ? await runQueriesSequentially(snapshotQueries)
       : await runQueriesInParallel(snapshotQueries);
@@ -215,6 +225,7 @@ export class MonthlySettlementReadRepository {
       teacherPayoutsAgg,
       assistantPayoutsAgg,
       staffPaymentRows,
+      monthGroupPricings,
       partialPaymentSplitPriority:
         settingsRows?.[0]?.partialPaymentSplitPriority ??
         PartialPaymentSplitPriority.CENTER_FIRST,

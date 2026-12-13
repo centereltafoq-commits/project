@@ -114,14 +114,15 @@ describe('buildStudentYearSummary', () => {
     expect(summary.cells[4]!.state).toBe('UNPAID');
     // Jun..Nov have enrollment but no sessions/dues -> NO_DUES
     expect(summary.cells[5]!.state).toBe('NO_DUES');
-    // Dec (with active ongoing enrollment or future month)
+    // Dec is a future month (2026-12 > 2026-11) with no financial/session activity yet -> UPCOMING
+    expect(summary.cells[11]!.state).toBe('UPCOMING');
     expect(summary.counts).toEqual({
       paid: 1,
       partial: 1,
       unpaid: 1,
-      noDues: 7,
+      noDues: 6,
       notPresent: 2,
-      upcoming: 0,
+      upcoming: 1,
     });
     expect(summary.totals).toEqual({
       totalDue: 900,

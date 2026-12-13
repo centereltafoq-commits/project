@@ -49,9 +49,16 @@ export function ReportsToolbar({
   filterOptions,
 }: ReportsToolbarProps) {
   const { hasPermission } = useAuth();
-  const selectedGroupLabel = filterOptions?.groups.find((g) => g.id === groupId)?.label;
-  const selectedTeacherLabel = filterOptions?.teachers.find((t) => t.id === teacherId)?.label;
-  const selectedStudentLabel = filterOptions?.students.find((s) => s.id === studentId)?.label;
+  const activeDate = activeDefinition.usesDate ? date : '';
+  const selectedGroupLabel = activeDefinition.usesGroup
+    ? filterOptions?.groups?.find((g) => g.id === groupId)?.label
+    : undefined;
+  const selectedTeacherLabel = activeDefinition.usesTeacher
+    ? filterOptions?.teachers?.find((t) => t.id === teacherId)?.label
+    : undefined;
+  const selectedStudentLabel = activeDefinition.usesStudent
+    ? filterOptions?.students?.find((s) => s.id === studentId)?.label
+    : undefined;
 
   const permittedReports = React.useMemo(
     () =>
@@ -67,9 +74,9 @@ export function ReportsToolbar({
   return (
     <div className="space-y-4">
       {/* ملخص الفلاتر النشطة عند الطباعة */}
-      {(date || selectedGroupLabel || selectedTeacherLabel || selectedStudentLabel || search) && (
+      {(activeDate || selectedGroupLabel || selectedTeacherLabel || selectedStudentLabel || search) && (
         <div className="hidden flex-wrap gap-4 border-b border-gray-300 pb-2 text-xs text-gray-700 print:flex">
-          {date && <span>اليوم المحدد: {formatDateAr(date)}</span>}
+          {activeDate && <span>اليوم المحدد: {formatDateAr(activeDate)}</span>}
           {selectedGroupLabel && <span>المجموعة: {selectedGroupLabel}</span>}
           {selectedTeacherLabel && <span>المدرس: {selectedTeacherLabel}</span>}
           {selectedStudentLabel && <span>الطالب: {selectedStudentLabel}</span>}
@@ -152,7 +159,7 @@ export function ReportsToolbar({
               disabled={!activeDefinition.usesGroup}
               onChange={(e) => onGroupChange(e.target.value)}
               options={
-                filterOptions?.groups.map((g) => ({
+                filterOptions?.groups?.map((g) => ({
                   value: g.id,
                   label: `${g.code} - ${g.label}`,
                 })) ?? []
@@ -171,7 +178,7 @@ export function ReportsToolbar({
               disabled={!activeDefinition.usesTeacher}
               onChange={(e) => onTeacherChange(e.target.value)}
               options={
-                filterOptions?.teachers.map((t) => ({
+                filterOptions?.teachers?.map((t) => ({
                   value: t.id,
                   label: t.label,
                 })) ?? []
@@ -190,7 +197,7 @@ export function ReportsToolbar({
               disabled={!activeDefinition.usesStudent}
               onChange={(e) => onStudentChange(e.target.value)}
               options={
-                filterOptions?.students.map((s) => ({
+                filterOptions?.students?.map((s) => ({
                   value: s.id,
                   label: `${s.code} - ${s.label}`,
                 })) ?? []

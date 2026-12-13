@@ -31,7 +31,12 @@ import {
   roundMoney,
   toMoneyString,
 } from '../utils/money.util';
-import { type FinanceTransaction, lockFinanceMonths } from './finance-month-lock.util';
+import {
+  assertCalendarDateMonthOpen,
+  type FinanceTransaction,
+  getFinanceMonthClosedAt,
+  lockFinanceMonths,
+} from './finance-month-lock.util';
 
 export interface CreateAssistantPayoutTxInput {
   referenceNumber: string;
@@ -122,7 +127,12 @@ export class AssistantPayoutsRepository {
     const now = new Date();
 
     return this.db.transaction(async (tx) => {
-      await lockFinanceMonths(tx, [input.yearMonth]);
+      const calendarYm = input.payoutDate?.slice(0, 7);
+      await lockFinanceMonths(
+        tx,
+        calendarYm ? [input.yearMonth, calendarYm] : [input.yearMonth],
+      );
+      await assertCalendarDateMonthOpen(tx, input.payoutDate, input.yearMonth);
 
       const [assistant] = await tx
         .select()
@@ -215,6 +225,7 @@ export class AssistantPayoutsRepository {
           paymentMethod: assistantPayouts.paymentMethod,
           notes: assistantPayouts.notes,
           reversesPayoutId: assistantPayouts.reversesPayoutId,
+          createdAt: assistantPayouts.createdAt,
         })
         .from(assistantPayouts)
         .innerJoin(assistants, eq(assistants.id, assistantPayouts.assistantId))
@@ -242,9 +253,17 @@ export class AssistantPayoutsRepository {
         .for('update');
 
       if (monthly?.isClosed) {
-        throw new ConflictException(
-          `الشهر المالي (${payout.yearMonth}) مغلق نهائياً ولا يمكن التراجع عن الصرف فيه`,
+        const monthClosedAt = await getFinanceMonthClosedAt(tx, payout.yearMonth);
+        const isPostCloseLatePayout = Boolean(
+          monthClosedAt &&
+            payout.createdAt &&
+            new Date(payout.createdAt).getTime() > monthClosedAt.getTime(),
         );
+        if (!isPostCloseLatePayout) {
+          throw new ConflictException(
+            `الشهر المالي (${payout.yearMonth}) مغلق نهائياً ولا يمكن التراجع عن الصرف فيه`,
+          );
+        }
       }
 
       const reversal = getReversalValues({

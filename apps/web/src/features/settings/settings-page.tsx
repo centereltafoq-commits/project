@@ -43,7 +43,9 @@ import { CloudSyncModal } from '@/components/cloud-sync-modal';
 import { useCloudSyncStatus } from '@/features/backups/use-cloud-sync';
 import { settingsApi } from './settings-api';
 import { useCenterSettings } from './center-settings-context';
+import { GroupPricingRepairCard } from './components/group-pricing-repair-card';
 import { NewAcademicYearModal } from './components/new-academic-year-modal';
+import { ParentAppSettingsCard } from './components/parent-app-settings-card';
 
 export function SettingsPage() {
   const queryClient = useQueryClient();
@@ -866,6 +868,12 @@ export function SettingsPage() {
               </div>
             </CardContent>
           </Card>
+
+          {/* Parent App (Turso SQLite) Settings Card */}
+          <ParentAppSettingsCard />
+
+          {/* Temporary Maintenance Card: Legacy Group Pricing Sync */}
+          <GroupPricingRepairCard />
 
           {/* Danger Zone Card */}
           <Card className="border-destructive/40 bg-destructive/5 shadow-sm">

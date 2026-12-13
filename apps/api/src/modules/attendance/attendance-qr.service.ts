@@ -16,6 +16,8 @@ import { AuthenticatedUser } from '../../common/decorators/current-user.decorato
 import { CacheService } from '../../common/cache/cache.module';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import { MonthlySettlementService } from '../finance/monthly-settlement.service';
+import { ParentNotificationsService } from '../parent-notifications/parent-notifications.service';
+import { getAccountingDate } from '../finance/utils/money.util';
 import { StudentsRepository } from '../students/students.repository';
 import { StudentsService } from '../students/students.service';
 import { StudentMonthOverviewItem } from '../students/students-months-overview.builder';
@@ -107,6 +109,7 @@ export class AttendanceQrService {
     private readonly audit: AuditLogsService,
     private readonly cache: CacheService,
     @Optional() private readonly settlementService?: MonthlySettlementService,
+    @Optional() private readonly parentNotifications?: ParentNotificationsService,
   ) {}
 
   async lookupStudentByQr(
@@ -225,6 +228,19 @@ export class AttendanceQrService {
       throw new BadRequestException('لا يمكن تسجيل حضور لحصة ملغاة');
     }
 
+    if (session.yearMonth > targetYearMonth) {
+      const sessionMonthGate = buildStudentPaymentGate(
+        fullProfile.monthsOverview ?? [],
+        session.yearMonth,
+      );
+      if (sessionMonthGate.isBlocked) {
+        const unpaidList = sessionMonthGate.unpaidMonths.map((m) => m.yearMonth).join('، ');
+        throw new BadRequestException(
+          `ممنوع تسجيل الحضور: الطالب (${student.fullName}) عليه مستحقات متأخرة بقيمة ${sessionMonthGate.totalRemaining} ج.م عن (${unpaidList}). يجب السداد أولاً.`,
+        );
+      }
+    }
+
     if (this.settlementService) {
       await this.settlementService.assertMonthOpen(session.yearMonth);
     }
@@ -291,6 +307,16 @@ export class AttendanceQrService {
       ]);
     } catch {}
 
+    if (this.parentNotifications) {
+      void this.parentNotifications.notifyAttendanceRecorded({
+        sessionId: session.id,
+        groupName: session.groupName,
+        sessionDate: session.sessionDate,
+        yearMonth: session.yearMonth,
+        entries: [{ studentId: student.id, status: AttendanceStatus.PRESENT }],
+      });
+    }
+
     return {
       success: true,
       alreadyCheckedIn: false,
@@ -313,6 +339,13 @@ export class AttendanceQrService {
       const existing = await this.attendanceRepository.findSessionById(dto.sessionId);
       if (!existing) {
         throw new NotFoundException('الحصة المطلوبة غير موجودة');
+      }
+      const activeGroups = await this.attendanceRepository.findStudentActiveGroupsForDate(
+        studentId,
+        existing.sessionDate || todayDate,
+      );
+      if (!activeGroups.some((g) => g.groupId === existing.groupId)) {
+        throw new BadRequestException('الطالب غير مشترك بشكل نشط في مجموعة هذه الحصة');
       }
       return existing;
     }
@@ -452,9 +485,6 @@ export class AttendanceQrService {
   }
 
   private formatIsoDate(d: Date): string {
-    const y = d.getFullYear();
-    const m = String(d.getMonth() + 1).padStart(2, '0');
-    const day = String(d.getDate()).padStart(2, '0');
-    return `${y}-${m}-${day}`;
+    return getAccountingDate(d);
   }
 }

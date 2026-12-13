@@ -3,6 +3,7 @@ import { GroupRevenueSplitMethod, PartialPaymentSplitPriority } from '@edu-cente
 import { and, desc, eq, sql } from 'drizzle-orm';
 import {
   financialPolicies,
+  groupMonthlyPricings,
   groups,
   paymentAllocations,
   payments,
@@ -15,6 +16,37 @@ import { parseMoney, roundMoney, toMoneyString } from '../utils/money.util';
 import { FinanceTransaction } from './finance-month-lock.util';
 
 type Allocation = typeof paymentAllocations.$inferInsert;
+
+export function resolveEffectiveCenterShare(
+  centerShare: number,
+  teacherShare: number,
+  monthlyPrice = 0,
+): number {
+  const cleanCenter = roundMoney(Math.max(0, centerShare));
+  if (cleanCenter > 0) return cleanCenter;
+  const cleanPrice = roundMoney(Math.max(0, monthlyPrice));
+  if (cleanPrice > 0) {
+    return roundMoney(Math.max(0, cleanPrice - roundMoney(Math.max(0, teacherShare))));
+  }
+  return 0;
+}
+
+export function calculateCumulativeTeacherShare(
+  cumulativeGross: number,
+  policy: TeacherSettlementPolicy,
+): number {
+  const gross = roundMoney(Math.max(0, cumulativeGross));
+  if (gross <= 0) return 0;
+  if (policy.revenueSplitMethod === GroupRevenueSplitMethod.CUSTOM_PERCENTAGE) {
+    const percentage = Math.min(100, Math.max(0, policy.teacherPercentage)) / 100;
+    return roundMoney(gross * percentage);
+  }
+  if (policy.partialPaymentSplitPriority === PartialPaymentSplitPriority.TEACHER_FIRST) {
+    return Math.min(gross, roundMoney(Math.max(0, policy.teacherShare)));
+  }
+  const centerFirst = Math.min(gross, roundMoney(Math.max(0, policy.centerShare)));
+  return roundMoney(Math.max(0, gross - centerFirst));
+}
 
 export function calculateReceiptTeacherShare(
   amount: number,
@@ -33,16 +65,13 @@ export function calculateReceiptTeacherShare(
   return roundMoney(amount - centerShare);
 }
 
-export async function postStaffAllocation(
+export async function resolveGroupCurrentSettlementPolicy(
   tx: FinanceTransaction,
-  allocation: Allocation,
-  studentId: string,
-  closed: boolean,
-): Promise<void> {
-  const { groupId, yearMonth } = allocation;
-  const amount = parseMoney(allocation.allocatedAmount);
+  groupId: string,
+): Promise<{ teacherId: string; policy: TeacherSettlementPolicy }> {
   const [group] = await tx.select({
     teacherId: groups.primaryTeacherId,
+    monthlyPrice: groups.monthlyPrice,
     method: financialPolicies.revenueSplitMethod,
     teacherShare: financialPolicies.teacherSharePerStudent,
     centerShare: financialPolicies.centerSharePerStudent,
@@ -54,26 +83,170 @@ export async function postStaffAllocation(
     priority: systemSettings.partialPaymentSplitPriority,
   }).from(systemSettings).where(eq(systemSettings.id, 'default'));
 
-  const currentPolicy: TeacherSettlementPolicy = {
-    revenueSplitMethod: group!.method ?? GroupRevenueSplitMethod.ACTUAL_ATTENDANCE_RATIO,
-    teacherShare: parseMoney(group!.teacherShare),
-    centerShare: parseMoney(group!.centerShare),
-    teacherPercentage: parseMoney(group!.teacherPercentage),
-    partialPaymentSplitPriority: settings?.priority ?? PartialPaymentSplitPriority.CENTER_FIRST,
+  const teacherShare = parseMoney(group!.teacherShare);
+  const centerShare = resolveEffectiveCenterShare(
+    parseMoney(group!.centerShare),
+    teacherShare,
+    parseMoney(group!.monthlyPrice),
+  );
+
+  return {
+    teacherId: group!.teacherId,
+    policy: {
+      revenueSplitMethod: group!.method ?? GroupRevenueSplitMethod.ACTUAL_ATTENDANCE_RATIO,
+      teacherShare,
+      centerShare,
+      teacherPercentage: parseMoney(group!.teacherPercentage),
+      partialPaymentSplitPriority: settings?.priority ?? PartialPaymentSplitPriority.CENTER_FIRST,
+    },
   };
-  const [closedDue] = closed
-    ? await tx.select().from(teacherDues).where(and(
+}
+
+export async function resolveGroupSettlementPolicyForMonth(
+  tx: FinanceTransaction,
+  groupId: string,
+  yearMonth: string,
+  closed: boolean,
+): Promise<{
+  teacherId: string;
+  policy: TeacherSettlementPolicy;
+  closedDue?: typeof teacherDues.$inferSelect;
+}> {
+  const { teacherId: defaultTeacherId, policy: currentPolicy } =
+    await resolveGroupCurrentSettlementPolicy(tx, groupId);
+
+  if (!closed) {
+    const [monthPricing] = await tx
+      .select()
+      .from(groupMonthlyPricings)
+      .where(
+        and(
+          eq(groupMonthlyPricings.groupId, groupId),
+          eq(groupMonthlyPricings.yearMonth, yearMonth),
+        ),
+      )
+      .limit(1);
+
+    if (monthPricing) {
+      const teacherShare = parseMoney(monthPricing.teacherSharePerStudent);
+      const centerShare = resolveEffectiveCenterShare(
+        parseMoney(monthPricing.centerSharePerStudent),
+        teacherShare,
+        parseMoney(monthPricing.monthlyPrice),
+      );
+      return {
+        teacherId: defaultTeacherId,
+        policy: {
+          revenueSplitMethod:
+            monthPricing.revenueSplitMethod ?? currentPolicy.revenueSplitMethod,
+          teacherShare,
+          centerShare,
+          teacherPercentage: parseMoney(monthPricing.teacherPercentage),
+          partialPaymentSplitPriority: currentPolicy.partialPaymentSplitPriority,
+        },
+      };
+    }
+  }
+
+  const dueConditions = closed
+    ? and(
         eq(teacherDues.groupId, groupId),
         eq(teacherDues.yearMonth, yearMonth),
         eq(teacherDues.isLocked, true),
-      )).orderBy(
-        desc(sql`COALESCE(${teacherDues.settlementPolicy}->>'isPrimaryTeacher' = 'true', false)`),
-        desc(teacherDues.grossGroupRevenue),
-        desc(teacherDues.updatedAt),
-      ).limit(1)
-    : [];
-  const policy = closedDue?.settlementPolicy ?? currentPolicy;
-  const teacherId = closedDue?.teacherId ?? group!.teacherId;
+      )
+    : and(
+        eq(teacherDues.groupId, groupId),
+        eq(teacherDues.yearMonth, yearMonth),
+        sql`COALESCE((${teacherDues.settlementPolicy}->>'frozenForMonth')::boolean, false) = true`,
+      );
+
+  const [monthDue] = await tx
+    .select()
+    .from(teacherDues)
+    .where(dueConditions)
+    .orderBy(
+      desc(sql`COALESCE(${teacherDues.settlementPolicy}->>'isPrimaryTeacher' = 'true', false)`),
+      desc(teacherDues.grossGroupRevenue),
+      desc(teacherDues.updatedAt),
+    )
+    .limit(1);
+
+  if (closed && monthDue) {
+    return {
+      teacherId: monthDue.teacherId ?? defaultTeacherId,
+      policy: monthDue.settlementPolicy ?? currentPolicy,
+      closedDue: monthDue,
+    };
+  }
+
+  if (!closed && monthDue?.settlementPolicy?.frozenForMonth) {
+    return {
+      teacherId: defaultTeacherId,
+      policy: monthDue.settlementPolicy,
+    };
+  }
+
+  return { teacherId: defaultTeacherId, policy: currentPolicy };
+}
+
+export async function computeRebalancedReversalTeacherShare(
+  tx: FinanceTransaction,
+  params: {
+    studentId: string;
+    groupId: string;
+    yearMonth: string;
+    teacherId: string;
+    allocatedAmount: number;
+    recordedTeacherAmount: number;
+    closed?: boolean;
+  },
+): Promise<number> {
+  const { studentId, groupId, yearMonth, teacherId, allocatedAmount, recordedTeacherAmount, closed = false } = params;
+  const { policy } = await resolveGroupSettlementPolicyForMonth(tx, groupId, yearMonth, closed);
+  if (policy.revenueSplitMethod === GroupRevenueSplitMethod.FIXED_PER_SESSION) {
+    return recordedTeacherAmount;
+  }
+
+  const [currentAgg] = await tx.select({
+    gross: sql<string>`COALESCE(SUM(${paymentAllocations.allocatedAmount}), 0)`,
+    teacher: sql<string>`COALESCE(SUM(${paymentAllocations.teacherAmount}), 0)`,
+  }).from(paymentAllocations)
+    .innerJoin(payments, eq(paymentAllocations.paymentId, payments.id))
+    .where(and(
+      eq(paymentAllocations.groupId, groupId),
+      eq(paymentAllocations.yearMonth, yearMonth),
+      eq(payments.studentId, studentId),
+      eq(paymentAllocations.teacherId, teacherId),
+    ));
+
+  const currentGross = parseMoney(currentAgg?.gross);
+  const currentTeacher = parseMoney(currentAgg?.teacher);
+  if (currentGross <= 0) {
+    return recordedTeacherAmount;
+  }
+
+  const afterGross = roundMoney(Math.max(0, currentGross - allocatedAmount));
+  const targetTeacherAfter = calculateCumulativeTeacherShare(afterGross, policy);
+  const reversedTeacher = roundMoney(
+    Math.max(0, Math.min(allocatedAmount, currentTeacher - targetTeacherAfter)),
+  );
+  return reversedTeacher;
+}
+
+export async function postStaffAllocation(
+  tx: FinanceTransaction,
+  allocation: Allocation,
+  studentId: string,
+  closed: boolean,
+): Promise<void> {
+  const { groupId, yearMonth } = allocation;
+  const amount = parseMoney(allocation.allocatedAmount);
+  const { teacherId, policy, closedDue } = await resolveGroupSettlementPolicyForMonth(
+    tx,
+    groupId,
+    yearMonth,
+    closed,
+  );
   const isPerSession = policy.revenueSplitMethod === GroupRevenueSplitMethod.FIXED_PER_SESSION;
   if (isPerSession && !closed) {
     await tx.insert(paymentAllocations).values({

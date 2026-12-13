@@ -1,9 +1,9 @@
 import * as React from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router-dom';
-import { MessageCircle } from 'lucide-react';
+import { MessageCircle, Smartphone } from 'lucide-react';
 import { PaginatedResult, PERMISSIONS, StudentStatus } from '@edu-center/shared';
-import { PageHeader, useToast } from '@/design-system';
+import { Button, PageHeader, useToast } from '@/design-system';
 import { useAuth } from '@/features/auth/auth-context';
 import { useGradeLevels } from '@/features/grade-levels/use-grade-levels';
 import { GroupRow } from '@/features/groups/groups.types';
@@ -24,6 +24,7 @@ import {
 } from './components/whatsapp-recipients-panel';
 import { WhatsappMessageComposer } from './components/whatsapp-message-composer';
 import { WhatsappTemplateManagerModal } from './components/whatsapp-template-manager-modal';
+import { ParentAppMessagesPanel } from './components/parent-app-messages-panel';
 import { whatsappTemplatesApi } from './whatsapp.api';
 import {
   WhatsappMessageMode,
@@ -67,6 +68,7 @@ export function WhatsappPage() {
     hasPermission(PERMISSIONS.ATTENDANCE_RECORD) ||
     hasPermission(PERMISSIONS.SETTINGS_MANAGE);
 
+  const [channelView, setChannelView] = React.useState<'whatsapp' | 'parent-app'>('whatsapp');
   const [targetMode, setTargetMode] = React.useState<WhatsappTargetMode>(
     initialGroupIdParam ? 'group' : 'single',
   );
@@ -142,7 +144,8 @@ export function WhatsappPage() {
     StudentRow[]
   >({
     queryKey: ['whatsapp-students-list'],
-    enabled: targetMode === 'single' || Boolean(initialStudentIdParam),
+    enabled:
+      targetMode === 'single' || Boolean(initialStudentIdParam) || channelView === 'parent-app',
     queryFn: async () => {
       const res = await apiClient.get<PaginatedResult<StudentRow>>('/students', {
         params: { page: 1, limit: 100, status: StudentStatus.ACTIVE },
@@ -171,7 +174,8 @@ export function WhatsappPage() {
   // 3. Groups list
   const { data: groups = EMPTY_GROUPS, isLoading: isLoadingGroups } = useQuery<GroupRow[]>({
     queryKey: ['whatsapp-groups-list'],
-    enabled: targetMode === 'group' || Boolean(initialGroupIdParam),
+    enabled:
+      targetMode === 'group' || Boolean(initialGroupIdParam) || channelView === 'parent-app',
     queryFn: async () => {
       const res = await apiClient.get<PaginatedResult<GroupRow>>('/groups', {
         params: { page: 1, limit: 100, isActive: 'true' },
@@ -419,6 +423,32 @@ export function WhatsappPage() {
         }
       />
 
+      <div className="flex flex-wrap items-center gap-2 rounded-xl border border-border bg-card p-2">
+        <Button
+          type="button"
+          size="sm"
+          variant={channelView === 'whatsapp' ? 'primary' : 'ghost'}
+          onClick={() => setChannelView('whatsapp')}
+          className="gap-1.5 text-xs font-bold"
+        >
+          <MessageCircle className="h-4 w-4" />
+          رسائل واتساب (WhatsApp Web)
+        </Button>
+        <Button
+          type="button"
+          size="sm"
+          variant={channelView === 'parent-app' ? 'primary' : 'ghost'}
+          onClick={() => setChannelView('parent-app')}
+          className="gap-1.5 text-xs font-bold"
+        >
+          <Smartphone className="h-4 w-4" />
+          تطبيق أولياء الأمور (تواصل السنتر — سجل القراءة ✓✓)
+        </Button>
+      </div>
+
+      {channelView === 'parent-app' ? (
+        <ParentAppMessagesPanel groups={groups} students={allStudents} />
+      ) : (
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12 lg:items-start">
         <div className="lg:col-span-5">
           <WhatsappRecipientsPanel
@@ -484,6 +514,7 @@ export function WhatsappPage() {
           />
         </div>
       </div>
+      )}
 
       {managerOpen && (
         <WhatsappTemplateManagerModal

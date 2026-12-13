@@ -1,0 +1,20 @@
+name = "edu-center-parent-gateway"
+main = "src/index.ts"
+compatibility_date = "2024-11-27"
+compatibility_flags = ["nodejs_compat"]
+
+# Daily auto-purge of expired messages at 01:00 UTC (03:00 AM Cairo)
+[triggers]
+crons = ["0 1 * * *"]
+
+[vars]
+DEFAULT_RETENTION_DAYS = "30"
+# Set secrets via `wrangler secret put`:
+# - TURSO_DATABASE_URL
+# - TURSO_AUTH_TOKEN
+# - CENTER_API_KEY
+# - JWT_SECRET
+# Optional Firebase Cloud Messaging (HTTP v1):
+# - FCM_PROJECT_ID
+# - FCM_CLIENT_EMAIL
+# - FCM_PRIVATE_KEY

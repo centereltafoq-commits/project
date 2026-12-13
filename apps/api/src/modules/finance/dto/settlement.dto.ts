@@ -1,10 +1,12 @@
 import { Transform } from 'class-transformer';
 import {
   IsBoolean,
+  IsEnum,
   IsOptional,
   IsUUID,
   Matches,
 } from 'class-validator';
+import { StudentBillingPaymentStatus } from '@edu-center/shared';
 import { PaginationQueryDto } from '../../../common/dto/pagination-query.dto';
 
 export const YEAR_MONTH_REGEX = /^\d{4}-(0[1-9]|1[0-2])$/;
@@ -45,6 +47,12 @@ export class StudentRecordsQueryDto extends PaginationQueryDto {
   })
   @IsBoolean()
   onlyUnpaid?: boolean;
+
+  @IsOptional()
+  @IsEnum(StudentBillingPaymentStatus, {
+    message: 'حالة السداد غير صالحة',
+  })
+  paymentStatus?: StudentBillingPaymentStatus;
 }
 
 export class TeacherRecordsQueryDto extends PaginationQueryDto {

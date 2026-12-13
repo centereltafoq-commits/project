@@ -1,10 +1,15 @@
 import { ConflictException } from '@nestjs/common';
 import { describe, expect, it } from 'vitest';
 import {
+  AssistantCalculationMethod,
   GroupRevenueSplitMethod,
   PartialPaymentSplitPriority,
 } from '@edu-center/shared';
 import {
+  assistantDues,
+  assistantMonthlyRecords,
+  assistantPayouts,
+  assistants,
   groups,
   paymentAllocations,
   systemSettings,
@@ -14,6 +19,7 @@ import {
 } from '../../../database/schemas';
 import {
   assertPaymentReversalDoesNotOverpayTeachers,
+  checkPaymentReversalAssistantPayoutConflict,
   checkPaymentReversalTeacherPayoutConflict,
 } from './payment-reversal-guard.util';
 
@@ -180,5 +186,42 @@ describe('payment-reversal-guard.util', () => {
     expect(conflict).toContain('تم صرف (50 ج.م)');
     expect(conflict).toContain('أ. أحمد علي');
     expect(conflict).toContain('30 ج.م');
+  });
+
+  it('blocks payment reversal when an assistant with SESSION_COMMISSION_PERCENT or PER_PAID_STUDENT was already paid above projected dues', async () => {
+    const byTable = new Map<unknown, unknown[]>([
+      [
+        assistantDues,
+        [
+          {
+            assistantId: 'ast-1',
+            groupId: 'grp-1',
+            calculationMethod: AssistantCalculationMethod.SESSION_COMMISSION_PERCENT,
+            rateValueSnapshot: '10.00',
+            amount: '30.00',
+            studentsCount: 2,
+            isLocked: false,
+          },
+        ],
+      ],
+      [assistants, [{ id: 'ast-1', fullName: 'شهد المساعدة', rateValue: '10.00' }]],
+      [assistantPayouts, [{ assistantId: 'ast-1', amount: '25.00' }]],
+      [
+        assistantMonthlyRecords,
+        [{ assistantId: 'ast-1', totalDues: '30.00', totalPaidOut: '25.00', isClosed: false }],
+      ],
+      [paymentAllocations, [{ groupId: 'grp-1', studentId: 'stu-2', paidSum: '150.00' }]],
+    ]);
+
+    // After reversing 150 EGP, grp-1 gross drops from 300 -> 150, commission drops from 30 -> 15 < 25 already paid!
+    const conflict = await checkPaymentReversalAssistantPayoutConflict({
+      executor: createMockExecutor(byTable) as any,
+      paymentId: 'pay-1',
+      yearMonth: '2026-12',
+      allocations: [{ groupId: 'grp-1', allocatedAmount: '150.00' }],
+    });
+
+    expect(conflict).toContain('شهد المساعدة');
+    expect(conflict).toContain('25');
   });
 });

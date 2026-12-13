@@ -225,7 +225,7 @@ export function DashboardFinanceTab({ data }: DashboardFinanceTabProps) {
               </div>
             </div>
             {canViewReports && (
-              <Link to="/reports">
+              <Link to={`/reports?yearMonth=${encodeURIComponent(data.yearMonth)}`}>
                 <Button size="sm" variant="outline">
                   التقارير المالية
                   <ArrowLeft className="h-3.5 w-3.5" />

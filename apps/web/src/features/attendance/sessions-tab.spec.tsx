@@ -145,7 +145,29 @@ describe('SessionsTab (group subscription session counter vs individual student 
     } as any);
   });
 
-  it('displays subscription sequence badges separately from individual student attendance and shows complete button only for SCHEDULED sessions', async () => {
+  it('displays subscription sequence badges, opens session sheet via كشف الحضور, and supports group completion inside the sheet', async () => {
+    vi.mocked(apiClient.get).mockImplementation(async (url: string) => {
+      if (url === '/attendance/sessions/ses-scheduled-3/sheet') {
+        return {
+          data: {
+            session: {
+              ...MOCK_SESSIONS[2],
+              classroomName: 'قاعة النور',
+              roomNumber: 'R-101',
+            },
+            isMonthClosed: false,
+            students: [],
+          },
+        } as any;
+      }
+      return {
+        data: {
+          data: MOCK_SESSIONS,
+          meta: { page: 1, limit: 20, total: MOCK_SESSIONS.length, totalPages: 1 },
+        },
+      } as any;
+    });
+
     vi.mocked(apiClient.post).mockResolvedValue({
       data: {
         id: 'ses-scheduled-3',
@@ -168,10 +190,13 @@ describe('SessionsTab (group subscription session counter vs individual student 
     expect(screen.getByText('حضور 8 من 12')).toBeInTheDocument();
     expect(screen.getAllByText('لم يُرصد (0 من 12)')).toHaveLength(2);
 
-    const completeButtons = screen.getAllByRole('button', { name: /تحضير المجموعة/i });
-    expect(completeButtons).toHaveLength(1);
+    const sheetButtons = screen.getAllByRole('button', { name: /كشف الحضور/i });
+    expect(sheetButtons).toHaveLength(3);
 
-    fireEvent.click(completeButtons[0]);
+    fireEvent.click(sheetButtons[2]);
+
+    const completeButton = await screen.findByRole('button', { name: /تحضير المجموعة/i });
+    fireEvent.click(completeButton);
 
     await waitFor(() => {
       expect(apiClient.post).toHaveBeenCalledWith('/attendance/sessions/ses-scheduled-3/complete-group');

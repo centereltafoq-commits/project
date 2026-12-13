@@ -1,7 +1,6 @@
-import { ExtractTablesWithRelations } from 'drizzle-orm';
+import { ConflictException } from '@nestjs/common';
+import { and, eq, ExtractTablesWithRelations, sql } from 'drizzle-orm';
 import { NodePgTransaction } from 'drizzle-orm/node-postgres';
-import { sql } from 'drizzle-orm';
-import { eq } from 'drizzle-orm';
 import * as schema from '../../../database/schemas';
 import {
   assistantMonthlyRecords,
@@ -72,4 +71,46 @@ export async function isFinanceMonthClosed(
   ]);
   const records = [...students, ...teachers, ...assistants];
   return records.length > 0 && records.every((record) => record.isClosed);
+}
+
+/**
+ * Returns the timestamp at which the given month was closed (from closed student_monthly_records).
+ */
+export async function getFinanceMonthClosedAt(
+  tx: FinanceTransaction,
+  yearMonth: string,
+): Promise<Date | null> {
+  const [row] = await tx
+    .select({ closedAt: sql<Date | string | null>`MAX(${studentMonthlyRecords.closedAt})` })
+    .from(studentMonthlyRecords)
+    .where(
+      and(
+        eq(studentMonthlyRecords.yearMonth, yearMonth),
+        eq(studentMonthlyRecords.isClosed, true),
+      ),
+    );
+  if (!row?.closedAt) return null;
+  const parsed = row.closedAt instanceof Date ? row.closedAt : new Date(row.closedAt);
+  return Number.isNaN(parsed.getTime()) ? null : parsed;
+}
+
+/**
+ * Prevents backdating any cash movement (payment, payout, expense) into a
+ * finalized/closed calendar month, which would silently mutate that closed
+ * month's calendarCashFlow and Daily Ledger totals.
+ */
+export async function assertCalendarDateMonthOpen(
+  tx: FinanceTransaction,
+  isoDate: string | null | undefined,
+  accountingYearMonth?: string,
+): Promise<void> {
+  if (!isoDate || typeof isoDate !== 'string') return;
+  const calendarYm = isoDate.slice(0, 7);
+  if (!/^\d{4}-\d{2}$/.test(calendarYm)) return;
+  if (calendarYm === accountingYearMonth) return;
+  if (await isFinanceMonthClosed(tx, calendarYm)) {
+    throw new ConflictException(
+      `تاريخ الحركة (${isoDate}) يقع داخل شهر مالي مغلق نهائياً (${calendarYm}) ولا يمكن تعديل خزينته.`,
+    );
+  }
 }

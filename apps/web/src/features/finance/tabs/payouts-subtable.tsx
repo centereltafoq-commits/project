@@ -6,7 +6,7 @@ import { Badge, Button, ServerDataTable, TableColumn } from '@/design-system';
 import { useAuth } from '@/features/auth/auth-context';
 import { useDebounce } from '@/hooks/use-debounce';
 import { apiClient } from '@/lib/api-client';
-import { formatCurrency, formatDateAr, formatDateTimeAr } from '@/lib/formatters';
+import { formatCurrency, formatDateAr } from '@/lib/formatters';
 import { PAYMENT_METHOD_LABELS } from '../finance.types';
 import {
   ReversePayoutConfirmModal,
@@ -125,9 +125,9 @@ export function PayoutsSubtable({
     },
     {
       key: 'date',
-      header: 'تاريخ ووقت الصرف',
+      header: 'تاريخ الصرف',
       className: 'whitespace-nowrap text-xs text-muted-foreground',
-      render: (r) => formatDateTimeAr(r.payoutDate),
+      render: (r) => formatDateAr(r.payoutDate),
     },
     {
       key: 'paidBy',

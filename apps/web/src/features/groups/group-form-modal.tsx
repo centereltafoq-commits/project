@@ -4,10 +4,12 @@ import { Building2 } from 'lucide-react';
 import {
   AssistantCalculationMethod,
   FullMonthAbsencePolicy,
+  getNextYearMonth,
   GroupRevenueSplitMethod,
 } from '@edu-center/shared';
 import { Badge, Button, Input, Modal, Select, Textarea, useToast } from '@/design-system';
 import { apiClient, extractErrorMessage } from '@/lib/api-client';
+import { formatYearMonthAr, getCurrentYearMonth } from '@/lib/formatters';
 import { useGradeLevels } from '../grade-levels/use-grade-levels';
 import {
   GroupFinancialPolicyFields,
@@ -18,6 +20,7 @@ import {
   GroupScheduleAssistantsEditor,
   GroupSlotConcurrencyWarningItem,
 } from './group-schedule-assistants-editor';
+import { invalidateGroupFinancialQueries } from './group-query-invalidation';
 import { GroupDetailData, GroupScheduleSlotItem } from './groups.types';
 
 interface GroupFormModalProps {
@@ -82,6 +85,8 @@ export function GroupFormModal({ open, onOpenChange, group }: GroupFormModalProp
   const [policyForm, setPolicyForm] = React.useState<GroupPolicyFormState>(DEFAULT_POLICY);
   const [slots, setSlots] = React.useState<GroupScheduleSlotItem[]>([]);
   const [assistantLinks, setAssistantLinks] = React.useState<AssistantDraftLink[]>([]);
+  const [applyPriceToCustomEnrollments, setApplyPriceToCustomEnrollments] = React.useState(false);
+  const [priceEffectiveNextMonth, setPriceEffectiveNextMonth] = React.useState(false);
 
   const { data: lookupsData } = useQuery<{
     teachers: Array<{ id: string; fullName: string; specialization?: string }>;
@@ -113,6 +118,8 @@ export function GroupFormModal({ open, onOpenChange, group }: GroupFormModalProp
       setPolicyForm(DEFAULT_POLICY);
       setSlots([]);
       setAssistantLinks([]);
+      setApplyPriceToCustomEnrollments(false);
+      setPriceEffectiveNextMonth(false);
       return;
     }
     const pol = group.financialPolicy;
@@ -139,6 +146,8 @@ export function GroupFormModal({ open, onOpenChange, group }: GroupFormModalProp
       chargeExcusedAbsence: pol?.chargeExcusedAbsence ?? false,
     });
     setSlots(group.scheduleSlots ?? []);
+    setApplyPriceToCustomEnrollments(false);
+    setPriceEffectiveNextMonth(false);
     setAssistantLinks(
       (group.assistants ?? []).map((a) => ({
         assistantId: a.assistantId,
@@ -182,6 +191,15 @@ export function GroupFormModal({ open, onOpenChange, group }: GroupFormModalProp
       ).data,
   });
 
+  const isPriceModifiedInEdit =
+    isEdit &&
+    group != null &&
+    (Math.abs(Number(policyForm.monthlyPrice || 0) - Number(group.monthlyPrice)) > 0.01 ||
+      Number(policyForm.monthlySessionsCount || 0) !== Number(group.monthlySessionsCount));
+
+  const currentYm = getCurrentYearMonth();
+  const nextYm = getNextYearMonth(currentYm);
+
   const mutation = useMutation({
     mutationFn: async () => {
       const payload = {
@@ -193,6 +211,12 @@ export function GroupFormModal({ open, onOpenChange, group }: GroupFormModalProp
         defaultClassroomId: isEdit ? group?.defaultClassroomId ?? null : null,
         monthlySessionsCount: Number(policyForm.monthlySessionsCount),
         monthlyPrice: Number(policyForm.monthlyPrice),
+        ...(isEdit && applyPriceToCustomEnrollments
+          ? { applyPriceToCustomEnrollments: true }
+          : {}),
+        ...(isPriceModifiedInEdit && priceEffectiveNextMonth
+          ? { priceEffectiveNextMonth: true }
+          : {}),
         maxStudents: Number(form.maxStudents),
         isActive: form.isActive,
         notes: form.notes || undefined,
@@ -225,23 +249,11 @@ export function GroupFormModal({ open, onOpenChange, group }: GroupFormModalProp
         : apiClient.post('/groups', payload);
     },
     onSuccess: (res) => {
-      queryClient.invalidateQueries({ queryKey: ['groups'] });
-      queryClient.invalidateQueries({ queryKey: ['groups-lookups'] });
-      queryClient.invalidateQueries({ queryKey: ['attendance-sessions'] });
-      queryClient.invalidateQueries({ queryKey: ['classroom-unallocated-groups'] });
-      queryClient.invalidateQueries({ queryKey: ['classroom-allocated-groups'] });
-      queryClient.invalidateQueries({ queryKey: ['dashboard-summary'] });
-      queryClient.invalidateQueries({ queryKey: ['finance'] });
-      queryClient.invalidateQueries({ queryKey: ['group-policy-preview'] });
-      queryClient.invalidateQueries({ queryKey: ['student-payment-dues-preview'] });
-      queryClient.invalidateQueries({ queryKey: ['student-profile'] });
-      queryClient.invalidateQueries({ queryKey: ['teacher-profile'] });
-      queryClient.invalidateQueries({ queryKey: ['assistant-profile'] });
-      if (group) {
-        queryClient.invalidateQueries({ queryKey: ['group-detail', group.id] });
-        queryClient.invalidateQueries({ queryKey: ['group-enrollments', group.id] });
-      }
-      queryClient.invalidateQueries({ queryKey: ['group-enrollments'] });
+      invalidateGroupFinancialQueries(queryClient, {
+        groupId: group?.id,
+        includeLookups: true,
+        includeClassrooms: true,
+      });
       const scheduleWarnings = (res?.data?.scheduleWarnings ?? []) as GroupSlotConcurrencyWarningItem[];
       if (scheduleWarnings.length > 0) {
         notify(scheduleWarnings[0]!.message, 'info');
@@ -366,6 +378,42 @@ export function GroupFormModal({ open, onOpenChange, group }: GroupFormModalProp
           ملاحظة التنظيم: لا يتم إسناد قاعة تلقائياً عند إنشاء المجموعة؛ بعد الحفظ يتم تسكين المجموعة وتنظيم مواعيدها في القاعة المناسبة من شاشة <strong className="text-foreground">إدارة القاعات</strong>.
         </div>
         <GroupFinancialPolicyFields values={policyForm} onChange={(patch) => setPolicyForm((prev) => ({ ...prev, ...patch }))} />
+        {isPriceModifiedInEdit && (
+          <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-primary/35 bg-primary/5 p-3 text-xs text-foreground">
+            <input
+              type="checkbox"
+              checked={priceEffectiveNextMonth}
+              onChange={(e) => setPriceEffectiveNextMonth(e.target.checked)}
+              className="mt-0.5 h-4 w-4 shrink-0"
+            />
+            <div className="space-y-0.5">
+              <span className="block font-extrabold">
+                تثبيت مستحقات الشهر الحالي ({formatYearMonthAr(currentYm)}) بالأسعار القديمة وتطبيق السعر الجديد بدءاً من {formatYearMonthAr(nextYm)} فقط
+              </span>
+              <span className="block text-[11px] text-muted-foreground">
+                مفيد عند تجهيز زيادة أو تعديل الشهر القادم قبل نهايته — الشهور السابقة المفتوحة تُحفظ تلقائياً في كل الأحوال.
+              </span>
+            </div>
+          </label>
+        )}
+        {isEdit && (group?.customPricedStudentsCount ?? 0) > 0 && (
+          <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-900 dark:text-amber-200">
+            <input
+              type="checkbox"
+              checked={applyPriceToCustomEnrollments}
+              onChange={(e) => setApplyPriceToCustomEnrollments(e.target.checked)}
+              className="mt-0.5 h-4 w-4 shrink-0"
+            />
+            <div className="space-y-0.5">
+              <span className="block font-extrabold">
+                يوجد {group?.customPricedStudentsCount} طالب مسجّل بسعر مختلف/خاص عن سعر المجموعة — حدد هذا الخيار لتطبيق السعر الجديد عليهم أيضاً
+              </span>
+              <span className="block text-[11px] opacity-85">
+                لن يؤثر التحديث على أي شهور سابقة تم تحصيلها بالفعل.
+              </span>
+            </div>
+          </label>
+        )}
         <GroupScheduleAssistantsEditor
           slots={slots}
           onSlotsChange={setSlots}

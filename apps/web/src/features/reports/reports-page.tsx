@@ -1,4 +1,5 @@
 import * as React from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { BarChart3, Download, Info, Printer } from 'lucide-react';
 import { DEFAULT_PAGE_SIZE, PERMISSIONS } from '@edu-center/shared';
@@ -56,7 +57,21 @@ export function ReportsPage() {
     }
   }, [permittedReports, activeReport]);
 
-  const [yearMonth, setYearMonth] = React.useState<string>(() => getCurrentYearMonth());
+  const [searchParams] = useSearchParams();
+  const initialYearMonthParam = searchParams.get('yearMonth');
+  const [yearMonth, setYearMonth] = React.useState<string>(() =>
+    initialYearMonthParam && /^\d{4}-(0[1-9]|1[0-2])$/.test(initialYearMonthParam)
+      ? initialYearMonthParam
+      : getCurrentYearMonth(),
+  );
+
+  React.useEffect(() => {
+    const param = searchParams.get('yearMonth');
+    if (param && /^\d{4}-(0[1-9]|1[0-2])$/.test(param)) {
+      setYearMonth(param);
+      setPage(1);
+    }
+  }, [searchParams]);
   const [date, setDate] = React.useState('');
   const [groupId, setGroupId] = React.useState('');
   const [teacherId, setTeacherId] = React.useState('');
@@ -150,9 +165,9 @@ export function ReportsPage() {
     if (activeDefinition?.usesDate && date) {
       activeFiltersList.push(`اليوم: ${formatDateAr(date)}`);
     }
-    if (groupId) activeFiltersList.push('مجموعة محددة');
-    if (teacherId) activeFiltersList.push('مدرس محدد');
-    if (studentId) activeFiltersList.push('طالب محدد');
+    if (activeDefinition?.usesGroup && groupId) activeFiltersList.push('مجموعة محددة');
+    if (activeDefinition?.usesTeacher && teacherId) activeFiltersList.push('مدرس محدد');
+    if (activeDefinition?.usesStudent && studentId) activeFiltersList.push('طالب محدد');
     if (search.trim()) activeFiltersList.push(`بحث: "${search.trim()}"`);
 
     await printReportBySlug({

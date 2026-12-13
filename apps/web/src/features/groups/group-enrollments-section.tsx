@@ -2,6 +2,7 @@ import * as React from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
+  AlertTriangle,
   ArrowLeftRight,
   Ban,
   CalendarPlus,
@@ -13,6 +14,7 @@ import {
   Trash2,
   Upload,
   UserPlus,
+  Wallet,
   XCircle,
 } from 'lucide-react';
 import {
@@ -43,8 +45,13 @@ import {
 } from '@/lib/formatters';
 import { ActivatePastMonthModal } from './activate-past-month-modal';
 import { DeleteEnrollmentModal } from './delete-enrollment-modal';
+import { EditEnrollmentPriceModal } from './edit-enrollment-price-modal';
 import { EndEnrollmentModal } from './end-enrollment-modal';
 import { SubscribeStudentModal } from './subscribe-student-modal';
+import {
+  buildGroupFinancialQueryKeys,
+  invalidateGroupFinancialQueries,
+} from './group-query-invalidation';
 import { TransferStudentModal } from './transfer-student-modal';
 import {
   ENROLLMENT_STATUS_OPTIONS,
@@ -139,7 +146,15 @@ function renderPaymentSummaryCell(summary?: EnrollmentMonthSummary) {
   );
 }
 
-export function GroupEnrollmentsSection({ group }: { group: GroupDetailData }) {
+export function GroupEnrollmentsSection({
+  group,
+  yearMonth: controlledYearMonth,
+  onYearMonthChange,
+}: {
+  group: GroupDetailData;
+  yearMonth?: string;
+  onYearMonthChange?: (nextYearMonth: string) => void;
+}) {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const { notify } = useToast();
@@ -157,12 +172,28 @@ export function GroupEnrollmentsSection({ group }: { group: GroupDetailData }) {
 
   const [page, setPage] = React.useState(1);
   const [limit, setLimit] = React.useState(DEFAULT_PAGE_SIZE);
-  const [yearMonth, setYearMonth] = React.useState(getCurrentYearMonth);
+  const [internalYearMonth, setInternalYearMonth] = React.useState(getCurrentYearMonth);
+  const yearMonth = controlledYearMonth ?? internalYearMonth;
+  const setYearMonth = React.useCallback(
+    (nextMonth: string) => {
+      if (onYearMonthChange) {
+        onYearMonthChange(nextMonth);
+      } else {
+        setInternalYearMonth(nextMonth);
+      }
+    },
+    [onYearMonthChange],
+  );
+  React.useEffect(() => {
+    setPage(1);
+  }, [yearMonth]);
   const [search, setSearch] = React.useState('');
   const debouncedSearch = useDebounce(search, 300);
   const [statusFilter, setStatusFilter] = React.useState('');
   const [subscribeOpen, setSubscribeOpen] = React.useState(false);
   const [endingEnrollment, setEndingEnrollment] = React.useState<EnrollmentRow | null>(null);
+  const [editingPriceEnrollment, setEditingPriceEnrollment] =
+    React.useState<EnrollmentRow | null>(null);
   const [deletingEnrollment, setDeletingEnrollment] = React.useState<EnrollmentRow | null>(null);
   const [transferringEnrollment, setTransferringEnrollment] =
     React.useState<EnrollmentRow | null>(null);
@@ -239,14 +270,12 @@ export function GroupEnrollmentsSection({ group }: { group: GroupDetailData }) {
       status: EnrollmentStatus;
     }) => apiClient.patch<{ studentId: string }>(`/groups/enrollments/${enrollmentId}`, { status }),
     onSuccess: ({ data }) => {
-      queryClient.invalidateQueries({ queryKey: ['group-enrollments', group.id] });
-      queryClient.invalidateQueries({ queryKey: ['group-detail', group.id] });
-      queryClient.invalidateQueries({ queryKey: ['groups'] });
-      queryClient.invalidateQueries({ queryKey: ['classroom-allocated-groups'] });
-      queryClient.invalidateQueries({ queryKey: ['classroom-unallocated-groups'] });
-      queryClient.invalidateQueries({ queryKey: ['finance'] });
-      queryClient.invalidateQueries({ queryKey: ['dashboard-summary'] });
-      queryClient.invalidateQueries({ queryKey: ['student-profile', data.studentId] });
+      invalidateGroupFinancialQueries(queryClient, {
+        groupId: group.id,
+        studentId: data.studentId,
+        includeLookups: true,
+        includeClassrooms: true,
+      });
       notify('تم تحديث حالة اشتراك الطالب مع الاحتفاظ بالسجل التاريخي', 'success');
     },
     onError: (err) => notify(extractErrorMessage(err), 'error'),
@@ -298,24 +327,40 @@ export function GroupEnrollmentsSection({ group }: { group: GroupDetailData }) {
       key: 'pricing',
       header: 'الاشتراك وتاريخ البدء',
       className: 'whitespace-nowrap',
-      render: (row) => (
-        <div className="text-xs">
-          <div>
-            <span className="font-bold text-foreground">{formatCurrency(row.agreedMonthlyPrice)}</span>
-            <span className="mr-1 text-[11px] text-emerald-600 font-medium">
-              ({formatCurrency(row.agreedSessionPrice)} / حصة)
-            </span>
-          </div>
-          <div className="text-[11px] text-muted-foreground">
-            بدء: {formatDateAr(row.startDate)}
-            {row.endDate && (
-              <span className="mr-1.5 text-rose-600 font-medium">
-                • توقف: {formatDateAr(row.endDate)}
+      render: (row) => {
+        const isCustomPrice =
+          row.status === EnrollmentStatus.ACTIVE &&
+          (Boolean(row.hasCustomPricing) ||
+            Math.abs(Number(row.agreedMonthlyPrice) - Number(group.monthlyPrice)) > 0.01 ||
+            Number(row.agreedSessionsCount) !== Number(group.monthlySessionsCount));
+        return (
+          <div className="text-xs">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="font-bold text-foreground">{formatCurrency(row.agreedMonthlyPrice)}</span>
+              <span className="text-[11px] text-emerald-600 font-medium">
+                ({formatCurrency(row.agreedSessionPrice)} / حصة)
               </span>
-            )}
+              {isCustomPrice && (
+                <Badge
+                  variant="warning"
+                  className="text-[10px]"
+                  title={`يختلف عن سعر المجموعة (${formatCurrency(group.monthlyPrice)})`}
+                >
+                  سعر خاص
+                </Badge>
+              )}
+            </div>
+            <div className="text-[11px] text-muted-foreground">
+              بدء: {formatDateAr(row.startDate)}
+              {row.endDate && (
+                <span className="mr-1.5 text-rose-600 font-medium">
+                  • توقف: {formatDateAr(row.endDate)}
+                </span>
+              )}
+            </div>
           </div>
-        </div>
-      ),
+        );
+      },
     },
     {
       key: 'status',
@@ -339,6 +384,16 @@ export function GroupEnrollmentsSection({ group }: { group: GroupDetailData }) {
               <div className="flex items-center justify-end gap-1.5" onClick={(e) => e.stopPropagation()}>
                 {row.status === EnrollmentStatus.ACTIVE ? (
                   <>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="h-8 gap-1 px-2.5 text-xs font-semibold"
+                      onClick={() => setEditingPriceEnrollment(row)}
+                      title="تعديل سعر اشتراك الطالب أو ضبطه لسعر المجموعة"
+                    >
+                      <Wallet className="h-3.5 w-3.5" />
+                      السعر
+                    </Button>
                     <Button
                       size="sm"
                       variant="outline"
@@ -488,6 +543,17 @@ export function GroupEnrollmentsSection({ group }: { group: GroupDetailData }) {
         </div>
       </div>
 
+      {(group.customPricedStudentsCount ?? 0) > 0 && canViewFinance && (
+        <div className="flex flex-wrap items-center gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-900 dark:text-amber-200">
+          <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600" />
+          <span>
+            يوجد <strong>{group.customPricedStudentsCount}</strong> طالب نشط بسعر خاص يختلف عن السعر
+            الافتراضي للمجموعة ({formatCurrency(group.monthlyPrice)}). يمكنك تعديل سعر أي طالب أو
+            توحيد الأسعار من إعدادات المجموعة.
+          </span>
+        </div>
+      )}
+
       <ServerDataTable
         columns={columns}
         data={data?.data ?? []}
@@ -588,6 +654,15 @@ export function GroupEnrollmentsSection({ group }: { group: GroupDetailData }) {
         groupName={group.name}
       />
 
+      <EditEnrollmentPriceModal
+        open={Boolean(editingPriceEnrollment)}
+        onOpenChange={(open) => {
+          if (!open) setEditingPriceEnrollment(null);
+        }}
+        group={group}
+        enrollment={editingPriceEnrollment}
+      />
+
       <ExcelImportModal
         open={excelImportOpen}
         onOpenChange={handleExcelImportOpenChange}
@@ -606,15 +681,11 @@ export function GroupEnrollmentsSection({ group }: { group: GroupDetailData }) {
             ? [{ key: 'agreedMonthlyPrice', label: 'الاشتراك الشهري' }]
             : []),
         ]}
-        invalidateQueryKeys={[
-          ['group-enrollments', group.id],
-          ['group-active-student-ids', group.id],
-          ['group-detail', group.id],
-          ['groups'],
-          ['finance'],
-          ['dashboard-summary'],
-          ['student-profile'],
-        ]}
+        invalidateQueryKeys={buildGroupFinancialQueryKeys({
+          groupId: group.id,
+          includeLookups: true,
+          includeStudents: true,
+        })}
         extraFormParams={
           transferSourceGroupId ? { sourceGroupId: transferSourceGroupId } : undefined
         }

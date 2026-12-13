@@ -7,6 +7,7 @@ import {
   LookupStudentOption,
   StudentMultiSelectList,
 } from './components/student-multi-select-list';
+import { invalidateGroupFinancialQueries } from './group-query-invalidation';
 import { GroupDetailData } from './groups.types';
 
 interface SubscribeStudentModalProps {
@@ -91,15 +92,12 @@ export function SubscribeStudentModal({
         })
       ).data,
     onSuccess: (res) => {
-      queryClient.invalidateQueries({ queryKey: ['group-enrollments', group.id] });
-      queryClient.invalidateQueries({ queryKey: ['group-active-student-ids', group.id] });
-      queryClient.invalidateQueries({ queryKey: ['group-detail', group.id] });
-      queryClient.invalidateQueries({ queryKey: ['groups'] });
-      queryClient.invalidateQueries({ queryKey: ['classroom-allocated-groups'] });
-      queryClient.invalidateQueries({ queryKey: ['classroom-unallocated-groups'] });
-      queryClient.invalidateQueries({ queryKey: ['finance'] });
-      queryClient.invalidateQueries({ queryKey: ['dashboard-summary'] });
-      queryClient.invalidateQueries({ queryKey: ['student-profile'] });
+      invalidateGroupFinancialQueries(queryClient, {
+        groupId: group.id,
+        includeLookups: true,
+        includeClassrooms: true,
+        includeStudents: true,
+      });
       notify(
         res.enrolledCount === 1
           ? 'تم تسجيل اشتراك الطالب بالمجموعة بنجاح'

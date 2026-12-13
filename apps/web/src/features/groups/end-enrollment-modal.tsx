@@ -5,6 +5,7 @@ import { EnrollmentStatus } from '@edu-center/shared';
 import { Badge, Button, Modal, MonthPicker, Textarea, useToast } from '@/design-system';
 import { apiClient, extractErrorMessage } from '@/lib/api-client';
 import { formatYearMonthAr } from '@/lib/formatters';
+import { invalidateGroupFinancialQueries } from './group-query-invalidation';
 import { EnrollmentRow } from './groups.types';
 
 interface EndEnrollmentModalProps {
@@ -45,13 +46,11 @@ export function EndEnrollmentModal({
   }, [open, defaultYearMonth, enrollment?.id]);
 
   const invalidateAll = () => {
-    queryClient.invalidateQueries({ queryKey: ['group-enrollments', groupId] });
-    queryClient.invalidateQueries({ queryKey: ['group-detail', groupId] });
-    queryClient.invalidateQueries({ queryKey: ['groups'] });
-    queryClient.invalidateQueries({ queryKey: ['finance'] });
-    queryClient.invalidateQueries({ queryKey: ['dashboard-summary'] });
-    queryClient.invalidateQueries({ queryKey: ['student-profile'] });
-    queryClient.invalidateQueries({ queryKey: ['report-data'] });
+    invalidateGroupFinancialQueries(queryClient, {
+      groupId,
+      studentId: enrollment?.studentId,
+      includeLookups: true,
+    });
   };
 
   const endFromMonthMutation = useMutation({

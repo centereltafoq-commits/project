@@ -16,6 +16,7 @@ import { normalizePagination } from '../../../common/utils/pagination.util';
 import { ExpensesQueryDto } from '../dto/expenses.dto';
 import { parseMoney, roundMoney } from '../utils/money.util';
 import {
+  assertCalendarDateMonthOpen,
   FinanceTransaction,
   isFinanceMonthClosed,
   lockFinanceMonths,
@@ -41,7 +42,11 @@ export class ExpensesRepository {
     const conditions: SQL[] = [];
     const summaryConditions: SQL[] = [];
 
-    if (query.yearMonth) {
+    const isExactCalendarDayDrawer = Boolean(
+      query.date && (!query.yearMonth || query.date.startsWith(query.yearMonth)),
+    );
+
+    if (query.yearMonth && !isExactCalendarDayDrawer) {
       conditions.push(eq(expenses.yearMonth, query.yearMonth));
       summaryConditions.push(eq(expenses.yearMonth, query.yearMonth));
     }
@@ -124,8 +129,11 @@ export class ExpensesRepository {
 
   async create(values: NewExpenseRow) {
     return this.db.transaction(async (tx) => {
-      await lockFinanceMonths(tx, [values.yearMonth]);
+      const calendarYm = values.expenseDate?.slice(0, 7);
+      const monthsToLock = calendarYm ? [values.yearMonth, calendarYm] : [values.yearMonth];
+      await lockFinanceMonths(tx, monthsToLock);
       await this.assertMonthOpenInTransaction(tx, values.yearMonth);
+      await assertCalendarDateMonthOpen(tx, values.expenseDate, values.yearMonth);
       const [created] = await tx.insert(expenses).values(values).returning();
       return { ...created!, amount: parseMoney(created!.amount) };
     });
@@ -142,9 +150,15 @@ export class ExpensesRepository {
       if (!existing) return null;
 
       const targetMonth = patch.yearMonth ?? existing.yearMonth;
-      await lockFinanceMonths(tx, [existing.yearMonth, targetMonth]);
+      const targetDate = patch.expenseDate ?? existing.expenseDate;
+      const calendarYm = targetDate?.slice(0, 7);
+      await lockFinanceMonths(
+        tx,
+        [existing.yearMonth, targetMonth, ...(calendarYm ? [calendarYm] : [])],
+      );
       await this.assertMonthOpenInTransaction(tx, existing.yearMonth);
       await this.assertMonthOpenInTransaction(tx, targetMonth);
+      await assertCalendarDateMonthOpen(tx, targetDate, targetMonth);
 
       const [updated] = await tx
         .update(expenses)

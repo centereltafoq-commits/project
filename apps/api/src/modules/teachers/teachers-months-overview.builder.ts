@@ -1,4 +1,5 @@
 import { TeachersProfileRepository } from './teachers-profile.repository';
+import { getAccountingDate } from '../finance/utils/money.util';
 import { computeTeacherMonthlySummary } from './teachers-finance.calculator';
 
 export type TeacherPayoutStatus = 'PAID' | 'PARTIAL' | 'UNPAID' | 'NO_DUES';
@@ -64,7 +65,7 @@ export function collectTeacherYearMonths(params: {
   contractDate?: string | null;
   bundle: Partial<Awaited<ReturnType<TeachersProfileRepository['fetchProfileBundle']>>>;
 }): string[] {
-  const currentYm = params.currentYearMonth || new Date().toISOString().slice(0, 7);
+  const currentYm = params.currentYearMonth || getAccountingDate().slice(0, 7);
   const months = new Set<string>();
 
   const addIfValid = (ym?: string | null) => {

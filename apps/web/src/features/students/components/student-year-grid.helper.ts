@@ -141,7 +141,7 @@ export function buildStudentYearSummary(params: {
     let state: YearMonthCellState;
     if (hasFinancialOrSessionActivity && item) {
       state = item.paymentStatus;
-    } else if (ym > currentYearMonth && !hasActiveEnrollmentInMonth) {
+    } else if (ym > currentYearMonth) {
       state = 'UPCOMING';
     } else if (registrationYm && ym < registrationYm) {
       state = 'NOT_PRESENT';

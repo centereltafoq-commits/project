@@ -34,8 +34,10 @@ export class FinanceStatementsRepository {
             AND s.session_date = ${query.date}
         )
         OR EXISTS (
-          SELECT 1 FROM payments p
+          SELECT 1 FROM payment_allocations pa
+          INNER JOIN payments p ON p.id = pa.payment_id
           WHERE p.student_id = ${studentMonthlyRecords.studentId}
+            AND pa.group_id = ${studentMonthlyRecords.groupId}
             AND p.payment_date = ${query.date}
         )
       )`);
@@ -125,25 +127,57 @@ export class FinanceStatementsRepository {
     }
     const whereClause = conds.length > 0 ? and(...conds) : undefined;
 
-    const groupStudentsExpr = sql<number>`(
-      SELECT COUNT(*)::int FROM student_monthly_records smr
-      WHERE smr.group_id = ${groups.id} AND smr.year_month = ${yearMonth} AND smr.total_paid > 0
-    )`;
-    const groupGrossExpr = sql`COALESCE((
-      SELECT SUM(td.gross_group_revenue) FROM teacher_dues td
-      WHERE td.group_id = ${groups.id} AND td.year_month = ${yearMonth}
-    ), (
-      SELECT COALESCE(SUM(smr.total_paid), 0) FROM student_monthly_records smr
-      WHERE smr.group_id = ${groups.id} AND smr.year_month = ${yearMonth}
-    ))`;
-    const groupTeacherShareExpr = sql`COALESCE((
-      SELECT SUM(td.teacher_amount) FROM teacher_dues td
-      WHERE td.group_id = ${groups.id} AND td.year_month = ${yearMonth}
-    ), 0)`;
-    const groupCenterShareExpr = sql`COALESCE((
-      SELECT SUM(td.center_amount) FROM teacher_dues td
-      WHERE td.group_id = ${groups.id} AND td.year_month = ${yearMonth}
-    ), 0)`;
+    const groupStudentsExpr = query.date
+      ? sql<number>`(
+          SELECT COUNT(*)::int FROM (
+            SELECT p.student_id
+            FROM payment_allocations pa
+            INNER JOIN payments p ON p.id = pa.payment_id
+            WHERE pa.group_id = ${groups.id} AND p.payment_date = ${query.date}
+            GROUP BY p.student_id
+            HAVING COALESCE(SUM(pa.allocated_amount), 0) > 0
+          ) paid_students
+        )`
+      : sql<number>`(
+          SELECT COUNT(*)::int FROM student_monthly_records smr
+          WHERE smr.group_id = ${groups.id} AND smr.year_month = ${yearMonth} AND smr.total_paid > 0
+        )`;
+    const groupGrossExpr = query.date
+      ? sql`(
+          SELECT COALESCE(SUM(pa.allocated_amount), 0)
+          FROM payment_allocations pa
+          INNER JOIN payments p ON p.id = pa.payment_id
+          WHERE pa.group_id = ${groups.id} AND p.payment_date = ${query.date}
+        )`
+      : sql`COALESCE((
+          SELECT SUM(td.gross_group_revenue) FROM teacher_dues td
+          WHERE td.group_id = ${groups.id} AND td.year_month = ${yearMonth}
+        ), (
+          SELECT COALESCE(SUM(smr.total_paid), 0) FROM student_monthly_records smr
+          WHERE smr.group_id = ${groups.id} AND smr.year_month = ${yearMonth}
+        ))`;
+    const groupTeacherShareExpr = query.date
+      ? sql`(
+          SELECT COALESCE(SUM(pa.teacher_amount), 0)
+          FROM payment_allocations pa
+          INNER JOIN payments p ON p.id = pa.payment_id
+          WHERE pa.group_id = ${groups.id} AND p.payment_date = ${query.date} AND pa.teacher_amount IS NOT NULL
+        )`
+      : sql`COALESCE((
+          SELECT SUM(td.teacher_amount) FROM teacher_dues td
+          WHERE td.group_id = ${groups.id} AND td.year_month = ${yearMonth}
+        ), 0)`;
+    const groupCenterShareExpr = query.date
+      ? sql`(
+          SELECT COALESCE(SUM(pa.allocated_amount - pa.teacher_amount), 0)
+          FROM payment_allocations pa
+          INNER JOIN payments p ON p.id = pa.payment_id
+          WHERE pa.group_id = ${groups.id} AND p.payment_date = ${query.date} AND pa.teacher_amount IS NOT NULL
+        )`
+      : sql`COALESCE((
+          SELECT SUM(td.center_amount) FROM teacher_dues td
+          WHERE td.group_id = ${groups.id} AND td.year_month = ${yearMonth}
+        ), 0)`;
 
     const [rows, [kpi]] = await Promise.all([
       this.db

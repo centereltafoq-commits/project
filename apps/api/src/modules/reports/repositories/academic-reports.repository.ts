@@ -1,5 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, asc, eq, ilike, or, SQL, sql } from 'drizzle-orm';
+import { and, asc, eq, ilike, ne, or, SQL, sql } from 'drizzle-orm';
+import { SessionStatus } from '@edu-center/shared';
 import { DRIZZLE_DB, DrizzleDatabase } from '../../../database/database.module';
 import {
   attendance,
@@ -131,12 +132,13 @@ export class AcademicReportsRepository {
     pg: NormalizedReportPagination,
   ) {
     const conds: SQL[] = [
+      ne(sessions.status, SessionStatus.CANCELLED),
       query.date
         ? eq(sessions.sessionDate, query.date)
         : eq(sessions.yearMonth, yearMonth),
     ];
     if (query.groupId) conds.push(eq(sessions.groupId, query.groupId));
-    if (query.teacherId) conds.push(eq(groups.primaryTeacherId, query.teacherId));
+    if (query.teacherId) conds.push(eq(sessions.teacherId, query.teacherId));
     if (query.studentId) conds.push(eq(attendance.studentId, query.studentId));
     if (query.search) {
       const p = `%${query.search}%`;

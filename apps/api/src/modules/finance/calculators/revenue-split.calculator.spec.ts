@@ -284,3 +284,23 @@ it('accounts for advance revenue when the teacher is paid per executed session',
   });
   expect([split.teacherAmount, split.centerAmount]).toEqual([0, 200]);
 });
+
+it('derives effectiveCenterShare from monthlyPrice - teacherShare under CENTER_FIRST when centerSharePerStudent is 0', () => {
+  const split = calculateGroupRevenueSplit({
+    policy: {
+      revenueSplitMethod: GroupRevenueSplitMethod.ACTUAL_ATTENDANCE_RATIO,
+      monthlyPrice: 150,
+      teacherSharePerStudent: 100,
+      centerSharePerStudent: 0,
+      teacherPercentage: 0,
+    },
+    grossGroupRevenue: 80,
+    billedStudentsCount: 1,
+    executedSessionsCount: 2,
+    partialPaymentSplitPriority: PartialPaymentSplitPriority.CENTER_FIRST,
+    studentPaidAmounts: [80],
+  });
+  // Derived centerShare = 150 - 100 = 50 -> Center 50, Teacher 30
+  expect(split.centerAmount).toBe(50);
+  expect(split.teacherAmount).toBe(30);
+});

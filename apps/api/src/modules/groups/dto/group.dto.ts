@@ -151,6 +151,14 @@ export class UpdateGroupDto {
   monthlyPrice?: number;
 
   @IsOptional()
+  @IsBoolean()
+  applyPriceToCustomEnrollments?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  priceEffectiveNextMonth?: boolean;
+
+  @IsOptional()
   @IsArray()
   @ValidateNested({ each: true })
   @Type(() => GroupScheduleSlotDto)

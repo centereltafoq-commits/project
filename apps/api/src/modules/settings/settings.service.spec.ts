@@ -120,6 +120,21 @@ describe('SettingsService', () => {
       expect(settingsRepository.clearOperationalData).not.toHaveBeenCalled();
     });
 
+    it('rejects resetAcademicYear with ForbiddenException when ANNUAL_RESET_PIN is not configured instead of falling back to hardcoded 123456', async () => {
+      const prevEnv = process.env.ANNUAL_RESET_PIN;
+      delete process.env.ANNUAL_RESET_PIN;
+      vi.mocked(configService.get!).mockReturnValue(undefined);
+      try {
+        await expect(
+          service.resetAcademicYear({ pin: '123456', purgeStudents: false }, 'owner-1'),
+        ).rejects.toThrow(ForbiddenException);
+        expect(backupsService.createBackup).not.toHaveBeenCalled();
+        expect(settingsRepository.clearOperationalData).not.toHaveBeenCalled();
+      } finally {
+        process.env.ANNUAL_RESET_PIN = prevEnv;
+      }
+    });
+
     it('enforces mandatory pre-backup guarantee: halts if backup fails', async () => {
       vi.mocked(backupsService.createBackup!).mockRejectedValueOnce(
         new Error('Disk space full'),

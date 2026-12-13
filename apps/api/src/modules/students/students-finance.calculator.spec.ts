@@ -282,4 +282,123 @@ describe('buildStudentMonthsOverview & classifyStudentMonthPaymentStatus', () =>
     expect(sep.totalPaid).toBe(200);
     expect(sep.remaining).toBe(0);
   });
+
+  it('prefers ACTIVE enrollment over COMPLETED enrollment for the same group in the same month', () => {
+    const bundle: any = {
+      monthlyRecords: [],
+      monthAllocations: [],
+      monthAttendance: [],
+      groupSessionsInMonth: [],
+      studentPayments: [],
+      studentEnrollments: [
+        {
+          id: 'enr-active',
+          groupId: 'grp-1',
+          groupName: 'فيزياء 3ث',
+          status: EnrollmentStatus.ACTIVE,
+          startDate: '2026-11-10',
+          endDate: null,
+          agreedMonthlyPrice: '300.00',
+          agreedSessionsCount: 4,
+          agreedSessionPrice: '75.00',
+          fullMonthAbsencePolicy: FullMonthAbsencePolicy.EXEMPT_FULL_ABSENCE,
+          fullAbsenceFixedFee: '0.00',
+          chargeExcusedAbsence: false,
+        },
+        {
+          id: 'enr-old-completed',
+          groupId: 'grp-1',
+          groupName: 'فيزياء 3ث',
+          status: EnrollmentStatus.COMPLETED,
+          startDate: '2026-09-01',
+          endDate: '2026-11-05',
+          agreedMonthlyPrice: '150.00',
+          agreedSessionsCount: 4,
+          agreedSessionPrice: '37.50',
+          fullMonthAbsencePolicy: FullMonthAbsencePolicy.EXEMPT_FULL_ABSENCE,
+          fullAbsenceFixedFee: '0.00',
+          chargeExcusedAbsence: false,
+        },
+      ],
+    };
+
+    const res = computeStudentMonthlyBreakdown('2026-11', bundle);
+    expect(res.breakdown).toHaveLength(1);
+    expect(res.breakdown[0]?.totalDue).toBe(300);
+  });
+
+  it('applies group_monthly_pricings in computeStudentMonthlyBreakdown & buildStudentMonthsOverview while respecting hasCustomPricing', () => {
+    const bundle: any = {
+      monthlyRecords: [],
+      monthAllocations: [],
+      monthAttendance: [],
+      groupSessionsInMonth: [],
+      allMonthlyRecords: [],
+      allStudentAttendance: [],
+      allPaymentAllocations: [],
+      allGroupSessions: [],
+      studentPayments: [],
+      allGroupMonthlyPricings: [
+        {
+          groupId: 'grp-std',
+          yearMonth: '2026-03',
+          monthlyPrice: '320.00',
+          monthlySessionsCount: 8,
+          calculatedSessionPrice: '40.00',
+          revenueSplitMethod: 'ACTUAL_ATTENDANCE_RATIO',
+          teacherSharePerStudent: '240.00',
+          centerSharePerStudent: '80.00',
+          teacherPercentage: '0.00',
+        },
+        {
+          groupId: 'grp-custom',
+          yearMonth: '2026-03',
+          monthlyPrice: '320.00',
+          monthlySessionsCount: 8,
+          calculatedSessionPrice: '40.00',
+        },
+      ],
+      studentEnrollments: [
+        {
+          id: 'enr-std',
+          groupId: 'grp-std',
+          groupName: 'فيزياء',
+          status: EnrollmentStatus.ACTIVE,
+          startDate: '2026-01-01',
+          endDate: null,
+          agreedMonthlyPrice: '200.00',
+          hasCustomPricing: false,
+          agreedSessionsCount: 4,
+          agreedSessionPrice: '50.00',
+          fullMonthAbsencePolicy: FullMonthAbsencePolicy.EXEMPT_FULL_ABSENCE,
+          fullAbsenceFixedFee: '0.00',
+          chargeExcusedAbsence: false,
+        },
+        {
+          id: 'enr-custom',
+          groupId: 'grp-custom',
+          groupName: 'كيمياء',
+          status: EnrollmentStatus.ACTIVE,
+          startDate: '2026-01-01',
+          endDate: null,
+          agreedMonthlyPrice: '150.00',
+          hasCustomPricing: true,
+          agreedSessionsCount: 4,
+          agreedSessionPrice: '37.50',
+          fullMonthAbsencePolicy: FullMonthAbsencePolicy.EXEMPT_FULL_ABSENCE,
+          fullAbsenceFixedFee: '0.00',
+          chargeExcusedAbsence: false,
+        },
+      ],
+    };
+
+    const overview = buildStudentMonthsOverview('2026-03', '2026-03', bundle);
+    const mar = overview.find((m) => m.yearMonth === '2026-03')!;
+    const feb = overview.find((m) => m.yearMonth === '2026-02')!;
+
+    expect(mar.groups.find((g) => g.groupId === 'grp-std')?.totalDue).toBe(320);
+    expect(mar.groups.find((g) => g.groupId === 'grp-custom')?.totalDue).toBe(150);
+    // Feb has no override -> stays default 200 + 150 = 350
+    expect(feb.groups.find((g) => g.groupId === 'grp-std')?.totalDue).toBe(200);
+  });
 });

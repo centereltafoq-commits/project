@@ -1,0 +1,64 @@
+name: Build Parent Android APK (تواصل السنتر)
+
+on:
+  workflow_dispatch:
+    inputs:
+      gateway_url:
+        description: 'Cloudflare Worker Gateway URL (e.g. https://edu-center-parent-gateway.workers.dev)'
+        required: true
+        type: string
+  push:
+    tags:
+      - 'parent-v*'
+
+permissions:
+  contents: write
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Setup Java 17 (for Android Gradle)
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install dependencies & Build Web Bundle
+        working-directory: apps/parent-app
+        env:
+          VITE_PARENT_GATEWAY_URL: ${{ github.event.inputs.gateway_url || secrets.PARENT_GATEWAY_URL }}
+        run: |
+          npm install
+          npm run build
+
+      - name: Add Android platform & Sync Capacitor
+        working-directory: apps/parent-app
+        run: |
+          npx cap add android
+          if [ -n "${{ secrets.FIREBASE_GOOGLE_SERVICES_JSON }}" ]; then
+            echo "${{ secrets.FIREBASE_GOOGLE_SERVICES_JSON }}" | base64 -d > android/app/google-services.json
+          fi
+          npx cap sync android
+
+      - name: Assemble Installable Android APK
+        working-directory: apps/parent-app/android
+        run: ./gradlew assembleDebug
+
+      - name: Upload APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: tawasol-alcenter-parent-apk
+          path: apps/parent-app/android/app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 90

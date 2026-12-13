@@ -237,7 +237,7 @@ export async function queryStudentSessionProgress(
      AND (e.end_date IS NULL OR s.session_date <= e.end_date)
     LEFT JOIN attendance a
       ON a.session_id = s.id
-    WHERE e.status = 'ACTIVE'
+    WHERE e.status IN ('ACTIVE', 'COMPLETED')
       AND e.start_date <= ${monthEnd}
       AND (e.end_date IS NULL OR e.end_date >= ${monthStart})
     GROUP BY

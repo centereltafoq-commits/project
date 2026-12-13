@@ -76,7 +76,16 @@ export function buildStudentSettlementBatch(
       parseMoney(b.amount),
     ]),
   );
+  const groupMonthlyPricingMap = new Map(
+    (snap.monthGroupPricings ?? []).map((p) => [p.groupId, p]),
+  );
 
+  const enrollmentStatusPriority = (status: string): number => {
+    if (status === EnrollmentStatus.ACTIVE) return 4;
+    if (status === EnrollmentStatus.PAUSED) return 3;
+    if (status === EnrollmentStatus.COMPLETED) return 2;
+    return 1;
+  };
   const uniqueEnrollments = new Map<
     string,
     MonthlySettlementSnapshot['monthEnrollments'][number]
@@ -84,12 +93,8 @@ export function buildStudentSettlementBatch(
   for (const enr of snap.monthEnrollments) {
     const key = `${enr.studentId}:${enr.groupId}`;
     const prev = uniqueEnrollments.get(key);
-    // Prefer active/completed enrollment over a cancelled/paused one for the same student & group
-    if (
-      !prev ||
-      prev.status === EnrollmentStatus.CANCELLED ||
-      prev.status === EnrollmentStatus.PAUSED
-    ) {
+    // Prioritize ACTIVE > PAUSED > COMPLETED > CANCELLED when duplicate student+group rows appear
+    if (!prev || enrollmentStatusPriority(enr.status) >= enrollmentStatusPriority(prev.status)) {
       uniqueEnrollments.set(key, enr);
     }
   }
@@ -112,6 +117,9 @@ export function buildStudentSettlementBatch(
   for (const [key, enr] of uniqueEnrollments) {
     const existing = existingStudentMap.get(key);
     const policy = policyByGroup.get(enr.groupId);
+    const monthPricing = !enr.hasCustomPricing
+      ? groupMonthlyPricingMap.get(enr.groupId)
+      : undefined;
     const currentPaid = existing?.isClosed
       ? parseMoney(existing.totalPaid)
       : (paidByStudentGroup.get(key) ?? 0);
@@ -123,9 +131,15 @@ export function buildStudentSettlementBatch(
         startDate: enr.startDate,
         endDate: enr.endDate,
         status: enr.status,
-        agreedMonthlyPrice: parseMoney(enr.agreedMonthlyPrice),
-        agreedSessionsCount: enr.agreedSessionsCount,
-        agreedSessionPrice: parseMoney(enr.agreedSessionPrice),
+        agreedMonthlyPrice: monthPricing
+          ? parseMoney(monthPricing.monthlyPrice)
+          : parseMoney(enr.agreedMonthlyPrice),
+        agreedSessionsCount: monthPricing
+          ? monthPricing.monthlySessionsCount
+          : enr.agreedSessionsCount,
+        agreedSessionPrice: monthPricing
+          ? parseMoney(monthPricing.calculatedSessionPrice)
+          : parseMoney(enr.agreedSessionPrice),
       },
       policy: {
         fullMonthAbsencePolicy:

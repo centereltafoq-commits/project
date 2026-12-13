@@ -38,7 +38,7 @@ const REPORT_CSV_COLUMNS: Record<ReportType, CsvColumnDef[]> = {
     { key: 'groupName', header: 'اسم المجموعة' },
     { key: 'teacherName', header: 'المدرس' },
     { key: 'studentsCount', header: 'عدد الطلاب' },
-    { key: 'grossRevenue', header: 'إجمالي المستحق (ج.م)' },
+    { key: 'grossRevenue', header: 'إجمالي المحصّل الفعلي (ج.م)' },
     { key: 'teacherShare', header: 'نصيب المدرس (ج.م)' },
     { key: 'centerShare', header: 'نصيب السنتر (ج.م)' },
   ],

@@ -90,23 +90,24 @@ export class StaffStatementsRepository {
       : query.date
         ? teacherMonthlyRemExpr
         : sql`GREATEST(0, (${dueExpr}) - (${monthlyPaidForScopeExpr}))`;
+    const executedSessionCond = sql`(s.status = 'COMPLETED' OR (s.status != 'CANCELLED' AND EXISTS (SELECT 1 FROM attendance a WHERE a.session_id = s.id)))`;
     const sessionsCountExpr = query.groupId
       ? query.date
         ? sql<number>`(
             SELECT COUNT(*)::int FROM sessions s
-            WHERE s.teacher_id = ${teachers.id} AND s.group_id = ${query.groupId} AND s.session_date = ${query.date} AND s.status = 'COMPLETED'
+            WHERE s.teacher_id = ${teachers.id} AND s.group_id = ${query.groupId} AND s.session_date = ${query.date} AND ${executedSessionCond}
           )`
         : sql<number>`(
             SELECT COUNT(*)::int FROM sessions s
-            WHERE s.teacher_id = ${teachers.id} AND s.group_id = ${query.groupId} AND s.year_month = ${yearMonth} AND s.status = 'COMPLETED'
+            WHERE s.teacher_id = ${teachers.id} AND s.group_id = ${query.groupId} AND s.year_month = ${yearMonth} AND ${executedSessionCond}
           )`
       : query.date
         ? sql<number>`(
             SELECT COUNT(*)::int FROM sessions s
-            WHERE s.teacher_id = ${teachers.id} AND s.session_date = ${query.date} AND s.status = 'COMPLETED'
+            WHERE s.teacher_id = ${teachers.id} AND s.session_date = ${query.date} AND ${executedSessionCond}
           )`
         : sql<number>`COALESCE(${teacherMonthlyRecords.executedSessionsCount}, (
-            SELECT COUNT(*)::int FROM sessions s WHERE s.teacher_id = ${teachers.id} AND s.year_month = ${yearMonth} AND s.status = 'COMPLETED'
+            SELECT COUNT(*)::int FROM sessions s WHERE s.teacher_id = ${teachers.id} AND s.year_month = ${yearMonth} AND ${executedSessionCond}
           ))`;
     const groupsCountExpr = query.groupId
       ? sql<number>`1`
@@ -188,6 +189,14 @@ export class StaffStatementsRepository {
     pg: NormalizedReportPagination,
   ) {
     const conds: SQL[] = [];
+    if (query.groupId) {
+      conds.push(
+        sql`(
+          EXISTS (SELECT 1 FROM group_assistants ga WHERE ga.assistant_id = ${assistants.id} AND ga.group_id = ${query.groupId})
+          OR EXISTS (SELECT 1 FROM assistant_dues ad WHERE ad.assistant_id = ${assistants.id} AND ad.group_id = ${query.groupId} AND ad.year_month = ${yearMonth})
+        )`,
+      );
+    }
     if (query.date) {
       conds.push(
         sql`EXISTS (SELECT 1 FROM assistant_payouts ap WHERE ap.assistant_id = ${assistants.id} AND ap.payout_date = ${query.date})`,

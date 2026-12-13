@@ -17,6 +17,7 @@ import {
   EnrollmentExcelImportOptionsDto,
   EnrollmentExportQueryDto,
 } from './dto/enrollment-excel.dto';
+import { hasCustomPricingMismatch } from './enrollment-pricing-sync.helper';
 import { EnrollmentsRepository } from './enrollments.repository';
 import { GroupsRepository } from './groups.repository';
 
@@ -250,10 +251,17 @@ export class GroupEnrollmentsExcelService {
         agreedMonthlyPrice: row.agreedMonthlyPrice.toFixed(2),
         agreedSessionsCount: row.agreedSessionsCount,
         agreedSessionPrice: row.agreedSessionPrice.toFixed(2),
-        hasCustomPricing:
-          row.agreedMonthlyPrice.toFixed(2) !== Number(group.monthlyPrice).toFixed(2) ||
-          row.agreedSessionsCount !== group.monthlySessionsCount ||
-          row.agreedSessionPrice.toFixed(2) !== Number(group.calculatedSessionPrice).toFixed(2),
+        hasCustomPricing: hasCustomPricingMismatch({
+          agreedMonthlyPrice: row.agreedMonthlyPrice,
+          agreedSessionsCount: row.agreedSessionsCount,
+          agreedSessionPrice: row.agreedSessionPrice,
+          groupMonthlyPrice: Number(group.monthlyPrice),
+          groupSessionsCount: group.monthlySessionsCount,
+          groupCalculatedSessionPrice:
+            group.calculatedSessionPrice !== undefined
+              ? Number(group.calculatedSessionPrice)
+              : undefined,
+        }),
         notes: row.notes,
       })),
     });
@@ -291,6 +299,8 @@ export class GroupEnrollmentsExcelService {
         await Promise.all([
           this.cache?.invalidatePrefix('dashboard:summary:'),
           this.cache?.invalidatePrefix('reports:'),
+          this.cache?.invalidatePrefix('finance:auto-synced:'),
+          this.cache?.invalidateRosterViews?.(),
         ]);
       } catch {}
     }

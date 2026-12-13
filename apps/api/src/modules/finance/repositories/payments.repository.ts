@@ -16,10 +16,19 @@ import {
   students,
 } from '../../../database/schemas';
 import { generateReferenceCode, parseMoney, roundMoney, toMoneyString } from '../utils/money.util';
-import { type FinanceTransaction, lockFinanceMonths } from './finance-month-lock.util';
+import {
+  assertCalendarDateMonthOpen,
+  type FinanceTransaction,
+  lockFinanceMonths,
+  runQueriesSequentially,
+} from './finance-month-lock.util';
 import { getReversalValues, MovementReversalInput } from './movement-reversal.util';
 import { reconcileClosedPaidAssistantDues } from './closed-paid-assistant-dues.util';
-import { adjustClosedStaffDues, postStaffAllocation } from './payment-staff-allocation.util';
+import {
+  adjustClosedStaffDues,
+  computeRebalancedReversalTeacherShare,
+  postStaffAllocation,
+} from './payment-staff-allocation.util';
 import { assertPaymentReversalDoesNotOverpayTeachers } from './payment-reversal-guard.util';
 
 export interface BatchGroupPaymentTxInput {
@@ -56,7 +65,12 @@ export class PaymentsRepository {
     const now = new Date();
 
     const post = async (tx: FinanceTransaction) => {
-      await lockFinanceMonths(tx, [input.yearMonth]);
+      const calendarYm = input.paymentDate?.slice(0, 7);
+      await lockFinanceMonths(
+        tx,
+        calendarYm ? [input.yearMonth, calendarYm] : [input.yearMonth],
+      );
+      await assertCalendarDateMonthOpen(tx, input.paymentDate, input.yearMonth);
 
       const [student] = await tx
         .select()
@@ -253,7 +267,12 @@ export class PaymentsRepository {
     const studentIds = Array.from(seenStudents);
 
     const post = async (tx: FinanceTransaction) => {
-      await lockFinanceMonths(tx, [input.yearMonth]);
+      const calendarYm = input.paymentDate?.slice(0, 7);
+      await lockFinanceMonths(
+        tx,
+        calendarYm ? [input.yearMonth, calendarYm] : [input.yearMonth],
+      );
+      await assertCalendarDateMonthOpen(tx, input.paymentDate, input.yearMonth);
 
       const [group] = await tx
         .select({ id: groups.id, name: groups.name, groupCode: groups.groupCode })
@@ -264,29 +283,28 @@ export class PaymentsRepository {
         throw new NotFoundException('المجموعة غير موجودة');
       }
 
-      const [studentRows, monthlyRows] = await Promise.all([
-        tx
-          .select({
-            id: students.id,
-            studentCode: students.studentCode,
-            fullName: students.fullName,
-            phone: students.phone,
-            guardianPhone: students.guardianPhone,
-          })
-          .from(students)
-          .where(inArray(students.id, studentIds)),
-        tx
-          .select()
-          .from(studentMonthlyRecords)
-          .where(
-            and(
-              eq(studentMonthlyRecords.groupId, input.groupId),
-              eq(studentMonthlyRecords.yearMonth, input.yearMonth),
-              inArray(studentMonthlyRecords.studentId, studentIds),
-            ),
-          )
-          .for('update'),
-      ]);
+      const studentRows = await tx
+        .select({
+          id: students.id,
+          studentCode: students.studentCode,
+          fullName: students.fullName,
+          phone: students.phone,
+          guardianPhone: students.guardianPhone,
+        })
+        .from(students)
+        .where(inArray(students.id, studentIds));
+
+      const monthlyRows = await tx
+        .select()
+        .from(studentMonthlyRecords)
+        .where(
+          and(
+            eq(studentMonthlyRecords.groupId, input.groupId),
+            eq(studentMonthlyRecords.yearMonth, input.yearMonth),
+            inArray(studentMonthlyRecords.studentId, studentIds),
+          ),
+        )
+        .for('update');
 
       const studentById = new Map(studentRows.map((s) => [s.id, s]));
       const recordByStudent = new Map(monthlyRows.map((r) => [r.studentId, r]));
@@ -475,11 +493,32 @@ export class PaymentsRepository {
         );
       }
 
+      const effectiveAllocations: typeof allocs = [];
+      for (const allocation of allocs) {
+        if (!allocation.teacherId || allocation.teacherAmount === null) {
+          effectiveAllocations.push(allocation);
+          continue;
+        }
+        const rebalancedTeacherShare = await computeRebalancedReversalTeacherShare(tx, {
+          studentId: payment.studentId,
+          groupId: allocation.groupId,
+          yearMonth: payment.yearMonth,
+          teacherId: allocation.teacherId,
+          allocatedAmount: parseMoney(allocation.allocatedAmount),
+          recordedTeacherAmount: parseMoney(allocation.teacherAmount),
+          closed,
+        });
+        effectiveAllocations.push({
+          ...allocation,
+          teacherAmount: toMoneyString(rebalancedTeacherShare),
+        });
+      }
+
       await assertPaymentReversalDoesNotOverpayTeachers({
         executor: tx,
         paymentId,
         yearMonth: payment.yearMonth,
-        allocations: allocs,
+        allocations: effectiveAllocations,
       });
 
       const reversal = getReversalValues({
@@ -497,8 +536,8 @@ export class PaymentsRepository {
         reversesPaymentId: payment.id,
         notes: reversal.notes,
       }).returning({ id: payments.id });
-      if (allocs.length) {
-        await tx.insert(paymentAllocations).values(allocs.map((allocation) => ({
+      if (effectiveAllocations.length) {
+        await tx.insert(paymentAllocations).values(effectiveAllocations.map((allocation) => ({
           paymentId: entry!.id,
           studentMonthlyRecordId: allocation.studentMonthlyRecordId,
           groupId: allocation.groupId,
@@ -546,7 +585,7 @@ export class PaymentsRepository {
       }
 
       if (closed) {
-        for (const allocation of allocs) {
+        for (const allocation of effectiveAllocations) {
           if (!allocation.teacherId) continue;
           await adjustClosedStaffDues(tx, {
             groupId: allocation.groupId, yearMonth: payment.yearMonth, teacherId: allocation.teacherId,

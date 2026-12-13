@@ -1,4 +1,5 @@
 import { formatCurrency, formatDateAr, formatYearMonthAr } from '@/lib/formatters';
+import { escapeHtml, formatPaymentMethodAr } from '../html-escape.util';
 import { ReportPrintContext, ReportTemplateResult } from './report-print-types';
 import {
   renderHeaderBanner,
@@ -14,23 +15,27 @@ export function renderCollectionsReport(ctx: ReportPrintContext): ReportTemplate
       ? ctx.rows
           .map((r, idx) => {
             const amount = Number(r.amount ?? 0);
+            const isReversal = amount < 0 || Boolean(r.isReversal);
             const dateDisplay = r.paymentDate ? formatDateAr(r.paymentDate) : '—';
             const ymDisplay = r.yearMonth ? formatYearMonthAr(String(r.yearMonth)) : '—';
 
             return `
         <tr>
           <td style="width: 35px; text-align: center;">${idx + 1}</td>
-          <td style="font-family: monospace; font-weight: bold; text-align: center; color: #1e3a8a;">${r.receiptNumber || '—'}</td>
-          <td style="font-size: 11px; text-align: center;">${dateDisplay}</td>
-          <td style="font-weight: 700; color: #0f172a;">${r.studentName || '—'}</td>
-          <td style="font-size: 11px; text-align: center;">${ymDisplay}</td>
-          <td style="font-weight: 800; text-align: left; color: #047857; font-size: 12px;">${formatCurrency(amount, currencySymbol)}</td>
+          <td style="font-family: monospace; font-weight: bold; text-align: center; color: #1e3a8a;">${escapeHtml(r.receiptNumber || '—')}</td>
+          <td style="font-size: 11px; text-align: center;">${escapeHtml(dateDisplay)}</td>
+          <td style="font-weight: 700; color: #0f172a;">${escapeHtml(r.studentName || '—')}</td>
+          <td style="font-size: 11px; text-align: center;">${escapeHtml(ymDisplay)}</td>
+          <td style="font-weight: 800; text-align: left; color: ${isReversal ? '#b91c1c' : '#047857'}; font-size: 12px;">
+            ${escapeHtml(formatCurrency(amount, currencySymbol))}
+            ${isReversal ? '<span style="display: inline-block; margin-right: 4px; background: #fee2e2; color: #991b1b; padding: 1px 5px; border-radius: 4px; font-size: 10px;">قيد عكسي</span>' : ''}
+          </td>
           <td style="text-align: center; font-size: 11px;">
             <span style="background: #f1f5f9; padding: 2px 6px; border-radius: 4px; border: 1px solid #cbd5e1; font-weight: 600;">
-              ${r.paymentMethodAr || r.paymentMethod || 'نقدي'}
+              ${escapeHtml(r.paymentMethodAr || formatPaymentMethodAr(r.paymentMethod))}
             </span>
           </td>
-          <td style="font-size: 11px; color: #334155;">${r.collectorName || r.receivedByName || 'الخزينة العامة'}</td>
+          <td style="font-size: 11px; color: #334155;">${escapeHtml(r.collectorName || r.receivedByName || 'الخزينة العامة')}</td>
         </tr>
       `;
           })

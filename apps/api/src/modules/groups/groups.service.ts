@@ -8,6 +8,7 @@ import {
 import {
   AssistantCalculationMethod,
   FullMonthAbsencePolicy,
+  getNextYearMonth,
   GroupRevenueSplitMethod,
   PERMISSIONS,
   SystemRole,
@@ -18,6 +19,8 @@ import { createPaginatedResult } from '../../common/utils/pagination.util';
 import { AttendanceService } from '../attendance/attendance.service';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import { MonthlySettlementService } from '../finance/monthly-settlement.service';
+import { getAccountingDate } from '../finance/utils/money.util';
+import { buildGroupSessionsSummary } from './group-sessions-summary.calculator';
 import {
   CreateGroupDto,
   GroupAssistantAssignmentDto,
@@ -434,6 +437,9 @@ export class GroupsService {
       fullAbsenceFixedFee:
         dto.financialPolicy?.fullAbsenceFixedFee ??
         Number(existingPol?.fullAbsenceFixedFee ?? 0),
+      chargeExcusedAbsence:
+        dto.financialPolicy?.chargeExcusedAbsence ??
+        Boolean(existingPol?.chargeExcusedAbsence ?? false),
     };
 
     await this.validateFinancialPolicyAndAssistants({
@@ -443,6 +449,12 @@ export class GroupsService {
       assistants: dto.assistants,
     });
 
+    const isPriceOrSessionsChanged =
+      Math.abs(Math.round(nextMonthlyPrice * 100) - Math.round(Number(existing.monthlyPrice) * 100)) > 0 ||
+      Math.trunc(nextSessionsCount) !== Math.trunc(existing.monthlySessionsCount);
+    const shouldSyncEnrollmentPricing =
+      isPriceOrSessionsChanged || Boolean(dto.applyPriceToCustomEnrollments);
+
     const groupUpdates: Record<string, unknown> = {};
     if (dto.name !== undefined) groupUpdates.name = dto.name.trim();
     if (dto.subject !== undefined) groupUpdates.subject = dto.subject.trim();
@@ -450,16 +462,26 @@ export class GroupsService {
     if (dto.primaryTeacherId !== undefined) groupUpdates.primaryTeacherId = dto.primaryTeacherId;
     if (dto.defaultClassroomId !== undefined)
       groupUpdates.defaultClassroomId = dto.defaultClassroomId;
-    if (dto.monthlySessionsCount !== undefined)
-      groupUpdates.monthlySessionsCount = dto.monthlySessionsCount;
-    if (dto.monthlyPrice !== undefined) groupUpdates.monthlyPrice = dto.monthlyPrice.toFixed(2);
-    if (dto.monthlyPrice !== undefined || dto.monthlySessionsCount !== undefined) {
+    if (isPriceOrSessionsChanged) {
+      groupUpdates.monthlySessionsCount = nextSessionsCount;
+      groupUpdates.monthlyPrice = nextMonthlyPrice.toFixed(2);
       groupUpdates.calculatedSessionPrice = (nextMonthlyPrice / nextSessionsCount).toFixed(2);
     }
     if (dto.scheduleSlots !== undefined) groupUpdates.scheduleSlots = dto.scheduleSlots;
     if (dto.maxStudents !== undefined) groupUpdates.maxStudents = dto.maxStudents;
     if (dto.isActive !== undefined) groupUpdates.isActive = dto.isActive;
     if (dto.notes !== undefined) groupUpdates.notes = dto.notes;
+
+    const currentYm = getAccountingDate().slice(0, 7);
+    const effectivePricingYm =
+      dto.priceEffectiveNextMonth && shouldSyncEnrollmentPricing
+        ? getNextYearMonth(currentYm)
+        : currentYm;
+
+    if (dto.priceEffectiveNextMonth && shouldSyncEnrollmentPricing && this.settlementService) {
+      // Materialize open current-month student bills at existing rates before freezing them for next month
+      await this.settlementService.recalculateMonth(currentYm);
+    }
 
     await this.mutationRepository.updateWithRelations(
       id,
@@ -470,20 +492,87 @@ export class GroupsService {
         : undefined,
       dto.coTeacherIds,
       dto.assistants,
+      {
+        applyPriceToCustomEnrollments: dto.applyPriceToCustomEnrollments,
+        syncEnrollmentPricing: shouldSyncEnrollmentPricing,
+        actorUserId: actor.id,
+        currentYm: effectivePricingYm,
+        ...(dto.priceEffectiveNextMonth && shouldSyncEnrollmentPricing
+          ? { freezePolicyForMonthYm: currentYm }
+          : {}),
+      },
     );
 
-    if (
-      this.settlementService &&
-      (dto.monthlyPrice !== undefined ||
-        dto.monthlySessionsCount !== undefined ||
-        dto.primaryTeacherId !== undefined ||
-        dto.financialPolicy !== undefined ||
-        dto.assistants !== undefined ||
-        dto.isActive !== undefined)
-    ) {
-      const now = new Date();
-      const currentYm = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
-      await this.settlementService.recalculateMonth(currentYm);
+    const normalizeAssistantsSignature = (
+      list?: Array<{
+        assistantId: string;
+        overrideCalculationMethod?: string | null;
+        overrideRateValue?: string | number | null;
+      }>,
+    ) =>
+      JSON.stringify(
+        (list ?? [])
+          .map((a) => ({
+            assistantId: a.assistantId,
+            method: a.overrideCalculationMethod ?? null,
+            rate:
+              a.overrideRateValue !== undefined && a.overrideRateValue !== null && a.overrideRateValue !== ''
+                ? Number(a.overrideRateValue).toFixed(2)
+                : null,
+          }))
+          .sort((x, y) => x.assistantId.localeCompare(y.assistantId)),
+      );
+
+    const isAssistantsChanged =
+      dto.assistants !== undefined &&
+      normalizeAssistantsSignature(dto.assistants) !==
+        normalizeAssistantsSignature(existing.assistants);
+
+    const isStructuralOrAbsenceFinanceChanged =
+      (dto.primaryTeacherId !== undefined && dto.primaryTeacherId !== existing.primaryTeacherId) ||
+      (dto.isActive !== undefined && dto.isActive !== existing.isActive) ||
+      isAssistantsChanged ||
+      (dto.financialPolicy !== undefined &&
+        (mergedPolicy.fullMonthAbsencePolicy !==
+          (existingPol?.fullMonthAbsencePolicy ?? FullMonthAbsencePolicy.EXEMPT_FULL_ABSENCE) ||
+          Math.abs(
+            Math.round(mergedPolicy.fullAbsenceFixedFee * 100) -
+              Math.round(Number(existingPol?.fullAbsenceFixedFee ?? 0) * 100),
+          ) > 0 ||
+          Boolean(mergedPolicy.chargeExcusedAbsence) !==
+            Boolean(existingPol?.chargeExcusedAbsence ?? false)));
+
+    const isPolicySplitChanged =
+      dto.financialPolicy !== undefined &&
+      (mergedPolicy.revenueSplitMethod !==
+        (existingPol?.revenueSplitMethod ?? GroupRevenueSplitMethod.ACTUAL_ATTENDANCE_RATIO) ||
+        Math.abs(
+          Math.round(mergedPolicy.teacherSharePerStudent * 100) -
+            Math.round(Number(existingPol?.teacherSharePerStudent ?? 0) * 100),
+        ) > 0 ||
+        Math.abs(
+          Math.round(mergedPolicy.centerSharePerStudent * 100) -
+            Math.round(Number(existingPol?.centerSharePerStudent ?? 0) * 100),
+        ) > 0 ||
+        Math.abs(
+          Math.round(mergedPolicy.teacherPercentage * 100) -
+            Math.round(Number(existingPol?.teacherPercentage ?? 0) * 100),
+        ) > 0);
+
+    const isNonPriceFinanceChanged =
+      isStructuralOrAbsenceFinanceChanged || isPolicySplitChanged;
+
+    if (this.settlementService && (shouldSyncEnrollmentPricing || isNonPriceFinanceChanged)) {
+      const recalcFromYm =
+        dto.priceEffectiveNextMonth &&
+        shouldSyncEnrollmentPricing &&
+        !isStructuralOrAbsenceFinanceChanged
+          ? effectivePricingYm
+          : currentYm;
+      const openMonths = (await this.repository.findOpenMonthsFrom?.(id, recalcFromYm)) ?? [recalcFromYm];
+      for (const ym of openMonths) {
+        await this.settlementService.recalculateMonth(ym);
+      }
     }
 
     try {
@@ -495,8 +584,7 @@ export class GroupsService {
     } catch {}
 
     if (targetIsActive && targetSlots.length > 0 && this.attendanceService?.ensureMonthSessionsForActiveGroups) {
-      const now = new Date();
-      const currentYm = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+      const currentYm = getAccountingDate().slice(0, 7);
       await this.attendanceService.ensureMonthSessionsForActiveGroups(currentYm, id);
     }
 
@@ -617,6 +705,36 @@ export class GroupsService {
       groupName: existing.name,
       ...result,
     };
+  }
+
+  async getSessionsSummary(id: string, requestedYearMonth?: string) {
+    const currentYm = getAccountingDate().slice(0, 7);
+    const yearMonth = requestedYearMonth?.trim() || currentYm;
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(yearMonth)) {
+      throw new BadRequestException('صيغة الشهر غير صالحة (المطلوب YYYY-MM)');
+    }
+
+    const group = await this.repository.findDetailById(id);
+    if (!group) {
+      throw new NotFoundException('المجموعة غير موجودة');
+    }
+
+    if (
+      group.isActive &&
+      yearMonth >= currentYm &&
+      this.attendanceService?.ensureMonthSessionsForActiveGroups
+    ) {
+      await this.attendanceService.ensureMonthSessionsForActiveGroups(yearMonth, group.id);
+    }
+
+    const monthSessions = await this.repository.findMonthSessionsWithAttendance(id, yearMonth);
+
+    return buildGroupSessionsSummary({
+      groupId: group.id,
+      yearMonth,
+      monthlySessionsCount: group.monthlySessionsCount,
+      sessions: monthSessions,
+    });
   }
 
   private async generateUniqueGroupCode(): Promise<string> {

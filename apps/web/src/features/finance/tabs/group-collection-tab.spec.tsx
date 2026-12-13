@@ -66,3 +66,43 @@ it('lists only active payment receipts after a reversal', () => {
   expect(unpaid.queryByText('2 إيصالات')).not.toBeInTheDocument();
   expect(partial.getByText('إيصال RCP-ACTIVE')).toBeInTheDocument();
 });
+
+it('allows batch late collection on a closed month when students still have remaining balance', () => {
+  const sheet: GroupCollectionSheetResponse = {
+    group: {
+      id: 'group-closed', code: 'G-C', name: 'مجموعة شهر مغلق', subject: 'فيزياء', gradeLevel: 'الثاني',
+      teacherName: 'أ. علي', monthlyPrice: 200, monthlySessionsCount: 4, calculatedSessionPrice: 50,
+      isActive: true, revenueSplitMethod: null, teacherSharePerStudent: 150,
+      centerSharePerStudent: 50, teacherPercentage: 75,
+    },
+    summary: {
+      totalStudents: 1, paidStudentsCount: 0, partialStudentsCount: 0, unpaidStudentsCount: 1,
+      exemptStudentsCount: 0, totalDue: 200, totalPaid: 0, remainingBalance: 200,
+    },
+    yearMonth: '2026-10',
+    isMonthClosed: true,
+    students: [
+      {
+        recordId: 'closed-rec-1', studentId: 'stu-c1', studentName: 'طالب متأخر بشهر مغلق',
+        studentCode: 'STU-C1', studentPhone: null, guardianPhone: null,
+        totalDue: 200, totalPaid: 0, remainingBalance: 200,
+        isClosed: true, status: 'UNPAID', payments: [],
+      },
+    ],
+  };
+  const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
+  client.setQueryData(['finance', 'group-collection', sheet.group.id, sheet.yearMonth], sheet);
+
+  render(
+    <QueryClientProvider client={client}>
+      <ToastProvider>
+        <GroupCollectionTab yearMonth={sheet.yearMonth} selectedGroupId={sheet.group.id}
+          onSelectGroup={vi.fn()} onShowReceipt={vi.fn()} />
+      </ToastProvider>
+    </QueryClientProvider>,
+  );
+
+  const checkbox = screen.getByRole('checkbox', { name: /تحديد الطالب طالب متأخر بشهر مغلق/ });
+  expect(checkbox).not.toBeDisabled();
+  expect(screen.getByLabelText(/مبلغ التحصيل للطالب طالب متأخر بشهر مغلق/)).toBeInTheDocument();
+});

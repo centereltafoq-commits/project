@@ -208,6 +208,7 @@ export class AssistantsService {
       attendanceCounts: bundle.attendanceCounts,
       groupCollectedRevenue: bundle.groupCollectedRevenue,
       groupPaidStudents: bundle.groupPaidStudents,
+      groupEnrolledStudents: bundle.groupEnrolledStudents,
       centerPaidStudentsCount: bundle.centerPaidStudentsCount,
       centerEnrolledStudentsCount: bundle.centerEnrolledStudentsCount,
       centerAttendancesCount: bundle.centerAttendancesCount,

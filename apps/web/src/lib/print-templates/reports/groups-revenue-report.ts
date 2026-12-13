@@ -1,4 +1,5 @@
 import { formatCurrency } from '@/lib/formatters';
+import { escapeHtml } from '../html-escape.util';
 import { ReportPrintContext, ReportTemplateResult } from './report-print-types';
 import {
   renderHeaderBanner,
@@ -20,13 +21,13 @@ export function renderGroupsRevenueReport(ctx: ReportPrintContext): ReportTempla
             return `
         <tr>
           <td style="width: 35px; text-align: center;">${idx + 1}</td>
-          <td style="font-family: monospace; font-weight: bold; text-align: center; color: #1e3a8a;">${r.groupCode || '—'}</td>
-          <td style="font-weight: 700; color: #0f172a;">${r.groupName || '—'}</td>
-          <td style="font-weight: 600; color: #334155;">${r.teacherName || '—'}</td>
-          <td style="text-align: center; font-weight: bold;">${r.studentsCount ?? 0} طالب</td>
-          <td style="font-weight: bold; text-align: left; color: #0f172a;">${formatCurrency(gross, currencySymbol)}</td>
-          <td style="font-weight: bold; text-align: left; color: #d97706;">${formatCurrency(teacherShare, currencySymbol)}</td>
-          <td style="font-weight: bold; text-align: left; color: #059669;">${formatCurrency(centerShare, currencySymbol)}</td>
+          <td style="font-family: monospace; font-weight: bold; text-align: center; color: #1e3a8a;">${escapeHtml(r.groupCode || '—')}</td>
+          <td style="font-weight: 700; color: #0f172a;">${escapeHtml(r.groupName || '—')}</td>
+          <td style="font-weight: 600; color: #334155;">${escapeHtml(r.teacherName || '—')}</td>
+          <td style="text-align: center; font-weight: bold;">${Number(r.studentsCount ?? 0)} طالب</td>
+          <td style="font-weight: bold; text-align: left; color: #0f172a;">${escapeHtml(formatCurrency(gross, currencySymbol))}</td>
+          <td style="font-weight: bold; text-align: left; color: #d97706;">${escapeHtml(formatCurrency(teacherShare, currencySymbol))}</td>
+          <td style="font-weight: bold; text-align: left; color: #059669;">${escapeHtml(formatCurrency(centerShare, currencySymbol))}</td>
         </tr>
       `;
           })

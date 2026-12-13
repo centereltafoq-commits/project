@@ -1,4 +1,5 @@
 import { formatCurrency, formatYearMonthAr } from '@/lib/formatters';
+import { escapeHtml } from '../html-escape.util';
 import { ReportPrintContext, ReportTemplateResult } from './report-print-types';
 import {
   renderHeaderBanner,
@@ -21,18 +22,18 @@ export function renderTeacherStatementReport(ctx: ReportPrintContext): ReportTem
             return `
         <tr>
           <td style="width: 35px; text-align: center;">${idx + 1}</td>
-          <td style="font-family: monospace; font-weight: bold; text-align: center; color: #1e3a8a;">${r.teacherCode || '—'}</td>
-          <td style="font-weight: 700; color: #0f172a;">${r.teacherName || '—'}</td>
-          <td style="font-size: 11px; text-align: center;">${ymDisplay}</td>
-          <td style="text-align: center; font-weight: bold;">${r.groupsCount ?? 0} مجموعات</td>
-          <td style="text-align: center; font-weight: bold;">${r.executedSessionsCount ?? 0} حصة</td>
-          <td style="font-weight: bold; text-align: left; color: #0f172a;">${formatCurrency(dues, currencySymbol)}</td>
-          <td style="font-weight: bold; text-align: left; color: #166534;">${formatCurrency(paid, currencySymbol)}</td>
+          <td style="font-family: monospace; font-weight: bold; text-align: center; color: #1e3a8a;">${escapeHtml(r.teacherCode || '—')}</td>
+          <td style="font-weight: 700; color: #0f172a;">${escapeHtml(r.teacherName || '—')}</td>
+          <td style="font-size: 11px; text-align: center;">${escapeHtml(ymDisplay)}</td>
+          <td style="text-align: center; font-weight: bold;">${Number(r.groupsCount ?? 0)} مجموعات</td>
+          <td style="text-align: center; font-weight: bold;">${Number(r.executedSessionsCount ?? 0)} حصة</td>
+          <td style="font-weight: bold; text-align: left; color: #0f172a;">${escapeHtml(formatCurrency(dues, currencySymbol))}</td>
+          <td style="font-weight: bold; text-align: left; color: #166534;">${escapeHtml(formatCurrency(paid, currencySymbol))}</td>
           <td style="text-align: left;">
             <span style="font-weight: 800; padding: 2px 6px; border-radius: 4px; ${
               remaining > 0 ? 'background: #fef3c7; color: #92400e;' : 'background: #dcfce7; color: #166534;'
             }">
-              ${formatCurrency(remaining, currencySymbol)}
+              ${escapeHtml(formatCurrency(remaining, currencySymbol))}
             </span>
           </td>
         </tr>

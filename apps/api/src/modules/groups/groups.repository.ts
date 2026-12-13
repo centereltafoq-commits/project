@@ -3,6 +3,7 @@ import { and, asc, count, desc, eq, ilike, inArray, ne, or, sql, SQL } from 'dri
 import { DRIZZLE_DB, DrizzleDatabase } from '../../database/database.module';
 import {
   assistants,
+  attendance,
   classrooms,
   enrollments,
   financialPolicies,
@@ -10,6 +11,8 @@ import {
   groupAssistants,
   groups,
   groupTeachers,
+  sessions,
+  studentMonthlyRecords,
   students,
   teachers,
 } from '../../database/schemas';
@@ -143,6 +146,18 @@ export class GroupsRepository {
       SELECT COUNT(*)::int FROM ${enrollments} e WHERE e.group_id = ${groups.id} AND e.status = 'ACTIVE'
     )`.as('active_students_count');
 
+    const customPricedStudentsSq = sql<number>`(
+      SELECT COUNT(*)::int
+      FROM ${enrollments} e
+      WHERE e.group_id = ${groups.id}
+        AND e.status = 'ACTIVE'
+        AND (
+          e.has_custom_pricing = true
+          OR e.agreed_monthly_price IS DISTINCT FROM ${groups.monthlyPrice}
+          OR e.agreed_sessions_count IS DISTINCT FROM ${groups.monthlySessionsCount}
+        )
+    )`.as('custom_priced_students_count');
+
     const [groupRow] = await this.db
       .select({
         id: groups.id,
@@ -162,6 +177,7 @@ export class GroupsRepository {
         isActive: groups.isActive,
         notes: groups.notes,
         activeStudentsCount: activeStudentsSq,
+        customPricedStudentsCount: customPricedStudentsSq,
         createdAt: groups.createdAt,
         updatedAt: groups.updatedAt,
       })
@@ -207,6 +223,42 @@ export class GroupsRepository {
       teachers: linkedTeachers,
       assistants: linkedAssistants,
     };
+  }
+
+  async findOpenMonthsFrom(groupId: string, fromYearMonth: string): Promise<string[]> {
+    const rows = await this.db
+      .selectDistinct({ yearMonth: studentMonthlyRecords.yearMonth })
+      .from(studentMonthlyRecords)
+      .where(
+        and(
+          eq(studentMonthlyRecords.groupId, groupId),
+          sql`${studentMonthlyRecords.yearMonth} >= ${fromYearMonth}`,
+          eq(studentMonthlyRecords.isClosed, false),
+        ),
+      );
+    const months = new Set<string>([fromYearMonth]);
+    for (const r of rows) {
+      if (r.yearMonth) months.add(r.yearMonth);
+    }
+    return Array.from(months).sort();
+  }
+
+  async findMonthSessionsWithAttendance(groupId: string, yearMonth: string) {
+    return this.db
+      .select({
+        id: sessions.id,
+        sessionDate: sessions.sessionDate,
+        startTime: sessions.startTime,
+        endTime: sessions.endTime,
+        status: sessions.status,
+        presentCount: sql<number>`COALESCE(COUNT(${attendance.id}) FILTER (WHERE ${attendance.status} = 'PRESENT'), 0)::int`,
+        recordedCount: sql<number>`COALESCE(COUNT(${attendance.id}), 0)::int`,
+      })
+      .from(sessions)
+      .leftJoin(attendance, eq(attendance.sessionId, sessions.id))
+      .where(and(eq(sessions.groupId, groupId), eq(sessions.yearMonth, yearMonth)))
+      .groupBy(sessions.id)
+      .orderBy(asc(sessions.sessionDate), asc(sessions.startTime), asc(sessions.id));
   }
 
   async getLookups() {

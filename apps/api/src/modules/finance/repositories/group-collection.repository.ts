@@ -3,6 +3,7 @@ import { and, asc, desc, eq, sql } from 'drizzle-orm';
 import { DRIZZLE_DB, DrizzleDatabase } from '../../../database/database.module';
 import {
   financialPolicies,
+  groupMonthlyPricings,
   groups,
   paymentAllocations,
   payments,
@@ -39,7 +40,7 @@ export interface GroupCollectionStudentRow {
   allocatedTeacherAmount: number;
   remainingBalance: number;
   isClosed: boolean;
-  status: 'PAID' | 'PARTIAL' | 'UNPAID';
+  status: 'PAID' | 'PARTIAL' | 'UNPAID' | 'EXEMPT';
   payments: GroupCollectionStudentPayment[];
 }
 
@@ -75,7 +76,7 @@ export class GroupCollectionRepository {
       throw new NotFoundException('المجموعة غير موجودة');
     }
 
-    const [recordRows, allocationRows] = await Promise.all([
+    const [recordRows, allocationRows, monthPricingRows] = await Promise.all([
       this.db
         .select({
           recordId: studentMonthlyRecords.id,
@@ -124,7 +125,18 @@ export class GroupCollectionRepository {
           ),
         )
         .orderBy(desc(payments.createdAt)),
+      this.db
+        .select()
+        .from(groupMonthlyPricings)
+        .where(
+          and(
+            eq(groupMonthlyPricings.groupId, groupId),
+            eq(groupMonthlyPricings.yearMonth, yearMonth),
+          ),
+        )
+        .limit(1),
     ]);
+    const monthPricing = monthPricingRows[0] ?? null;
 
     const teacherShareByStudent = new Map<string, number>();
     const paymentsByStudent = new Map<string, GroupCollectionStudentPayment[]>();
@@ -152,6 +164,7 @@ export class GroupCollectionRepository {
     let paidStudentsCount = 0;
     let partialStudentsCount = 0;
     let unpaidStudentsCount = 0;
+    let exemptStudentsCount = 0;
     let totalDueSum = 0;
     let totalPaidSum = 0;
     let remainingSum = 0;
@@ -160,10 +173,17 @@ export class GroupCollectionRepository {
       const due = parseMoney(r.totalDue);
       const paid = parseMoney(r.totalPaid);
       const rem = parseMoney(r.remainingBalance);
-      const status: 'PAID' | 'PARTIAL' | 'UNPAID' =
-        rem <= 0.009 ? 'PAID' : paid > 0.009 ? 'PARTIAL' : 'UNPAID';
+      const status: 'PAID' | 'PARTIAL' | 'UNPAID' | 'EXEMPT' =
+        due <= 0.009 && rem <= 0.009
+          ? 'EXEMPT'
+          : rem <= 0.009
+            ? 'PAID'
+            : paid > 0.009
+              ? 'PARTIAL'
+              : 'UNPAID';
 
-      if (status === 'PAID') paidStudentsCount += 1;
+      if (status === 'EXEMPT') exemptStudentsCount += 1;
+      else if (status === 'PAID') paidStudentsCount += 1;
       else if (status === 'PARTIAL') partialStudentsCount += 1;
       else unpaidStudentsCount += 1;
 
@@ -193,11 +213,28 @@ export class GroupCollectionRepository {
     return {
       group: {
         ...groupRow,
-        monthlyPrice: parseMoney(groupRow.monthlyPrice),
-        calculatedSessionPrice: parseMoney(groupRow.calculatedSessionPrice),
-        teacherSharePerStudent: parseMoney(groupRow.teacherSharePerStudent),
-        centerSharePerStudent: parseMoney(groupRow.centerSharePerStudent),
-        teacherPercentage: parseMoney(groupRow.teacherPercentage),
+        monthlyPrice: monthPricing
+          ? parseMoney(monthPricing.monthlyPrice)
+          : parseMoney(groupRow.monthlyPrice),
+        monthlySessionsCount: monthPricing
+          ? monthPricing.monthlySessionsCount
+          : groupRow.monthlySessionsCount,
+        calculatedSessionPrice: monthPricing
+          ? parseMoney(monthPricing.calculatedSessionPrice)
+          : parseMoney(groupRow.calculatedSessionPrice),
+        revenueSplitMethod: monthPricing
+          ? monthPricing.revenueSplitMethod
+          : groupRow.revenueSplitMethod,
+        teacherSharePerStudent: monthPricing
+          ? parseMoney(monthPricing.teacherSharePerStudent)
+          : parseMoney(groupRow.teacherSharePerStudent),
+        centerSharePerStudent: monthPricing
+          ? parseMoney(monthPricing.centerSharePerStudent)
+          : parseMoney(groupRow.centerSharePerStudent),
+        teacherPercentage: monthPricing
+          ? parseMoney(monthPricing.teacherPercentage)
+          : parseMoney(groupRow.teacherPercentage),
+        hasCustomMonthPricing: Boolean(monthPricing),
       },
       yearMonth,
       isMonthClosed,
@@ -206,6 +243,7 @@ export class GroupCollectionRepository {
         paidStudentsCount,
         partialStudentsCount,
         unpaidStudentsCount,
+        exemptStudentsCount,
         totalDue: totalDueSum,
         totalPaid: totalPaidSum,
         remainingBalance: remainingSum,

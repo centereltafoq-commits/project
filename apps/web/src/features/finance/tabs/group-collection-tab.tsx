@@ -123,7 +123,7 @@ export function GroupCollectionTab({
     const q = studentSearch.trim().toLowerCase();
     return list.filter((s) => {
       if (statusFilter === 'UNPAID' && s.remainingBalance <= 0.009) return false;
-      if (statusFilter === 'PAID' && s.remainingBalance > 0.009) return false;
+      if (statusFilter === 'PAID' && s.status !== 'PAID') return false;
       if (!q) return true;
       return (
         s.studentName.toLowerCase().includes(q) ||
@@ -135,7 +135,7 @@ export function GroupCollectionTab({
   }, [sheet?.students, studentSearch, statusFilter]);
 
   const unpaidVisibleStudents = React.useMemo(
-    () => filteredStudents.filter((s) => s.remainingBalance > 0.009 && !s.isClosed),
+    () => filteredStudents.filter((s) => s.remainingBalance > 0.009),
     [filteredStudents],
   );
 
@@ -217,7 +217,7 @@ export function GroupCollectionTab({
   }, [validSelectedEntries, sheet?.group, partialSplitPriority]);
 
   const handleToggleStudent = (student: GroupCollectionStudentRow) => {
-    if (student.remainingBalance <= 0.009 || student.isClosed) return;
+    if (student.remainingBalance <= 0.009) return;
     setSelectedAmounts((prev) => {
       if (student.studentId in prev) {
         const next = { ...prev };
@@ -288,6 +288,9 @@ export function GroupCollectionTab({
       queryClient.invalidateQueries({ queryKey: ['finance'] });
       queryClient.invalidateQueries({ queryKey: ['dashboard-summary'] });
       queryClient.invalidateQueries({ queryKey: ['student-profile'] });
+      queryClient.invalidateQueries({ queryKey: ['teacher-profile'] });
+      queryClient.invalidateQueries({ queryKey: ['assistant-profile'] });
+      queryClient.invalidateQueries({ queryKey: ['group-enrollments'] });
       queryClient.invalidateQueries({ queryKey: ['student-payment-dues-preview'] });
       queryClient.invalidateQueries({ queryKey: ['report-data'] });
       queryClient.invalidateQueries({ queryKey: ['audit-logs'] });
@@ -449,6 +452,11 @@ export function GroupCollectionTab({
                     {' • '}
                     الاشتراك الشهري:{' '}
                     <strong className="text-foreground">{formatCurrency(sheet.group.monthlyPrice)}</strong>
+                    {sheet.group.hasCustomMonthPricing && (
+                      <Badge variant="warning" className="mr-1.5 text-[10px]">
+                        سعر مخصص للشهر
+                      </Badge>
+                    )}
                     {' • '}
                     نظام التوزيع الجزئي:{' '}
                     <strong className="text-primary">
@@ -545,7 +553,7 @@ export function GroupCollectionTab({
                   </div>
                 </div>
 
-                {canCollect && !sheet.isMonthClosed && (
+                {canCollect && (
                   <div className="flex flex-wrap items-center gap-2">
                     <Button
                       type="button"
@@ -575,7 +583,7 @@ export function GroupCollectionTab({
               </div>
 
               {/* شريط تنفيذ التحصيل الجماعي عند وجود طلاب محددين */}
-              {canCollect && !sheet.isMonthClosed && selectedEntries.length > 0 && (
+              {canCollect && selectedEntries.length > 0 && (
                 <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-4 py-3">
                   <div className="space-y-0.5 text-xs">
                     <div className="font-extrabold text-emerald-950 dark:text-emerald-200 flex items-center gap-2">
@@ -584,6 +592,11 @@ export function GroupCollectionTab({
                         جاهز لتحصيل <strong>{batchPreviewTotals.count}</strong> طالب بإجمالي{' '}
                         <strong className="text-sm">{formatCurrency(batchPreviewTotals.totalAmount)}</strong>
                       </span>
+                      {sheet.isMonthClosed && (
+                        <Badge variant="purple" className="text-[10px]">
+                          تحصيل متأخرات شهر مغلق
+                        </Badge>
+                      )}
                     </div>
                     <div className="text-[11px] text-emerald-900/80 dark:text-emerald-300/90">
                       نصيب المدرس من هذه الدفعة:{' '}
@@ -624,7 +637,7 @@ export function GroupCollectionTab({
                   <table className="w-full text-right text-xs">
                     <thead className="bg-muted/50 text-muted-foreground border-b border-border">
                       <tr>
-                        {canCollect && !sheet.isMonthClosed && (
+                        {canCollect && (
                           <th className="w-10 px-3 py-3 text-center">تحديد</th>
                         )}
                         <th className="px-3 py-3 font-bold">الطالب</th>
@@ -632,7 +645,7 @@ export function GroupCollectionTab({
                         <th className="px-3 py-3 font-bold">المستحق</th>
                         <th className="px-3 py-3 font-bold">المدفوع</th>
                         <th className="px-3 py-3 font-bold">المتبقي</th>
-                        {canCollect && !sheet.isMonthClosed && (
+                        {canCollect && (
                           <th className="px-3 py-3 font-bold min-w-[200px]">مبلغ التحصيل الآن (ج.م)</th>
                         )}
                         <th className="px-3 py-3 font-bold text-left pl-4">إجراءات / تراجع</th>
@@ -658,8 +671,7 @@ export function GroupCollectionTab({
                                 student.allocatedTeacherAmount,
                               )
                             : null;
-                        const canPayRow =
-                          canCollect && !sheet.isMonthClosed && student.remainingBalance > 0.009;
+                        const canPayRow = canCollect && student.remainingBalance > 0.009;
                         const activeReceipts = student.payments.filter(
                           (payment) => payment.amount > 0 && !payment.isReversed,
                         );
@@ -677,7 +689,7 @@ export function GroupCollectionTab({
                                 : 'hover:bg-muted/30'
                             }`}
                           >
-                            {canCollect && !sheet.isMonthClosed && (
+                            {canCollect && (
                               <td className="px-3 py-3 text-center">
                                 <input
                                   type="checkbox"
@@ -759,7 +771,7 @@ export function GroupCollectionTab({
                               )}
                             </td>
 
-                            {canCollect && !sheet.isMonthClosed && (
+                            {canCollect && (
                               <td className="px-3 py-2.5">
                                 {canPayRow ? (
                                   <div className="space-y-1">
@@ -804,6 +816,8 @@ export function GroupCollectionTab({
                                       </div>
                                     )}
                                   </div>
+                                ) : student.status === 'EXEMPT' ? (
+                                  <span className="text-[11px] text-muted-foreground">معفى</span>
                                 ) : (
                                   <span className="text-[11px] text-muted-foreground">مسدد بالكامل</span>
                                 )}

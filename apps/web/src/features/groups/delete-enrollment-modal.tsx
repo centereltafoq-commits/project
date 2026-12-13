@@ -2,6 +2,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, Trash2 } from 'lucide-react';
 import { Button, Modal, useToast } from '@/design-system';
 import { apiClient, extractErrorMessage } from '@/lib/api-client';
+import { invalidateGroupFinancialQueries } from './group-query-invalidation';
 import { EnrollmentRow } from './groups.types';
 
 interface DeleteEnrollmentModalProps {
@@ -34,20 +35,12 @@ export function DeleteEnrollmentModal({
       return res.data;
     },
     onSuccess: (res) => {
-      queryClient.invalidateQueries({ queryKey: ['group-enrollments', groupId] });
-      queryClient.invalidateQueries({ queryKey: ['group-active-student-ids', groupId] });
-      queryClient.invalidateQueries({ queryKey: ['group-detail', groupId] });
-      queryClient.invalidateQueries({ queryKey: ['groups'] });
-      queryClient.invalidateQueries({ queryKey: ['classroom-allocated-groups'] });
-      queryClient.invalidateQueries({ queryKey: ['classroom-unallocated-groups'] });
-      queryClient.invalidateQueries({ queryKey: ['finance'] });
-      queryClient.invalidateQueries({ queryKey: ['dashboard-summary'] });
-      queryClient.invalidateQueries({ queryKey: ['report-data'] });
-      if (res?.studentId) {
-        queryClient.invalidateQueries({ queryKey: ['student-profile', res.studentId] });
-      } else {
-        queryClient.invalidateQueries({ queryKey: ['student-profile'] });
-      }
+      invalidateGroupFinancialQueries(queryClient, {
+        groupId,
+        studentId: res?.studentId ?? enrollment?.studentId,
+        includeLookups: true,
+        includeClassrooms: true,
+      });
       notify(`تم حذف الطالب ${enrollment?.studentName ?? ''} من المجموعة بنجاح`, 'success');
       onOpenChange(false);
     },

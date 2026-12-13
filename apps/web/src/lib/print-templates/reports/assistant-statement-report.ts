@@ -1,4 +1,5 @@
 import { formatCurrency, formatYearMonthAr } from '@/lib/formatters';
+import { escapeHtml } from '../html-escape.util';
 import { ReportPrintContext, ReportTemplateResult } from './report-print-types';
 import {
   renderHeaderBanner,
@@ -21,21 +22,21 @@ export function renderAssistantStatementReport(ctx: ReportPrintContext): ReportT
             return `
         <tr>
           <td style="width: 35px; text-align: center;">${idx + 1}</td>
-          <td style="font-family: monospace; font-weight: bold; text-align: center; color: #1e3a8a;">${r.assistantCode || '—'}</td>
-          <td style="font-weight: 700; color: #0f172a;">${r.assistantName || '—'}</td>
-          <td style="font-size: 11px; text-align: center;">${ymDisplay}</td>
+          <td style="font-family: monospace; font-weight: bold; text-align: center; color: #1e3a8a;">${escapeHtml(r.assistantCode || '—')}</td>
+          <td style="font-weight: 700; color: #0f172a;">${escapeHtml(r.assistantName || '—')}</td>
+          <td style="font-size: 11px; text-align: center;">${escapeHtml(ymDisplay)}</td>
           <td style="text-align: center; font-size: 11px;">
             <span style="background: #f1f5f9; padding: 2px 6px; border-radius: 4px; border: 1px solid #e2e8f0;">
-              ${r.calculationMethodAr || 'راتب شهري ثنائي'}
+              ${escapeHtml(r.calculationMethodAr || 'راتب شهري ثابت')}
             </span>
           </td>
-          <td style="font-weight: bold; text-align: left; color: #0f172a;">${formatCurrency(dues, currencySymbol)}</td>
-          <td style="font-weight: bold; text-align: left; color: #166534;">${formatCurrency(paid, currencySymbol)}</td>
+          <td style="font-weight: bold; text-align: left; color: #0f172a;">${escapeHtml(formatCurrency(dues, currencySymbol))}</td>
+          <td style="font-weight: bold; text-align: left; color: #166534;">${escapeHtml(formatCurrency(paid, currencySymbol))}</td>
           <td style="text-align: left;">
             <span style="font-weight: 800; padding: 2px 6px; border-radius: 4px; ${
               remaining > 0 ? 'background: #fef3c7; color: #92400e;' : 'background: #dcfce7; color: #166534;'
             }">
-              ${formatCurrency(remaining, currencySymbol)}
+              ${escapeHtml(formatCurrency(remaining, currencySymbol))}
             </span>
           </td>
         </tr>

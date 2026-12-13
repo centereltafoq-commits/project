@@ -320,4 +320,46 @@ describe('AttendanceQrService (Reception QR Scanner & Mandatory Payment Gate)', 
     expect(gate.totalRemaining).toBe(0);
     expect(gate.unpaidMonths).toHaveLength(0);
   });
+
+  it('rejects QR check-in by sessionId when the student is NOT enrolled in that session group', async () => {
+    const { service, sheetRepository } = buildService({
+      monthsOverview: [
+        {
+          yearMonth: '2026-11',
+          paymentStatus: 'PAID',
+          totalSessions: 2,
+          presentCount: 2,
+          absentCount: 0,
+          excusedCount: 0,
+          totalDue: 300,
+          totalPaid: 300,
+          remaining: 0,
+          groupsCount: 1,
+          paymentsCount: 1,
+          isClosed: false,
+        },
+      ],
+    });
+    // Override session to a different group than the student's enrolled group (22222222-...)
+    (service as any).attendanceRepository.findSessionById.mockResolvedValueOnce({
+      id: '99999999-9999-4999-8999-999999999999',
+      groupId: '88888888-8888-4888-8888-888888888888',
+      groupName: 'مجموعة أخرى غير مشترك بها',
+      sessionDate: '2026-11-14',
+      yearMonth: '2026-11',
+      status: SessionStatus.SCHEDULED,
+    });
+
+    await expect(
+      service.checkInStudentByQr(
+        {
+          studentId: mockStudent.id,
+          sessionId: '99999999-9999-4999-8999-999999999999',
+          sessionDate: '2026-11-14',
+        },
+        actor,
+      ),
+    ).rejects.toThrow(BadRequestException);
+    expect(sheetRepository.upsertSessionAttendance).not.toHaveBeenCalled();
+  });
 });

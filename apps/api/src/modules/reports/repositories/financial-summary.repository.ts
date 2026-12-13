@@ -146,21 +146,24 @@ export class FinancialSummaryRepository {
       this.db
         .select({
           collected: sql<string>`COALESCE(SUM(${payments.amount}), 0)::text`,
-          count: sql<number>`COUNT(*)::int`,
+          count: sql<number>`COUNT(*) FILTER (WHERE ${payments.amount} > 0)::int`,
+          reversalsCount: sql<number>`COUNT(*) FILTER (WHERE ${payments.amount} < 0)::int`,
         })
         .from(payments)
         .where(eq(payments.paymentDate, date)),
       this.db
         .select({
           paid: sql<string>`COALESCE(SUM(${teacherPayouts.amount}), 0)::text`,
-          count: sql<number>`COUNT(*)::int`,
+          count: sql<number>`COUNT(*) FILTER (WHERE ${teacherPayouts.amount} > 0)::int`,
+          reversalsCount: sql<number>`COUNT(*) FILTER (WHERE ${teacherPayouts.amount} < 0)::int`,
         })
         .from(teacherPayouts)
         .where(eq(teacherPayouts.payoutDate, date)),
       this.db
         .select({
           paid: sql<string>`COALESCE(SUM(${assistantPayouts.amount}), 0)::text`,
-          count: sql<number>`COUNT(*)::int`,
+          count: sql<number>`COUNT(*) FILTER (WHERE ${assistantPayouts.amount} > 0)::int`,
+          reversalsCount: sql<number>`COUNT(*) FILTER (WHERE ${assistantPayouts.amount} < 0)::int`,
         })
         .from(assistantPayouts)
         .where(eq(assistantPayouts.payoutDate, date)),
@@ -176,10 +179,13 @@ export class FinancialSummaryRepository {
 
     const totalCollected = Number(payRow?.collected ?? 0);
     const paymentsCount = Number(payRow?.count ?? 0);
+    const paymentReversalsCount = Number(payRow?.reversalsCount ?? 0);
     const teacherPaid = Number(teacherPaidRow?.paid ?? 0);
     const teacherPayoutsCount = Number(teacherPaidRow?.count ?? 0);
+    const teacherReversalsCount = Number(teacherPaidRow?.reversalsCount ?? 0);
     const assistantPaid = Number(assistantPaidRow?.paid ?? 0);
     const assistantPayoutsCount = Number(assistantPaidRow?.count ?? 0);
+    const assistantReversalsCount = Number(assistantPaidRow?.reversalsCount ?? 0);
 
     const expByCat = new Map(expCategoriesRows.map((e) => [e.category, Number(e.amount)]));
     const totalExpenses = Array.from(expByCat.values()).reduce((a, b) => a + b, 0);
@@ -202,7 +208,9 @@ export class FinancialSummaryRepository {
         lineItemAr: 'إجمالي تحصيلات الطلاب خلال اليوم',
         amount: totalCollected,
         rowKind: 'INFLOW',
-        notes: `عدد إيصالات التحصيل: ${paymentsCount} إيصال (${date})`,
+        notes: paymentReversalsCount > 0
+          ? `عدد إيصالات التحصيل: ${paymentsCount} إيصال (ومرتجع/عكس: ${paymentReversalsCount}) (${date})`
+          : `عدد إيصالات التحصيل: ${paymentsCount} إيصال (${date})`,
       },
       {
         id: 'split-tch',
@@ -210,7 +218,9 @@ export class FinancialSummaryRepository {
         lineItemAr: 'إجمالي صرفيات المدرسين في اليوم',
         amount: teacherPaid,
         rowKind: 'DEDUCTION',
-        notes: `عدد حركات الصرف للمدرسين: ${teacherPayoutsCount}`,
+        notes: teacherReversalsCount > 0
+          ? `عدد حركات الصرف للمدرسين: ${teacherPayoutsCount} (وعكس: ${teacherReversalsCount})`
+          : `عدد حركات الصرف للمدرسين: ${teacherPayoutsCount}`,
       },
       {
         id: 'ast-dues',
@@ -218,7 +228,9 @@ export class FinancialSummaryRepository {
         lineItemAr: 'إجمالي صرفيات المساعدين في اليوم',
         amount: assistantPaid,
         rowKind: 'DEDUCTION',
-        notes: `عدد حركات الصرف للمساعدين: ${assistantPayoutsCount}`,
+        notes: assistantReversalsCount > 0
+          ? `عدد حركات الصرف للمساعدين: ${assistantPayoutsCount} (وعكس: ${assistantReversalsCount})`
+          : `عدد حركات الصرف للمساعدين: ${assistantPayoutsCount}`,
       },
       ...expenseRows,
       {

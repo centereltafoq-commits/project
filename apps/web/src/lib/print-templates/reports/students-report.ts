@@ -1,3 +1,4 @@
+import { escapeHtml } from '../html-escape.util';
 import { ReportPrintContext, ReportTemplateResult } from './report-print-types';
 import {
   renderHeaderBanner,
@@ -13,11 +14,11 @@ export function renderStudentsReport(ctx: ReportPrintContext): ReportTemplateRes
             (r, idx) => `
         <tr>
           <td style="width: 35px; text-align: center;">${idx + 1}</td>
-          <td style="font-family: monospace; font-weight: bold; text-align: center; color: #1e3a8a;">${r.studentCode || '—'}</td>
-          <td style="font-weight: 700; color: #0f172a;">${r.fullName || r.studentName || '—'}</td>
-          <td style="font-family: monospace; font-size: 10px; color: #334155;">${r.phone || '—'}</td>
-          <td style="font-family: monospace; font-size: 10px; color: #334155;">${r.guardianPhone || '—'}</td>
-          <td style="font-size: 11px;">${r.gradeLevel || '—'}</td>
+          <td style="font-family: monospace; font-weight: bold; text-align: center; color: #1e3a8a;">${escapeHtml(r.studentCode || '—')}</td>
+          <td style="font-weight: 700; color: #0f172a;">${escapeHtml(r.fullName || r.studentName || '—')}</td>
+          <td style="font-family: monospace; font-size: 10px; color: #334155;">${escapeHtml(r.phone || '—')}</td>
+          <td style="font-family: monospace; font-size: 10px; color: #334155;">${escapeHtml(r.guardianPhone || '—')}</td>
+          <td style="font-size: 11px;">${escapeHtml(r.gradeLevel || '—')}</td>
           <td style="text-align: center;">
             <span style="display: inline-block; padding: 2px 8px; border-radius: 4px; font-size: 10px; font-weight: bold; ${
               r.status === 'ACTIVE' || r.statusAr === 'نشط'
@@ -26,10 +27,10 @@ export function renderStudentsReport(ctx: ReportPrintContext): ReportTemplateRes
                   ? 'background: #fee2e2; color: #991b1b; border: 1px solid #fca5a5;'
                   : 'background: #f1f5f9; color: #475569; border: 1px solid #cbd5e1;'
             }">
-              ${r.statusAr || (r.status === 'ACTIVE' ? 'نشط' : r.status === 'SUSPENDED' ? 'موقوف' : 'معلق')}
+              ${escapeHtml(r.statusAr || (r.status === 'ACTIVE' ? 'نشط' : r.status === 'SUSPENDED' ? 'موقوف' : 'معلق'))}
             </span>
           </td>
-          <td style="text-align: center; font-weight: bold;">${r.activeGroupsCount ?? 0} مجموعات</td>
+          <td style="text-align: center; font-weight: bold;">${Number(r.activeGroupsCount ?? 0)} مجموعات</td>
         </tr>
       `,
           )

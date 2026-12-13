@@ -182,24 +182,34 @@ export function PayoutModal({
             </div>
           </div>
         ) : (
-          <Select
-            label={isTeacher ? 'المدرس' : 'المساعد'}
-            required
-            searchable
-            searchPlaceholder={isTeacher ? 'ابحث باسم المدرس أو الكود...' : 'ابحث باسم المساعد أو الكود...'}
-            placeholder={isTeacher ? 'اختر المدرس...' : 'اختر المساعد...'}
-            value={targetId}
-            onChange={(e) => {
-              const nextId = e.target.value;
-              setTargetId(nextId);
-              setFormError(null);
-              const opt = options.find((o) => o.value === nextId);
-              if (opt?.remainingBalance !== undefined) {
-                setAmount(opt.remainingBalance > 0 ? String(opt.remainingBalance) : '');
-              }
-            }}
-            options={options}
-          />
+          <div className="space-y-2">
+            <Select
+              label={isTeacher ? 'المدرس' : 'المساعد'}
+              required
+              searchable
+              searchPlaceholder={isTeacher ? 'ابحث باسم المدرس أو الكود...' : 'ابحث باسم المساعد أو الكود...'}
+              placeholder={isTeacher ? 'اختر المدرس...' : 'اختر المساعد...'}
+              value={targetId}
+              onChange={(e) => {
+                const nextId = e.target.value;
+                setTargetId(nextId);
+                setFormError(null);
+                const opt = options.find((o) => o.value === nextId);
+                if (opt?.remainingBalance !== undefined) {
+                  setAmount(opt.remainingBalance > 0 ? String(opt.remainingBalance) : '');
+                }
+              }}
+              options={options}
+            />
+            {targetId && selectedOption?.remainingBalance !== undefined && (
+              <div className="text-xs text-muted-foreground">
+                الرصيد المتبقي للصرف:{' '}
+                <strong className="text-amber-600 dark:text-amber-400">
+                  {formatCurrency(selectedOption.remainingBalance)}
+                </strong>
+              </div>
+            )}
+          </div>
         )}
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">

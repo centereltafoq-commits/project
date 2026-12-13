@@ -328,4 +328,188 @@ describe('GroupsService - Classroom Unassigned Rule, Conflict Validation & RBAC 
       expect.objectContaining({ action: 'CANCEL_GROUP', entityId: 'grp-1' }),
     );
   });
+
+  it('forwards applyPriceToCustomEnrollments and recalculates open months on group price update', async () => {
+    mockRepo.findOpenMonthsFrom = vi.fn().mockResolvedValue(['2026-12', '2027-01']);
+
+    await service.update(
+      'grp-1',
+      {
+        monthlyPrice: 240,
+        monthlySessionsCount: 4,
+        applyPriceToCustomEnrollments: true,
+        financialPolicy: {
+          revenueSplitMethod: GroupRevenueSplitMethod.ACTUAL_ATTENDANCE_RATIO,
+          teacherSharePerStudent: 200,
+          centerSharePerStudent: 40,
+          teacherPercentage: 0,
+        },
+      },
+      ownerActor,
+    );
+
+    expect(mockMutationRepo.updateWithRelations).toHaveBeenCalledWith(
+      'grp-1',
+      expect.objectContaining({
+        monthlyPrice: '240.00',
+        monthlySessionsCount: 4,
+        calculatedSessionPrice: '60.00',
+      }),
+      expect.anything(),
+      undefined,
+      undefined,
+      undefined,
+      expect.objectContaining({
+        applyPriceToCustomEnrollments: true,
+        actorUserId: 'owner-1',
+      }),
+    );
+    expect(mockSettlement.recalculateMonth).toHaveBeenCalledWith('2026-12');
+    expect(mockSettlement.recalculateMonth).toHaveBeenCalledWith('2027-01');
+  });
+
+  it('materializes current month before snapshotting and uses next month boundary when priceEffectiveNextMonth is true', async () => {
+    const callOrder: string[] = [];
+    mockSettlement.recalculateMonth = vi.fn(async (ym: string) => {
+      callOrder.push(`recalc:${ym}`);
+      return {};
+    });
+    mockMutationRepo.updateWithRelations = vi.fn(async (...args: unknown[]) => {
+      const pricingOpts = args[6] as { currentYm?: string };
+      callOrder.push(`update:before=${pricingOpts?.currentYm}`);
+    });
+    mockRepo.findOpenMonthsFrom = vi.fn(async (_id: string, fromYm: string) => {
+      callOrder.push(`findOpenFrom:${fromYm}`);
+      return [];
+    });
+
+    await service.update(
+      'grp-1',
+      {
+        monthlyPrice: 360,
+        monthlySessionsCount: 4,
+        priceEffectiveNextMonth: true,
+      },
+      ownerActor,
+    );
+
+    const updateIdx = callOrder.findIndex((c) => c.startsWith('update:'));
+    expect(updateIdx).toBeGreaterThan(0);
+    expect(callOrder[0]).toMatch(/^recalc:\d{4}-\d{2}$/);
+    const findIdx = callOrder.findIndex((c) => c.startsWith('findOpenFrom:'));
+    expect(findIdx).toBeGreaterThan(updateIdx);
+  });
+
+  it('skips enrollment price sync and prior-month snapshotting when group price and sessions are unchanged', async () => {
+    mockRepo.findDetailById = vi.fn().mockResolvedValue({
+      id: 'grp-1',
+      name: 'فيزياء 3ث',
+      primaryTeacherId: 'tea-1',
+      monthlyPrice: '320.00',
+      monthlySessionsCount: 4,
+      calculatedSessionPrice: '80.00',
+      isActive: true,
+      scheduleSlots: [],
+      assistants: [],
+      financialPolicy: samplePolicy,
+    });
+
+    await service.update(
+      'grp-1',
+      {
+        name: 'فيزياء 3ث — معدل',
+        monthlyPrice: 320,
+        monthlySessionsCount: 4,
+      },
+      ownerActor,
+    );
+
+    expect(mockMutationRepo.updateWithRelations).toHaveBeenCalledWith(
+      'grp-1',
+      expect.not.objectContaining({ monthlyPrice: expect.anything() }),
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      expect.objectContaining({ syncEnrollmentPricing: false }),
+    );
+    expect(mockSettlement.recalculateMonth).not.toHaveBeenCalled();
+  });
+
+  it('defers recalculation to next month even when financialPolicy split shares change alongside priceEffectiveNextMonth', async () => {
+    mockRepo.findOpenMonthsFrom = vi.fn().mockResolvedValue(['2027-01']);
+
+    await service.update(
+      'grp-1',
+      {
+        monthlyPrice: 360,
+        monthlySessionsCount: 8,
+        priceEffectiveNextMonth: true,
+        financialPolicy: {
+          revenueSplitMethod: GroupRevenueSplitMethod.ACTUAL_ATTENDANCE_RATIO,
+          teacherSharePerStudent: 270,
+          centerSharePerStudent: 90,
+          teacherPercentage: 75,
+        },
+      },
+      ownerActor,
+    );
+
+    const recalcCalls = mockSettlement.recalculateMonth.mock.calls.map((c: unknown[]) => c[0]);
+    expect(recalcCalls).toHaveLength(2);
+    // First call materializes current month before snapshotting; second call only recalculates next month
+    expect(recalcCalls[1]).toBe('2027-01');
+    expect(mockRepo.findOpenMonthsFrom).toHaveBeenCalledWith(
+      'grp-1',
+      expect.not.stringMatching(new RegExp(`^${recalcCalls[0]}$`)),
+    );
+  });
+
+  it('keeps priceEffectiveNextMonth deferred when existing policy has fullAbsenceFixedFee and update omits optional absence fields', async () => {
+    mockRepo.findDetailById = vi.fn().mockResolvedValue({
+      id: 'grp-1',
+      groupCode: 'GRP-1001',
+      name: 'فيزياء 3ث',
+      primaryTeacherId: 'tch-1',
+      defaultClassroomId: null,
+      monthlySessionsCount: 8,
+      monthlyPrice: '320.00',
+      isActive: true,
+      scheduleSlots: [{ dayOfWeek: 6, startTime: '16:00', endTime: '18:00', classroomId: null }],
+      financialPolicy: {
+        revenueSplitMethod: GroupRevenueSplitMethod.ACTUAL_ATTENDANCE_RATIO,
+        teacherSharePerStudent: '240.00',
+        centerSharePerStudent: '80.00',
+        teacherPercentage: '75.00',
+        fullMonthAbsencePolicy: FullMonthAbsencePolicy.CHARGE_FIXED_RESERVATION_FEE,
+        fullAbsenceFixedFee: '50.00',
+        chargeExcusedAbsence: true,
+      },
+      assistants: [],
+    });
+    mockRepo.findOpenMonthsFrom = vi.fn().mockResolvedValue(['2027-01']);
+
+    await service.update(
+      'grp-1',
+      {
+        monthlyPrice: 360,
+        monthlySessionsCount: 8,
+        priceEffectiveNextMonth: true,
+        financialPolicy: {
+          revenueSplitMethod: GroupRevenueSplitMethod.ACTUAL_ATTENDANCE_RATIO,
+          teacherSharePerStudent: 270,
+          centerSharePerStudent: 90,
+        },
+      },
+      ownerActor,
+    );
+
+    const recalcCalls = mockSettlement.recalculateMonth.mock.calls.map((c: unknown[]) => c[0]);
+    expect(recalcCalls).toHaveLength(2);
+    expect(recalcCalls[1]).toBe('2027-01');
+    expect(mockRepo.findOpenMonthsFrom).toHaveBeenCalledWith(
+      'grp-1',
+      expect.not.stringMatching(new RegExp(`^${recalcCalls[0]}$`)),
+    );
+  });
 });

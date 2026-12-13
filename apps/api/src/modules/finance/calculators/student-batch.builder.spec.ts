@@ -486,4 +486,209 @@ describe('buildStudentSettlementBatch — automatic monthly billing & exit rules
       centerAmount: '0.00',
     });
   });
+
+  it('prioritizes ACTIVE and PAUSED over COMPLETED when duplicate student+group rows appear', () => {
+    const snap = createBaseSnapshot({
+      monthEnrollments: [
+        {
+          id: 'enr-completed',
+          studentId: 'stu-dup',
+          groupId: 'grp-1',
+          startDate: '2026-11-01',
+          endDate: '2026-11-10',
+          agreedMonthlyPrice: '200.00',
+          agreedSessionsCount: 4,
+          agreedSessionPrice: '50.00',
+          status: EnrollmentStatus.COMPLETED,
+          notes: null,
+          createdAt: new Date(),
+          updatedAt: new Date(),
+        },
+        {
+          id: 'enr-active',
+          studentId: 'stu-dup',
+          groupId: 'grp-1',
+          startDate: '2026-11-11',
+          endDate: null,
+          agreedMonthlyPrice: '320.00',
+          agreedSessionsCount: 4,
+          agreedSessionPrice: '80.00',
+          status: EnrollmentStatus.ACTIVE,
+          notes: null,
+          createdAt: new Date(),
+          updatedAt: new Date(),
+        },
+        {
+          id: 'enr-completed-2',
+          studentId: 'stu-dup2',
+          groupId: 'grp-1',
+          startDate: '2026-11-01',
+          endDate: '2026-11-10',
+          agreedMonthlyPrice: '200.00',
+          agreedSessionsCount: 4,
+          agreedSessionPrice: '50.00',
+          status: EnrollmentStatus.COMPLETED,
+          notes: null,
+          createdAt: new Date(),
+          updatedAt: new Date(),
+        },
+        {
+          id: 'enr-paused-2',
+          studentId: 'stu-dup2',
+          groupId: 'grp-1',
+          startDate: '2026-11-11',
+          endDate: '2026-11-15',
+          agreedMonthlyPrice: '200.00',
+          agreedSessionsCount: 4,
+          agreedSessionPrice: '50.00',
+          status: EnrollmentStatus.PAUSED,
+          notes: null,
+          createdAt: new Date(),
+          updatedAt: new Date(),
+        },
+      ],
+    });
+
+    const batch = buildStudentSettlementBatch('2026-11', snap);
+    const activeRow = batch.studentRows.find((r) => r.studentId === 'stu-dup')!;
+    const pausedRow = batch.studentRows.find((r) => r.studentId === 'stu-dup2');
+    expect(activeRow.totalDue).toBe('320.00');
+    // PAUSED in same month waives current-month fee instead of falling back to COMPLETED
+    expect(pausedRow).toBeUndefined();
+  });
+
+  it('applies group_monthly_pricings for standard enrollments while preserving custom student pricing and explicit billings, and applies monthly split policy to staff dues', () => {
+    const snap = createBaseSnapshot({
+      allGroups: [
+        {
+          id: 'grp-1',
+          groupCode: 'GRP-1',
+          name: 'رياضيات',
+          subject: 'رياضيات',
+          gradeLevel: 'الثالث الثانوي',
+          primaryTeacherId: 'tch-1',
+          defaultClassroomId: null,
+          monthlyPrice: '200.00',
+          monthlySessionsCount: 4,
+          calculatedSessionPrice: '50.00',
+          maxStudents: 30,
+          scheduleSlots: [],
+          isActive: true,
+          notes: null,
+          createdAt: new Date(),
+          updatedAt: new Date(),
+        },
+      ],
+      allPolicies: [
+        {
+          id: 'pol-1',
+          groupId: 'grp-1',
+          revenueSplitMethod: GroupRevenueSplitMethod.ACTUAL_ATTENDANCE_RATIO,
+          teacherSharePerStudent: '150.00',
+          centerSharePerStudent: '50.00',
+          teacherPercentage: '0.00',
+          fullMonthAbsencePolicy: FullMonthAbsencePolicy.EXEMPT_FULL_ABSENCE,
+          fullAbsenceFixedFee: '0.00',
+          chargeExcusedAbsence: false,
+          updatedAt: new Date(),
+        },
+      ],
+      monthGroupPricings: [
+        {
+          id: 'gmp-mar',
+          groupId: 'grp-1',
+          yearMonth: '2026-03',
+          monthlyPrice: '300.00',
+          monthlySessionsCount: 6,
+          calculatedSessionPrice: '50.00',
+          revenueSplitMethod: GroupRevenueSplitMethod.ACTUAL_ATTENDANCE_RATIO,
+          teacherSharePerStudent: '210.00',
+          centerSharePerStudent: '90.00',
+          teacherPercentage: '0.00',
+          notes: 'مراجعة مارس',
+          updatedByUserId: 'usr-1',
+          createdAt: new Date(),
+          updatedAt: new Date(),
+        },
+      ],
+      monthEnrollments: [
+        {
+          id: 'enr-std',
+          studentId: 'stu-std',
+          groupId: 'grp-1',
+          startDate: '2026-01-01',
+          endDate: null,
+          agreedMonthlyPrice: '200.00',
+          hasCustomPricing: false,
+          agreedSessionsCount: 4,
+          agreedSessionPrice: '50.00',
+          status: EnrollmentStatus.ACTIVE,
+          notes: null,
+          createdAt: new Date(),
+          updatedAt: new Date(),
+        },
+        {
+          id: 'enr-custom',
+          studentId: 'stu-custom',
+          groupId: 'grp-1',
+          startDate: '2026-01-01',
+          endDate: null,
+          agreedMonthlyPrice: '150.00',
+          hasCustomPricing: true,
+          agreedSessionsCount: 4,
+          agreedSessionPrice: '37.50',
+          status: EnrollmentStatus.ACTIVE,
+          notes: 'خصم أخوة',
+          createdAt: new Date(),
+          updatedAt: new Date(),
+        },
+        {
+          id: 'enr-explicit',
+          studentId: 'stu-explicit',
+          groupId: 'grp-1',
+          startDate: '2026-01-01',
+          endDate: null,
+          agreedMonthlyPrice: '200.00',
+          hasCustomPricing: false,
+          agreedSessionsCount: 4,
+          agreedSessionPrice: '50.00',
+          status: EnrollmentStatus.ACTIVE,
+          notes: null,
+          createdAt: new Date(),
+          updatedAt: new Date(),
+        },
+      ],
+      monthExplicitBillings: [
+        {
+          id: 'emb-1',
+          studentId: 'stu-explicit',
+          groupId: 'grp-1',
+          yearMonth: '2026-03',
+          amount: '120.00',
+          notes: 'فاتورة صريحة',
+          createdByUserId: 'usr-1',
+          createdAt: new Date(),
+        },
+      ],
+      allocationsAgg: [
+        { studentId: 'stu-std', groupId: 'grp-1', paidSum: '300.00' },
+      ],
+    });
+
+    const studentBatch = buildStudentSettlementBatch('2026-03', snap);
+    const stdRow = studentBatch.studentRows.find((r) => r.studentId === 'stu-std')!;
+    const customRow = studentBatch.studentRows.find((r) => r.studentId === 'stu-custom')!;
+    const explicitRow = studentBatch.studentRows.find((r) => r.studentId === 'stu-explicit')!;
+
+    expect(stdRow.totalDue).toBe('300.00');
+    expect(customRow.totalDue).toBe('150.00');
+    expect(explicitRow.totalDue).toBe('120.00');
+
+    const staffBatch = buildStaffSettlementBatch('2026-03', snap, studentBatch);
+    expect(staffBatch.teacherDueRows[0]).toMatchObject({
+      grossGroupRevenue: '300.00',
+      teacherAmount: '210.00',
+      centerAmount: '90.00',
+    });
+  });
 });

@@ -2,7 +2,7 @@ import * as React from 'react';
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { describe, expect, it, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import { PERMISSIONS } from '@edu-center/shared';
 import { ToastProvider } from '@/design-system';
 import * as authContextModule from '@/features/auth/auth-context';
@@ -76,6 +76,38 @@ describe('ReportsPage RBAC & Empty Permission Safety', () => {
     expect(screen.queryByRole('button', { name: /4\. إيرادات المجموعات/i })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /5\. كشف المدرس/i })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /9\. التحليل والملخص المالي/i })).not.toBeInTheDocument();
+  });
+
+  it('initializes yearMonth from URL query param (?yearMonth=2026-09)', async () => {
+    const getSpy = vi.mocked(apiClient.get);
+    getSpy.mockClear();
+
+    const perms = new Set<string>([PERMISSIONS.REPORTS_VIEW, PERMISSIONS.FINANCE_COLLECT_PAYMENT]);
+    useAuthMock.mockReturnValue({
+      hasPermission: (perm: string) => perms.has(perm),
+      user: { id: 'ast-1', fullName: 'Assistant', roleCode: 'ASSISTANT' },
+    } as any);
+
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <ToastProvider>
+          <MemoryRouter initialEntries={['/reports?yearMonth=2026-09']}>
+            <ReportsPage />
+          </MemoryRouter>
+        </ToastProvider>
+      </QueryClientProvider>,
+    );
+
+    await waitFor(() => {
+      expect(getSpy).toHaveBeenCalledWith(
+        expect.stringMatching(/^\/reports\//),
+        expect.objectContaining({
+          params: expect.objectContaining({ yearMonth: '2026-09' }),
+        }),
+      );
+    });
   });
 });
 

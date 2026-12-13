@@ -140,8 +140,16 @@ export function calculateStudentMonthlyBilling(
     else if (status === AttendanceStatus.ABSENT) absentCount += 1;
   }
 
-  const sessionPriceSnapshot =
-    enrollment.agreedSessionPrice !== undefined && enrollment.agreedSessionPrice > 0
+  const hasExplicitOverride =
+    explicitBillingAmount !== undefined && explicitBillingAmount !== null;
+  const isExplicitlyStopped = hasExplicitOverride && roundMoney(explicitBillingAmount!) <= 0;
+  const hasExplicitMonthBilling = hasExplicitOverride && roundMoney(explicitBillingAmount!) > 0;
+
+  const sessionPriceSnapshot = hasExplicitMonthBilling
+    ? enrollment.agreedSessionsCount > 0
+      ? roundMoney(explicitBillingAmount! / enrollment.agreedSessionsCount)
+      : 0
+    : enrollment.agreedSessionPrice !== undefined && enrollment.agreedSessionPrice > 0
       ? roundMoney(enrollment.agreedSessionPrice)
       : enrollment.agreedSessionsCount > 0
         ? roundMoney(enrollment.agreedMonthlyPrice / enrollment.agreedSessionsCount)
@@ -167,11 +175,6 @@ export function calculateStudentMonthlyBilling(
     enrollment.status === EnrollmentStatus.PAUSED;
   const isExitedInTargetMonth = isExitedStatus && (!endYm || endYm <= targetYm);
 
-  const hasExplicitOverride =
-    explicitBillingAmount !== undefined && explicitBillingAmount !== null;
-  const isExplicitlyStopped = hasExplicitOverride && roundMoney(explicitBillingAmount!) <= 0;
-  const hasExplicitMonthBilling = hasExplicitOverride && roundMoney(explicitBillingAmount!) > 0;
-
   const isBillableForMonth = isExplicitlyStopped
     ? false
     : hasExplicitMonthBilling || (isInMonthWindow && !isExitedInTargetMonth);
@@ -183,8 +186,9 @@ export function calculateStudentMonthlyBilling(
   // Keep advance billing until the expected sessions have happened and attendance is complete.
   const expectedSessions = Math.max(1, enrollment.agreedSessionsCount);
   const attendancePeriodEnded = isFinalizing || targetYm < getAccountingDate().slice(0, 7);
+  const totalPaid = roundMoney(currentTotalPaid ?? existingRecord?.totalPaid ?? 0);
   const isFullMonthAbsenceApplied =
-    isBillableForMonth && !hasExplicitOverride &&
+    isBillableForMonth && !hasExplicitOverride && totalPaid <= 0.009 &&
     eligibleSessions > 0 && (attendancePeriodEnded || eligibleSessions >= expectedSessions) &&
     presentCount + absentCount + excusedCount === eligibleSessions &&
     chargeableAttendance === 0 &&
@@ -199,7 +203,6 @@ export function calculateStudentMonthlyBilling(
       ? roundMoney(Math.min(monthlyFee, policy.fullAbsenceFixedFee))
       : 0;
   }
-  const totalPaid = roundMoney(currentTotalPaid ?? existingRecord?.totalPaid ?? 0);
   const remainingBalance = roundMoney(Math.max(0, totalDue - totalPaid));
 
   return {

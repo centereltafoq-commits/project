@@ -1,4 +1,5 @@
 import { formatCurrency } from '@/lib/formatters';
+import { escapeHtml } from '../html-escape.util';
 import { ReportPrintContext, ReportTemplateResult } from './report-print-types';
 import {
   renderHeaderBanner,
@@ -24,12 +25,11 @@ export function renderFinancialSummaryReport(ctx: ReportPrintContext): ReportTem
 
     const sectionsHtml = Array.from(sectionsMap.entries())
       .map(([sectionName, items]) => {
-        const subtotal = items.reduce((sum, item) => sum + Number(item.amount ?? 0), 0);
         return `
           <div style="margin-bottom: 16px; border: 1px solid #cbd5e1; border-radius: 8px; overflow: hidden;">
             <div style="background: #f1f5f9; padding: 8px 12px; font-weight: 800; font-size: 13px; color: #0f172a; display: flex; justify-content: space-between;">
-              <span>${sectionName}</span>
-              <span>المجموع: ${formatCurrency(subtotal, currencySymbol)}</span>
+              <span>${escapeHtml(sectionName)}</span>
+              <span style="font-size: 11px; font-weight: 600; color: #475569;">${items.length} بنود</span>
             </div>
             <table>
               <thead>
@@ -46,9 +46,9 @@ export function renderFinancialSummaryReport(ctx: ReportPrintContext): ReportTem
                     (it, idx) => `
                   <tr>
                     <td style="width: 35px; text-align: center;">${idx + 1}</td>
-                    <td style="font-weight: 600;">${it.lineItemAr || it.title || 'بند مالي'}</td>
-                    <td style="font-weight: bold; text-align: left; color: #0f172a;">${formatCurrency(it.amount, currencySymbol)}</td>
-                    <td style="font-size: 11px; color: #475569;">${it.notes || it.description || '—'}</td>
+                    <td style="font-weight: 600;">${escapeHtml(it.lineItemAr || it.title || 'بند مالي')}</td>
+                    <td style="font-weight: bold; text-align: left; color: ${Number(it.amount ?? 0) < 0 ? '#b91c1c' : '#0f172a'};">${escapeHtml(formatCurrency(it.amount, currencySymbol))}</td>
+                    <td style="font-size: 11px; color: #475569;">${escapeHtml(it.notes || it.description || '—')}</td>
                   </tr>
                 `,
                   )
@@ -83,7 +83,7 @@ export function renderFinancialSummaryReport(ctx: ReportPrintContext): ReportTem
                 (kpi, idx) => `
               <tr>
                 <td style="width: 35px; text-align: center;">${idx + 1}</td>
-                <td style="font-weight: 700; color: #0f172a;">${kpi.label}</td>
+                <td style="font-weight: 700; color: #0f172a;">${escapeHtml(kpi.label)}</td>
                 <td style="font-weight: 800; text-align: left; font-size: 13px; color: ${
                   kpi.tone === 'danger'
                     ? '#b91c1c'
@@ -93,7 +93,7 @@ export function renderFinancialSummaryReport(ctx: ReportPrintContext): ReportTem
                         ? '#d97706'
                         : '#1e3a8a'
                 };">
-                  ${kpi.format === 'currency' ? formatCurrency(kpi.value, currencySymbol) : kpi.format === 'percent' ? `${kpi.value}%` : kpi.value}
+                  ${escapeHtml(kpi.format === 'currency' ? formatCurrency(kpi.value, currencySymbol) : kpi.format === 'percent' ? `${kpi.value}%` : kpi.value)}
                 </td>
                 <td style="font-size: 11px; color: #475569;">
                   ${

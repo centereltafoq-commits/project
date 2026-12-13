@@ -231,4 +231,246 @@ describe('buildAssistantMonthsOverview', () => {
     });
     expect(linked.totalDues).toBe(180);
   });
+
+  it('recomputes stale stored dues for FIXED_PER_STUDENT and PER_ATTENDING_STUDENT when student or attendance counts change', () => {
+    const fixedPerStudent = computeAssistantMonthlyBreakdown({
+      yearMonth: '2026-11',
+      assistant: {
+        calculationMethod: AssistantCalculationMethod.FIXED_PER_STUDENT,
+        rateValue: '10',
+      },
+      linkedGroups: [
+        {
+          linkId: 'link-1',
+          groupId: 'grp-1',
+          groupCode: 'G-1',
+          groupName: 'كيمياء',
+          subject: 'كيمياء',
+          gradeLevel: '3ث',
+          teacherName: 'أ. علي',
+          monthlySessionsCount: 4,
+          monthlyPrice: '200',
+          calculatedSessionPrice: '50.00',
+          isActive: true,
+          overrideCalculationMethod: null,
+          overrideRateValue: null,
+          activeStudentsCount: 25,
+        },
+      ],
+      storedDues: [
+        {
+          id: 'ad-1',
+          yearMonth: '2026-11',
+          groupId: 'grp-1',
+          groupName: 'كيمياء',
+          calculationMethod: AssistantCalculationMethod.FIXED_PER_STUDENT,
+          sessionsCount: 2,
+          studentsCount: 20, // Stale count!
+          amount: '200.00',
+          calculationBreakdown: null,
+          isLocked: false,
+        },
+      ],
+      storedMonthlyRecord: null,
+      payouts: [],
+      sessionCounts: [{ groupId: 'grp-1', executedCount: 2, executedMinutes: 240 }],
+      attendanceCounts: [{ groupId: 'grp-1', presentEntries: 40 }],
+    });
+
+    expect(fixedPerStudent.groupDues[0]).toMatchObject({
+      studentsCount: 25,
+      amount: 250,
+    });
+
+    const perAttending = computeAssistantMonthlyBreakdown({
+      yearMonth: '2026-11',
+      assistant: {
+        calculationMethod: AssistantCalculationMethod.PER_ATTENDING_STUDENT,
+        rateValue: '5',
+      },
+      linkedGroups: [
+        {
+          linkId: 'link-1',
+          groupId: 'grp-1',
+          groupCode: 'G-1',
+          groupName: 'كيمياء',
+          subject: 'كيمياء',
+          gradeLevel: '3ث',
+          teacherName: 'أ. علي',
+          monthlySessionsCount: 4,
+          monthlyPrice: '200',
+          calculatedSessionPrice: '50.00',
+          isActive: true,
+          overrideCalculationMethod: null,
+          overrideRateValue: null,
+          activeStudentsCount: 25,
+        },
+      ],
+      storedDues: [
+        {
+          id: 'ad-2',
+          yearMonth: '2026-11',
+          groupId: 'grp-1',
+          groupName: 'كيمياء',
+          calculationMethod: AssistantCalculationMethod.PER_ATTENDING_STUDENT,
+          sessionsCount: 2,
+          studentsCount: 30, // Stale attendance count!
+          amount: '150.00',
+          calculationBreakdown: null,
+          isLocked: false,
+        },
+      ],
+      storedMonthlyRecord: null,
+      payouts: [],
+      sessionCounts: [{ groupId: 'grp-1', executedCount: 2, executedMinutes: 240 }],
+      attendanceCounts: [{ groupId: 'grp-1', presentEntries: 42 }],
+    });
+
+    expect(perAttending.groupDues[0]).toMatchObject({
+      studentsCount: 42,
+      amount: 210,
+    });
+  });
+
+  it('does not double-add linked group dues on top of a locked manual global override', () => {
+    const breakdown = computeAssistantMonthlyBreakdown({
+      yearMonth: '2026-11',
+      assistant: {
+        calculationMethod: AssistantCalculationMethod.FIXED_PER_SESSION,
+        rateValue: '50',
+      },
+      linkedGroups: [
+        {
+          linkId: 'link-1',
+          groupId: 'grp-1',
+          groupCode: 'G-1',
+          groupName: 'رياضيات',
+          subject: 'رياضيات',
+          gradeLevel: '3ث',
+          teacherName: 'أ. حسن',
+          monthlySessionsCount: 4,
+          monthlyPrice: '200',
+          calculatedSessionPrice: '50.00',
+          isActive: true,
+          overrideCalculationMethod: null,
+          overrideRateValue: null,
+          activeStudentsCount: 20,
+        },
+      ],
+      storedDues: [
+        {
+          id: 'ad-global',
+          yearMonth: '2026-11',
+          groupId: null,
+          groupName: null,
+          calculationMethod: AssistantCalculationMethod.DYNAMIC_MONTHLY,
+          sessionsCount: 0,
+          studentsCount: 0,
+          amount: '1500.00',
+          calculationBreakdown: 'راتب شهري محدد (1500 ج.م)',
+          isLocked: true,
+        },
+      ],
+      storedMonthlyRecord: null,
+      payouts: [],
+      sessionCounts: [{ groupId: 'grp-1', executedCount: 4, executedMinutes: 480 }],
+      attendanceCounts: [],
+    });
+
+    expect(breakdown.groupDues).toHaveLength(0);
+    expect(breakdown.baseGlobalDue).toBe(1500);
+    expect(breakdown.totalDues).toBe(1500);
+  });
+
+  it('recomputes stale stored dues for SESSION_COMMISSION_PERCENT when groupCollectedRevenue changes without session count changing', () => {
+    const breakdown = computeAssistantMonthlyBreakdown({
+      yearMonth: '2026-12',
+      assistant: {
+        calculationMethod: AssistantCalculationMethod.SESSION_COMMISSION_PERCENT,
+        rateValue: '10',
+      },
+      linkedGroups: [
+        {
+          linkId: 'link-1',
+          groupId: 'grp-1',
+          groupCode: 'G-1',
+          groupName: 'فيزياء 3ث',
+          subject: 'فيزياء',
+          gradeLevel: '3ث',
+          teacherName: 'أ. علي',
+          monthlySessionsCount: 4,
+          monthlyPrice: '300',
+          calculatedSessionPrice: '75.00',
+          isActive: true,
+          overrideCalculationMethod: null,
+          overrideRateValue: null,
+          activeStudentsCount: 20,
+        },
+      ],
+      storedDues: [
+        {
+          id: 'ad-comm',
+          yearMonth: '2026-12',
+          groupId: 'grp-1',
+          groupName: 'فيزياء 3ث',
+          calculationMethod: AssistantCalculationMethod.SESSION_COMMISSION_PERCENT,
+          sessionsCount: 2,
+          studentsCount: 0,
+          amount: '30.00', // Stale 10% of 300!
+          calculationBreakdown: null,
+          isLocked: false,
+        },
+      ],
+      storedMonthlyRecord: null,
+      payouts: [],
+      sessionCounts: [{ groupId: 'grp-1', executedCount: 2, executedMinutes: 240 }],
+      attendanceCounts: [],
+      groupCollectedRevenue: [{ groupId: 'grp-1', collectedSum: '900.00' }],
+    });
+
+    expect(breakdown.groupDues[0]).toMatchObject({
+      amount: 90,
+    });
+    expect(breakdown.totalDues).toBe(90);
+  });
+
+  it('uses per-month historical groupEnrolledStudents for FIXED_PER_STUDENT instead of live today activeStudentsCount', () => {
+    const breakdown = computeAssistantMonthlyBreakdown({
+      yearMonth: '2026-09',
+      assistant: {
+        calculationMethod: AssistantCalculationMethod.FIXED_PER_STUDENT,
+        rateValue: '10',
+      },
+      linkedGroups: [
+        {
+          linkId: 'link-1',
+          groupId: 'grp-1',
+          groupCode: 'G-1',
+          groupName: 'فيزياء 3ث',
+          subject: 'فيزياء',
+          gradeLevel: '3ث',
+          teacherName: 'أ. علي',
+          monthlySessionsCount: 4,
+          monthlyPrice: '200',
+          calculatedSessionPrice: '50.00',
+          isActive: true,
+          overrideCalculationMethod: null,
+          overrideRateValue: null,
+          activeStudentsCount: 35, // Today's live count!
+        },
+      ],
+      storedDues: [],
+      storedMonthlyRecord: null,
+      payouts: [],
+      sessionCounts: [],
+      attendanceCounts: [],
+      groupEnrolledStudents: [{ groupId: 'grp-1', enrolledStudentsCount: 12 }], // Sept historical count!
+    } as any);
+
+    expect(breakdown.groupDues[0]).toMatchObject({
+      studentsCount: 12,
+      amount: 120,
+    });
+    expect(breakdown.totalDues).toBe(120);
+  });
 });

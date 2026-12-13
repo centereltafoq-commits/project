@@ -1,4 +1,5 @@
 import { formatCurrency, formatDateAr } from '@/lib/formatters';
+import { escapeHtml, formatPaymentMethodAr } from '../html-escape.util';
 import { ReportPrintContext, ReportTemplateResult } from './report-print-types';
 import {
   renderHeaderBanner,
@@ -19,20 +20,20 @@ export function renderExpensesReport(ctx: ReportPrintContext): ReportTemplateRes
             return `
         <tr>
           <td style="width: 35px; text-align: center;">${idx + 1}</td>
-          <td style="font-size: 11px; text-align: center;">${dateDisplay}</td>
+          <td style="font-size: 11px; text-align: center;">${escapeHtml(dateDisplay)}</td>
           <td style="font-weight: 700; color: #1e3a8a;">
             <span style="background: #eff6ff; padding: 2px 8px; border-radius: 4px; border: 1px solid #bfdbfe;">
-              ${r.categoryAr || r.category || 'نثريات وتشغيل'}
+              ${escapeHtml(r.categoryAr || r.category || 'نثريات وتشغيل')}
             </span>
           </td>
-          <td style="font-size: 11px; color: #0f172a; font-weight: 600;">${r.title || r.description || '—'}</td>
-          <td style="font-weight: 800; text-align: left; color: #b91c1c; font-size: 12px;">${formatCurrency(amount, currencySymbol)}</td>
+          <td style="font-size: 11px; color: #0f172a; font-weight: 600;">${escapeHtml(r.title || r.description || '—')}</td>
+          <td style="font-weight: 800; text-align: left; color: #b91c1c; font-size: 12px;">${escapeHtml(formatCurrency(amount, currencySymbol))}</td>
           <td style="text-align: center; font-size: 11px;">
             <span style="background: #f1f5f9; padding: 2px 6px; border-radius: 4px; border: 1px solid #cbd5e1;">
-              ${r.paymentMethodAr || r.paymentMethod || 'نقدي'}
+              ${escapeHtml(r.paymentMethodAr || formatPaymentMethodAr(r.paymentMethod))}
             </span>
           </td>
-          <td style="font-size: 11px; color: #475569;">${r.recordedByName || 'المسؤول الإداري'}</td>
+          <td style="font-size: 11px; color: #475569;">${escapeHtml(r.recordedByName || 'المسؤول الإداري')}</td>
         </tr>
       `;
           })

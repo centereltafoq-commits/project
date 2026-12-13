@@ -279,10 +279,17 @@ export class SettingsService {
     message: string;
   }> {
     const { actorUserId, actorName } = this.extractActorInfo(actor);
-    const expectedPin =
+    const expectedPin = (
       this.configService.get<string>('annualResetPin') ||
       process.env.ANNUAL_RESET_PIN ||
-      '123456';
+      ''
+    ).trim();
+
+    if (!expectedPin) {
+      throw new ForbiddenException(
+        'رمز أمان التصفير السنوي (ANNUAL_RESET_PIN) غير مُهيأ على الخادم. يرجى ضبطه في متغيرات البيئة قبل المتابعة.',
+      );
+    }
 
     const isPinValid = this.verifyPinTimingSafe(dto.pin, expectedPin);
     if (!isPinValid) {

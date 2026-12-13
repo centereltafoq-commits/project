@@ -7,6 +7,7 @@ import {
   classrooms,
   enrollments,
   financialPolicies,
+  groupMonthlyPricings,
   groups,
   groupTeachers,
   paymentAllocations,
@@ -45,6 +46,7 @@ export class TeachersProfileRepository {
           name: groups.name,
           subject: groups.subject,
           gradeLevel: groups.gradeLevel,
+          primaryTeacherId: groups.primaryTeacherId,
           monthlySessionsCount: groups.monthlySessionsCount,
           monthlyPrice: groups.monthlyPrice,
           calculatedSessionPrice: groups.calculatedSessionPrice,
@@ -82,6 +84,7 @@ export class TeachersProfileRepository {
           teacherAmount: teacherDues.teacherAmount,
           centerAmount: teacherDues.centerAmount,
           calculationBreakdown: teacherDues.calculationBreakdown,
+          settlementPolicy: teacherDues.settlementPolicy,
           isLocked: teacherDues.isLocked,
         })
         .from(teacherDues)
@@ -118,7 +121,12 @@ export class TeachersProfileRepository {
     const assignedGroups = Array.from(dedupGroupsMap.values());
     const groupIds = assignedGroups.map((g) => g.id);
 
-    const [allGroupSessions, allAttendanceCountsBySession, allGroupStudentPayments] =
+    const [
+      allGroupSessions,
+      allAttendanceCountsBySession,
+      allGroupStudentPayments,
+      allGroupMonthlyPricings,
+    ] =
       groupIds.length > 0
         ? await Promise.all([
             this.db
@@ -153,8 +161,12 @@ export class TeachersProfileRepository {
               .select({
                 groupId: paymentAllocations.groupId,
                 yearMonth: paymentAllocations.yearMonth,
+                teacherId: paymentAllocations.teacherId,
                 studentId: payments.studentId,
+                sessionRate: paymentAllocations.sessionRate,
                 paidSum: sql<string>`COALESCE(SUM(${paymentAllocations.allocatedAmount}), 0)`,
+                teacherAmountSum: sql<string>`COALESCE(SUM(${paymentAllocations.teacherAmount}), 0)`,
+                unpricedGross: sql<string>`COALESCE(SUM(${paymentAllocations.allocatedAmount}) FILTER (WHERE ${paymentAllocations.teacherAmount} IS NULL), 0)`,
               })
               .from(paymentAllocations)
               .innerJoin(payments, eq(payments.id, paymentAllocations.paymentId))
@@ -162,10 +174,16 @@ export class TeachersProfileRepository {
               .groupBy(
                 paymentAllocations.groupId,
                 paymentAllocations.yearMonth,
+                paymentAllocations.teacherId,
                 payments.studentId,
+                paymentAllocations.sessionRate,
               ),
+            this.db
+              .select()
+              .from(groupMonthlyPricings)
+              .where(inArray(groupMonthlyPricings.groupId, groupIds)),
           ])
-        : [[], [], []];
+        : [[], [], [], []];
 
     const storedDues = allStoredDues.filter((d) => d.yearMonth === yearMonth);
     const storedMonthlyRecord =
@@ -185,6 +203,7 @@ export class TeachersProfileRepository {
     );
 
     return {
+      teacherId,
       assignedGroups,
       availability,
       storedDues,
@@ -197,6 +216,7 @@ export class TeachersProfileRepository {
       allGroupSessions,
       allAttendanceCountsBySession,
       allGroupStudentPayments,
+      allGroupMonthlyPricings,
       partialPaymentSplitPriority,
     };
   }

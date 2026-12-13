@@ -19,6 +19,13 @@ export interface StudentGroupMonthlyBreakdown {
   allocatedTeacherAmount?: number;
   remaining: number;
   isClosed: boolean;
+  effectiveMonthPolicy?: {
+    monthlyPrice: number;
+    revenueSplitMethod: string;
+    teacherSharePerStudent: number;
+    centerSharePerStudent: number;
+    teacherPercentage: number;
+  };
 }
 
 function round2(value: number): number {
@@ -35,6 +42,17 @@ export type StudentMonthlySliceBundle = Pick<
   | 'groupSessionsInMonth'
 > & {
   monthExplicitBillings?: Array<{ groupId: string; yearMonth: string; amount: string }>;
+  monthGroupPricings?: Array<{
+    groupId: string;
+    yearMonth: string;
+    monthlyPrice: string;
+    monthlySessionsCount: number;
+    calculatedSessionPrice: string;
+    revenueSplitMethod?: string;
+    teacherSharePerStudent?: string;
+    centerSharePerStudent?: string;
+    teacherPercentage?: string;
+  }>;
 };
 
 export function computeStudentMonthlyBreakdown(
@@ -49,6 +67,9 @@ export function computeStudentMonthlyBreakdown(
   const storedByGroup = new Map(bundle.monthlyRecords.map((r) => [r.groupId, r]));
   const explicitBillingByGroup = new Map(
     (bundle.monthExplicitBillings ?? []).map((b) => [b.groupId, Number(b.amount || 0)]),
+  );
+  const groupMonthlyPricingByGroup = new Map(
+    (bundle.monthGroupPricings ?? []).map((p) => [p.groupId, p]),
   );
   const allocatedByGroup = new Map<string, number>();
   const teacherShareByGroup = new Map<string, number>();
@@ -74,13 +95,18 @@ export function computeStudentMonthlyBreakdown(
       (e.startDate <= monthEnd && (!e.endDate || e.endDate >= monthStart)),
   );
 
+  const statusRank = (status: string): number => {
+    if (status === EnrollmentStatus.ACTIVE) return 3;
+    if (status === EnrollmentStatus.COMPLETED) return 2;
+    return 1;
+  };
   const uniqueGroups = new Map<string, (typeof bundle.studentEnrollments)[number]>();
   for (const enr of relevantEnrollments) {
     const prev = uniqueGroups.get(enr.groupId);
     if (
       !prev ||
-      prev.status === EnrollmentStatus.CANCELLED ||
-      prev.status === EnrollmentStatus.PAUSED
+      statusRank(enr.status) > statusRank(prev.status) ||
+      (statusRank(enr.status) === statusRank(prev.status) && enr.startDate > prev.startDate)
     ) {
       uniqueGroups.set(enr.groupId, enr);
     }
@@ -117,7 +143,11 @@ export function computeStudentMonthlyBreakdown(
     );
     const groupAtt = bundle.monthAttendance.filter((a) => a.groupId === groupId);
     const currentPaid = allocatedByGroup.get(groupId) ?? 0;
-
+    const rawMonthPricing = groupMonthlyPricingByGroup.get(groupId);
+    const applyMonthPricing =
+      rawMonthPricing && !(enr as { hasCustomPricing?: boolean }).hasCustomPricing
+        ? rawMonthPricing
+        : undefined;
 
     const calc = calculateStudentMonthlyBilling({
       yearMonth,
@@ -125,9 +155,15 @@ export function computeStudentMonthlyBreakdown(
         startDate: enr.startDate,
         endDate: enr.endDate,
         status: enr.status,
-        agreedMonthlyPrice: Number(enr.agreedMonthlyPrice || 0),
-        agreedSessionsCount: Number(enr.agreedSessionsCount || 0),
-        agreedSessionPrice: Number(enr.agreedSessionPrice || 0),
+        agreedMonthlyPrice: applyMonthPricing
+          ? Number(applyMonthPricing.monthlyPrice || 0)
+          : Number(enr.agreedMonthlyPrice || 0),
+        agreedSessionsCount: applyMonthPricing
+          ? Number(applyMonthPricing.monthlySessionsCount || 1)
+          : Number(enr.agreedSessionsCount || 0),
+        agreedSessionPrice: applyMonthPricing
+          ? Number(applyMonthPricing.calculatedSessionPrice || 0)
+          : Number(enr.agreedSessionPrice || 0),
       },
       policy: {
         fullMonthAbsencePolicy:
@@ -154,6 +190,17 @@ export function computeStudentMonthlyBreakdown(
       allocatedTeacherAmount: teacherShareByGroup.get(groupId) ?? 0,
       remaining: calc.remainingBalance,
       isClosed: false,
+      ...(rawMonthPricing?.revenueSplitMethod
+        ? {
+            effectiveMonthPolicy: {
+              monthlyPrice: Number(rawMonthPricing.monthlyPrice || 0),
+              revenueSplitMethod: rawMonthPricing.revenueSplitMethod,
+              teacherSharePerStudent: Number(rawMonthPricing.teacherSharePerStudent || 0),
+              centerSharePerStudent: Number(rawMonthPricing.centerSharePerStudent || 0),
+              teacherPercentage: Number(rawMonthPricing.teacherPercentage || 0),
+            },
+          }
+        : {}),
     });
   }
 

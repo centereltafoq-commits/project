@@ -1,4 +1,4 @@
-import { ConflictException, Injectable } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable } from '@nestjs/common';
 import { PERMISSIONS, SystemRole } from '@edu-center/shared';
 import { AuthenticatedUser } from '../../common/decorators/current-user.decorator';
 import { CacheService } from '../../common/cache/cache.module';
@@ -187,7 +187,17 @@ export class MonthlySettlementService {
         );
       }
       await this.recalculateMonthInTransaction(yearMonth, tx, false, true);
-      return this.writeRepo.lockMonthRecords(yearMonth, tx);
+      const locked = await this.writeRepo.lockMonthRecords(yearMonth, tx);
+      const totalLocked =
+        (locked.closedStudentRecords ?? 0) +
+        (locked.closedTeacherRecords ?? 0) +
+        (locked.closedAssistantRecords ?? 0);
+      if (totalLocked === 0) {
+        throw new BadRequestException(
+          `لا توجد سجلات مالية أو اشتراكات مسجلة في شهر (${yearMonth}) ليتم إغلاقها.`,
+        );
+      }
+      return locked;
     });
 
     await this.auditLogsService.record({

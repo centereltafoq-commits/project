@@ -29,6 +29,7 @@ import { GradeLevelsModule } from './modules/grade-levels/grade-levels.module';
 import { BackupsModule } from './modules/backups/backups.module';
 import { SettingsModule } from './modules/settings/settings.module';
 import { WhatsappModule } from './modules/whatsapp/whatsapp.module';
+import { ParentNotificationsModule } from './modules/parent-notifications/parent-notifications.module';
 
 @Controller('health')
 class HealthController {
@@ -76,6 +77,7 @@ class HealthController {
     BackupsModule,
     SettingsModule,
     WhatsappModule,
+    ParentNotificationsModule,
   ],
   controllers: [HealthController],
   providers: [

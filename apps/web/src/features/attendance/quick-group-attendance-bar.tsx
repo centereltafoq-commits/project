@@ -51,6 +51,7 @@ export function QuickGroupAttendanceBar({ lookups }: QuickGroupAttendanceBarProp
       queryClient.invalidateQueries({ queryKey: ['student-profile'] });
       queryClient.invalidateQueries({ queryKey: ['reports'] });
       queryClient.invalidateQueries({ queryKey: ['group-enrollments'] });
+      queryClient.invalidateQueries({ queryKey: ['group-sessions-summary'] });
       queryClient.invalidateQueries({ queryKey: ['groups'] });
 
       const seq = data?.sessionSequenceInMonth;

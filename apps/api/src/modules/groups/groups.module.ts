@@ -4,6 +4,8 @@ import { FinanceModule } from '../finance/finance.module';
 import { GroupsRepository } from './groups.repository';
 import { GroupsMutationRepository } from './groups-mutation.repository';
 import { EnrollmentsRepository } from './enrollments.repository';
+import { GroupMonthlyPricingRepository } from './group-monthly-pricing.repository';
+import { GroupMonthlyPricingService } from './group-monthly-pricing.service';
 import { GroupsService } from './groups.service';
 import { GroupsExcelService } from './groups-excel.service';
 import { GroupEnrollmentsExcelService } from './group-enrollments-excel.service';
@@ -17,6 +19,8 @@ import { GroupsController } from './groups.controller';
     GroupsRepository,
     GroupsMutationRepository,
     EnrollmentsRepository,
+    GroupMonthlyPricingRepository,
+    GroupMonthlyPricingService,
     GroupsService,
     GroupsExcelService,
     GroupEnrollmentsExcelService,
@@ -29,6 +33,8 @@ import { GroupsController } from './groups.controller';
     EnrollmentsService,
     GroupsRepository,
     EnrollmentsRepository,
+    GroupMonthlyPricingRepository,
+    GroupMonthlyPricingService,
   ],
 })
 export class GroupsModule {}

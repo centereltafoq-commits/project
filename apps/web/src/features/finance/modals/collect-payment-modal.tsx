@@ -68,6 +68,7 @@ interface StudentDuesPreviewResponse {
     totalPaid: number;
     allocatedTeacherAmount?: number;
     remaining: number;
+    effectiveMonthPolicy?: GroupPolicyPreviewSource;
   }>;
   monthsOverview?: Array<{
     yearMonth: string;
@@ -272,7 +273,8 @@ export function CollectPaymentModal({
     },
   });
 
-  const activeGroupPolicy = groupFromLookups ?? fetchedGroupDetail ?? null;
+  const activeGroupPolicy =
+    liveGroupDue?.effectiveMonthPolicy ?? groupFromLookups ?? fetchedGroupDetail ?? null;
   const alreadyPaidInGroup = liveGroupDue
     ? liveGroupDue.totalPaid
     : isSameInitialMonth && presetRecord && presetRecord.groupId === effectiveGroupId
@@ -311,6 +313,9 @@ export function CollectPaymentModal({
       queryClient.invalidateQueries({ queryKey: ['finance'] });
       queryClient.invalidateQueries({ queryKey: ['dashboard-summary'] });
       queryClient.invalidateQueries({ queryKey: ['student-profile'] });
+      queryClient.invalidateQueries({ queryKey: ['teacher-profile'] });
+      queryClient.invalidateQueries({ queryKey: ['assistant-profile'] });
+      queryClient.invalidateQueries({ queryKey: ['group-enrollments'] });
       queryClient.invalidateQueries({ queryKey: ['student-payment-dues-preview'] });
       queryClient.invalidateQueries({ queryKey: ['report-data'] });
       onOpenChange(false);

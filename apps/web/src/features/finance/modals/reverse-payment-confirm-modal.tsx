@@ -60,6 +60,9 @@ export function ReversePaymentConfirmModal({
       queryClient.invalidateQueries({ queryKey: ['finance'] });
       queryClient.invalidateQueries({ queryKey: ['dashboard-summary'] });
       queryClient.invalidateQueries({ queryKey: ['student-profile'] });
+      queryClient.invalidateQueries({ queryKey: ['teacher-profile'] });
+      queryClient.invalidateQueries({ queryKey: ['assistant-profile'] });
+      queryClient.invalidateQueries({ queryKey: ['group-enrollments'] });
       queryClient.invalidateQueries({ queryKey: ['student-payment-dues-preview'] });
       queryClient.invalidateQueries({ queryKey: ['report-data'] });
       queryClient.invalidateQueries({ queryKey: ['audit-logs'] });

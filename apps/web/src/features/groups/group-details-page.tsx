@@ -24,12 +24,19 @@ import {
 } from '@/design-system';
 import { useAuth } from '@/features/auth/auth-context';
 import { apiClient } from '@/lib/api-client';
-import { ARABIC_DAYS, formatCurrency, formatTimeRangeAr } from '@/lib/formatters';
+import {
+  ARABIC_DAYS,
+  formatCurrency,
+  formatTimeRangeAr,
+  getCurrentYearMonth,
+} from '@/lib/formatters';
 import { SPLIT_METHOD_LABELS } from '../teachers/teachers.types';
 import { DeleteGroupModal } from './delete-group-modal';
 import { GroupFormModal } from './group-form-modal';
 import { GroupEnrollmentsSection } from './group-enrollments-section';
+import { GroupMonthlyPricingSection } from './components/group-monthly-pricing-section';
 import { GroupRevenueSummaryCard } from './components/group-revenue-summary-card';
+import { GroupSessionsProgressCard } from './components/group-sessions-progress-card';
 import { FULL_ABSENCE_POLICY_LABELS, GroupDetailData } from './groups.types';
 
 export function GroupDetailsPage() {
@@ -44,6 +51,7 @@ export function GroupDetailsPage() {
   const canViewAssistants = hasPermission(PERMISSIONS.ASSISTANTS_VIEW);
   const [editOpen, setEditOpen] = React.useState(false);
   const [deleteOpen, setDeleteOpen] = React.useState(false);
+  const [selectedYearMonth, setSelectedYearMonth] = React.useState(getCurrentYearMonth);
 
   const { data: group, isLoading } = useQuery<GroupDetailData>({
     queryKey: ['group-detail', id],
@@ -146,6 +154,22 @@ export function GroupDetailsPage() {
 
       {canSeeSplit && <GroupRevenueSummaryCard group={group} />}
 
+      {canSeeSplit && (
+        <GroupMonthlyPricingSection
+          groupId={group.id}
+          selectedYearMonth={selectedYearMonth}
+          onSelectYearMonth={setSelectedYearMonth}
+          canManage={canManageGroups}
+        />
+      )}
+
+      <GroupSessionsProgressCard
+        groupId={group.id}
+        monthlySessionsCount={group.monthlySessionsCount}
+        yearMonth={selectedYearMonth}
+        onYearMonthChange={setSelectedYearMonth}
+      />
+
       <div className={`grid grid-cols-1 gap-4 ${canSeeSplit ? 'lg:grid-cols-3' : 'lg:grid-cols-2'}`}>
         <Card>
           <CardHeader>
@@ -242,7 +266,11 @@ export function GroupDetailsPage() {
         </Card>
       </div>
 
-      <GroupEnrollmentsSection group={group} />
+      <GroupEnrollmentsSection
+        group={group}
+        yearMonth={selectedYearMonth}
+        onYearMonthChange={setSelectedYearMonth}
+      />
 
       <GroupFormModal open={editOpen} onOpenChange={setEditOpen} group={group} />
       <DeleteGroupModal

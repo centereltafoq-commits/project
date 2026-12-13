@@ -53,6 +53,7 @@ export function CompleteGroupSessionButton({
       queryClient.invalidateQueries({ queryKey: ['student-profile'] });
       queryClient.invalidateQueries({ queryKey: ['reports'] });
       queryClient.invalidateQueries({ queryKey: ['group-enrollments'] });
+      queryClient.invalidateQueries({ queryKey: ['group-sessions-summary'] });
       queryClient.invalidateQueries({ queryKey: ['groups'] });
       if (
         typeof data?.sessionSequenceInMonth === 'number' &&

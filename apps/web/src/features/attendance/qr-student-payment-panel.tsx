@@ -47,6 +47,11 @@ const MONTH_STATUS_META = {
     cardClass: 'border-border bg-muted/30 text-muted-foreground',
     badgeVariant: 'neutral' as const,
   },
+  UPCOMING: {
+    label: 'شهر قادم',
+    cardClass: 'border-border bg-muted/25 text-muted-foreground',
+    badgeVariant: 'neutral' as const,
+  },
 };
 
 export function QrStudentPaymentPanel({
@@ -58,6 +63,7 @@ export function QrStudentPaymentPanel({
   onCheckIn,
 }: QrStudentPaymentPanelProps) {
   const { student, paymentGate, monthsOverview, todaySessions, canSeeAmounts } = lookup;
+  const currentYearMonth = lookup.todayDate.slice(0, 7);
   const oldestUnpaid = paymentGate.unpaidMonths[0];
   const isInactiveStudent = student.status !== 'ACTIVE';
   const inactiveStatusAr =
@@ -213,8 +219,13 @@ export function QrStudentPaymentPanel({
             ) : (
               <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 md:grid-cols-4">
                 {monthsOverview.slice(0, 12).map((m) => {
-                  const meta = MONTH_STATUS_META[m.paymentStatus];
-                  const isOverdue = m.remaining > 0.009;
+                  const isFutureMonth = m.yearMonth > currentYearMonth;
+                  const meta =
+                    isFutureMonth && m.paymentStatus !== 'PAID'
+                      ? MONTH_STATUS_META.UPCOMING
+                      : MONTH_STATUS_META[m.paymentStatus];
+                  const isOverdue = !isFutureMonth && m.remaining > 0.009;
+                  const hasFutureBalance = isFutureMonth && m.remaining > 0.009;
                   return (
                     <div
                       key={m.yearMonth}
@@ -226,7 +237,10 @@ export function QrStudentPaymentPanel({
                           <div className="font-mono text-[10px] opacity-75">{m.yearMonth}</div>
                         </div>
                         {m.paymentStatus === 'PAID' && <CheckCircle2 className="h-4 w-4 shrink-0" />}
-                        {(m.paymentStatus === 'UNPAID' || m.paymentStatus === 'PARTIAL') && (
+                        {isFutureMonth && m.paymentStatus !== 'PAID' && (
+                          <Clock className="h-4 w-4 shrink-0 opacity-70" />
+                        )}
+                        {!isFutureMonth && (m.paymentStatus === 'UNPAID' || m.paymentStatus === 'PARTIAL') && (
                           <XCircle className="h-4 w-4 shrink-0" />
                         )}
                       </div>
@@ -249,7 +263,21 @@ export function QrStudentPaymentPanel({
                             )}
                           </div>
                         )}
-                        {canSeeAmounts && !isOverdue && m.totalPaid > 0 && (
+                        {canSeeAmounts && hasFutureBalance && (
+                          <div className="flex items-center justify-between gap-1 pt-0.5 text-[11px] font-semibold">
+                            <span>المستحق: {formatCurrency(m.remaining)}</span>
+                            {canCollectPayment && (
+                              <button
+                                type="button"
+                                onClick={() => onCollectOverdue(m.yearMonth, m.remaining)}
+                                className="rounded bg-primary/15 px-1.5 py-0.5 text-[10px] font-bold text-primary hover:bg-primary/25"
+                              >
+                                دفع مبكر
+                              </button>
+                            )}
+                          </div>
+                        )}
+                        {canSeeAmounts && !isOverdue && !hasFutureBalance && m.totalPaid > 0 && (
                           <div className="text-[11px] font-bold">
                             دُفع: {formatCurrency(m.totalPaid)}
                           </div>

@@ -14,7 +14,7 @@ import {
   users,
 } from '../../../database/schemas';
 import { DailyLedgerQueryDto } from '../dto/daily-ledger.dto';
-import { getMonthDateBounds, parseMoney, roundMoney } from '../utils/money.util';
+import { getAccountingDate, getMonthDateBounds, parseMoney, roundMoney } from '../utils/money.util';
 
 export interface DailyLedgerEntry {
   id: string;
@@ -86,8 +86,7 @@ export class DailyLedgerRepository {
     const allowPayouts = canViewFullFinance || perms.includes(PERMISSIONS.FINANCE_PAYOUTS);
     const allowExpenses = canViewFullFinance || perms.includes(PERMISSIONS.FINANCE_EXPENSES);
 
-    const now = new Date();
-    const fallbackYearMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+    const fallbackYearMonth = getAccountingDate().slice(0, 7);
     const resolvedYearMonth =
       query.yearMonth || (query.date ? query.date.slice(0, 7) : fallbackYearMonth);
     // When filtering by a calendar date inside the active month, include ALL cash moved on that day (including prior-month arrears)
@@ -341,24 +340,27 @@ export class DailyLedgerRepository {
 
     for (const entry of allEntries) {
       const day = ensureDay(entry.date);
-      day.totalTransactionsCount += 1;
+      const isPositiveMovement = entry.amount > 0;
+      if (isPositiveMovement) {
+        day.totalTransactionsCount += 1;
+      }
       if (entry.type === 'PAYMENT') {
-        day.paymentsCount += 1;
+        if (isPositiveMovement) day.paymentsCount += 1;
         day.paymentsTotal = roundMoney(day.paymentsTotal + entry.amount);
       } else if (entry.type === 'TEACHER_PAYOUT') {
-        day.teacherPayoutsCount += 1;
+        if (isPositiveMovement) day.teacherPayoutsCount += 1;
         day.teacherPayoutsTotal = roundMoney(day.teacherPayoutsTotal + entry.amount);
       } else if (entry.type === 'ASSISTANT_PAYOUT') {
-        day.assistantPayoutsCount += 1;
+        if (isPositiveMovement) day.assistantPayoutsCount += 1;
         day.assistantPayoutsTotal = roundMoney(day.assistantPayoutsTotal + entry.amount);
       } else if (entry.type === 'EXPENSE') {
-        day.expensesCount += 1;
+        if (isPositiveMovement) day.expensesCount += 1;
         day.expensesTotal = roundMoney(day.expensesTotal + entry.amount);
       }
-      if (entry.direction === 'INFLOW') {
-        day.totalInflow = roundMoney(day.totalInflow + Math.abs(entry.amount));
+      if (entry.type === 'PAYMENT') {
+        day.totalInflow = roundMoney(day.totalInflow + entry.amount);
       } else {
-        day.totalOutflow = roundMoney(day.totalOutflow + Math.abs(entry.amount));
+        day.totalOutflow = roundMoney(day.totalOutflow + entry.amount);
       }
       day.netCashFlow = roundMoney(day.totalInflow - day.totalOutflow);
     }
@@ -432,23 +434,24 @@ export class DailyLedgerRepository {
     };
 
     for (const entry of entries) {
+      const isPositiveMovement = entry.amount > 0;
       if (entry.type === 'PAYMENT') {
-        s.paymentsCount += 1;
+        if (isPositiveMovement) s.paymentsCount += 1;
         s.paymentsTotal = roundMoney(s.paymentsTotal + entry.amount);
       } else if (entry.type === 'TEACHER_PAYOUT') {
-        s.teacherPayoutsCount += 1;
+        if (isPositiveMovement) s.teacherPayoutsCount += 1;
         s.teacherPayoutsTotal = roundMoney(s.teacherPayoutsTotal + entry.amount);
       } else if (entry.type === 'ASSISTANT_PAYOUT') {
-        s.assistantPayoutsCount += 1;
+        if (isPositiveMovement) s.assistantPayoutsCount += 1;
         s.assistantPayoutsTotal = roundMoney(s.assistantPayoutsTotal + entry.amount);
       } else if (entry.type === 'EXPENSE') {
-        s.expensesCount += 1;
+        if (isPositiveMovement) s.expensesCount += 1;
         s.expensesTotal = roundMoney(s.expensesTotal + entry.amount);
       }
-      if (entry.direction === 'INFLOW') {
-        s.totalInflow = roundMoney(s.totalInflow + Math.abs(entry.amount));
+      if (entry.type === 'PAYMENT') {
+        s.totalInflow = roundMoney(s.totalInflow + entry.amount);
       } else {
-        s.totalOutflow = roundMoney(s.totalOutflow + Math.abs(entry.amount));
+        s.totalOutflow = roundMoney(s.totalOutflow + entry.amount);
       }
     }
 

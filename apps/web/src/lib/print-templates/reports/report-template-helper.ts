@@ -1,16 +1,29 @@
 import { formatCurrency } from '@/lib/formatters';
+import { escapeHtml, sanitizePrintUrl } from '../html-escape.util';
 import { ReportPrintContext } from './report-print-types';
 
 export function renderHeaderBanner(
   ctx: ReportPrintContext,
   options?: { customSubtitle?: string; docCode?: string },
 ): string {
-  const centerName = ctx.settings.centerName || 'سنتر النخبة التعليمي';
-  const logo = ctx.settings.logoUrl
-    ? `<img src="${ctx.settings.logoUrl}" alt="${centerName}" class="center-logo" />`
+  const centerName = escapeHtml(ctx.settings.centerName || 'سنتر النخبة التعليمي');
+  const safeLogoUrl = sanitizePrintUrl(ctx.settings.logoUrl);
+  const logo = safeLogoUrl
+    ? `<img src="${safeLogoUrl}" alt="${centerName}" class="center-logo" />`
     : '';
   const now = new Date();
-  const printDate = `${now.toLocaleDateString('ar-EG')} - ${now.toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' })}`;
+  const printDate = escapeHtml(
+    `${now.toLocaleDateString('ar-EG')} - ${now.toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' })}`,
+  );
+  const subtitle = escapeHtml(
+    options?.customSubtitle ||
+      ctx.settings.centerSubtitle ||
+      'نظام الإدارة الأكاديمي والمحاسبي المتكامل',
+  );
+  const academicYear = ctx.settings.academicYear
+    ? ` • العام الدراسي: ${escapeHtml(ctx.settings.academicYear)}`
+    : '';
+  const phone = ctx.settings.phone ? ` • هاتف: ${escapeHtml(ctx.settings.phone)}` : '';
 
   return `
     <div class="header-banner">
@@ -19,21 +32,19 @@ export function renderHeaderBanner(
         <div>
           <h1 class="center-title">${centerName}</h1>
           <p class="center-subtitle">
-            ${options?.customSubtitle || ctx.settings.centerSubtitle || 'نظام الإدارة الأكاديمي والمحاسبي المتكامل'}
-            ${ctx.settings.academicYear ? ` • العام الدراسي: ${ctx.settings.academicYear}` : ''}
-            ${ctx.settings.phone ? ` • هاتف: ${ctx.settings.phone}` : ''}
+            ${subtitle}${academicYear}${phone}
           </p>
         </div>
       </div>
 
       <div class="meta-box">
         <div style="font-size: 14px; font-weight: 800; color: #0f172a; margin-bottom: 2px;">
-          ${ctx.title}
+          ${escapeHtml(ctx.title)}
         </div>
-        ${ctx.yearMonth ? `<div>الشهر المالي / الأكاديمي: <strong>${ctx.yearMonth}</strong></div>` : ''}
-        ${ctx.filterSummary ? `<div>معايير التصفية: <strong>${ctx.filterSummary}</strong></div>` : ''}
+        ${ctx.yearMonth ? `<div>الشهر المالي / الأكاديمي: <strong>${escapeHtml(ctx.yearMonth)}</strong></div>` : ''}
+        ${ctx.filterSummary ? `<div>معايير التصفية: <strong>${escapeHtml(ctx.filterSummary)}</strong></div>` : ''}
         <div>تاريخ ووقت الطباعة: <strong>${printDate}</strong></div>
-        ${options?.docCode ? `<div>كود المستند: <strong style="font-family: monospace;">${options.docCode}</strong></div>` : ''}
+        ${options?.docCode ? `<div>كود المستند: <strong style="font-family: monospace;">${escapeHtml(options.docCode)}</strong></div>` : ''}
       </div>
     </div>
   `;
@@ -53,8 +64,8 @@ export function renderKpisGrid(ctx: ReportPrintContext): string {
       }
       return `
         <div class="kpi-card">
-          <div class="kpi-label">${kpi.label}</div>
-          <div class="kpi-val">${displayVal}</div>
+          <div class="kpi-label">${escapeHtml(kpi.label)}</div>
+          <div class="kpi-val">${escapeHtml(displayVal)}</div>
         </div>
       `;
     })
@@ -66,7 +77,7 @@ export function renderKpisGrid(ctx: ReportPrintContext): string {
 export function renderOfficialFooter(note?: string): string {
   return `
     <div class="official-footer">
-      ${note || 'تم استخراج هذا التقرير آلياً عبر نظام إدارة المراكز التعليمية'}
+      ${escapeHtml(note || 'تم استخراج هذا التقرير آلياً عبر نظام إدارة المراكز التعليمية')}
     </div>
   `;
 }

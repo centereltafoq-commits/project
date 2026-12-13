@@ -73,7 +73,7 @@ export class AttendanceRepository {
         })
         .from(students)
         .orderBy(asc(students.fullName))
-        .limit(500),
+        .limit(5000),
     ]);
 
     return {
@@ -381,6 +381,7 @@ export class AttendanceRepository {
         primaryTeacherId: groups.primaryTeacherId,
         defaultClassroomId: groups.defaultClassroomId,
         scheduleSlots: groups.scheduleSlots,
+        createdAt: groups.createdAt,
       })
       .from(groups)
       .where(and(...conditions));

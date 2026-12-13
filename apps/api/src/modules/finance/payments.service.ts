@@ -4,6 +4,7 @@ import { AuthenticatedUser } from '../../common/decorators/current-user.decorato
 import { CacheService } from '../../common/cache/cache.module';
 import { createPaginatedResult } from '../../common/utils/pagination.util';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
+import { ParentNotificationsService } from '../parent-notifications/parent-notifications.service';
 import {
   BatchGroupPaymentDto,
   CreatePaymentDto,
@@ -25,6 +26,7 @@ export class PaymentsService {
     private readonly auditLogsService: AuditLogsService,
     private readonly cache: CacheService,
     @Optional() private readonly groupCollectionRepo?: GroupCollectionRepository,
+    @Optional() private readonly parentNotifications?: ParentNotificationsService,
   ) {}
 
   async list(query: PaymentsQueryDto) {
@@ -98,6 +100,15 @@ export class PaymentsService {
 
     await this.invalidateFinanceReadCaches();
 
+    void this.parentNotifications?.notifyPaymentReceipt({
+      paymentId: created.id,
+      receiptNumber: created.receiptNumber,
+      studentId: created.studentId,
+      studentName: created.studentName,
+      yearMonth: created.yearMonth,
+      amount: Number(created.amount),
+    });
+
     return {
       ...created,
       receivedByName: actor.fullName,
@@ -154,6 +165,17 @@ export class PaymentsService {
     }
 
     await this.invalidateFinanceReadCaches();
+
+    for (const receipt of batchResult.receipts) {
+      void this.parentNotifications?.notifyPaymentReceipt({
+        paymentId: receipt.id,
+        receiptNumber: receipt.receiptNumber,
+        studentId: receipt.studentId,
+        studentName: receipt.studentName,
+        yearMonth: receipt.yearMonth,
+        amount: Number(receipt.amount),
+      });
+    }
 
     const totalCollected = roundMoney(
       batchResult.receipts.reduce((sum, r) => sum + r.amount, 0),

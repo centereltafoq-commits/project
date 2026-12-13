@@ -501,4 +501,148 @@ describe('EnrollmentsService - Monthly Payment & Attendance Summary', () => {
     );
     expect(mockEnrollmentsRepo.hardDeleteEnrollmentTx).not.toHaveBeenCalled();
   });
+
+  it('resets custom enrollment pricing back to group defaults while protecting prior paid months', async () => {
+    const mockSettlement = { recalculateMonth: vi.fn().mockResolvedValue(undefined) };
+    const mockCache = { invalidatePrefix: vi.fn().mockResolvedValue(undefined) };
+    mockGroupsRepo.findDetailById.mockResolvedValue({
+      id: 'grp-1',
+      name: 'انجليزي 3ع',
+      monthlyPrice: '240.00',
+      monthlySessionsCount: 4,
+      calculatedSessionPrice: '60.00',
+    });
+    mockGroupsRepo.findOpenMonthsFrom = vi.fn().mockResolvedValue(['2026-12']);
+    mockEnrollmentsRepo.findById = vi.fn().mockResolvedValue({
+      id: 'enr-stale',
+      studentId: 'stu-1',
+      groupId: 'grp-1',
+      startDate: '2026-11-27',
+      endDate: null,
+      agreedMonthlyPrice: '150.00',
+      agreedSessionsCount: 4,
+      agreedSessionPrice: '37.50',
+      hasCustomPricing: true,
+      status: EnrollmentStatus.ACTIVE,
+    });
+    mockEnrollmentsRepo.update = vi.fn().mockResolvedValue({
+      id: 'enr-stale',
+      agreedMonthlyPrice: '240.00',
+      agreedSessionsCount: 4,
+      agreedSessionPrice: '60.00',
+      hasCustomPricing: false,
+    });
+
+    const svc = new EnrollmentsService(
+      mockGroupsRepo,
+      mockEnrollmentsRepo,
+      mockAudit,
+      mockSettlement as any,
+      mockCache as any,
+    );
+
+    await svc.updateEnrollment('enr-stale', { resetToGroupPricing: true }, ownerActor);
+
+    expect(mockEnrollmentsRepo.update).toHaveBeenCalledWith(
+      'enr-stale',
+      {
+        hasCustomPricing: false,
+        agreedMonthlyPrice: '240.00',
+        agreedSessionsCount: 4,
+        agreedSessionPrice: '60.00',
+      },
+      expect.objectContaining({
+        preservePriorPaidBeforeYm: expect.stringMatching(/^\d{4}-\d{2}$/),
+        actorUserId: 'owner-1',
+      }),
+    );
+    expect(mockSettlement.recalculateMonth).toHaveBeenCalledWith('2026-12');
+  });
+
+  it('does not trigger prior-month pricing snapshot when updating enrollment notes with unchanged price and sessions', async () => {
+    const mockSettlement = { recalculateMonth: vi.fn().mockResolvedValue({}) };
+    const mockCache = { invalidatePrefix: vi.fn().mockResolvedValue(undefined) };
+
+    mockGroupsRepo.findDetailById = vi.fn().mockResolvedValue({
+      id: 'grp-1',
+      name: 'انجليزي 3ع',
+      monthlyPrice: '240.00',
+      monthlySessionsCount: 4,
+      calculatedSessionPrice: '60.00',
+    });
+    mockEnrollmentsRepo.findById = vi.fn().mockResolvedValue({
+      id: 'enr-same',
+      studentId: 'stu-1',
+      groupId: 'grp-1',
+      startDate: '2026-11-01',
+      endDate: null,
+      agreedMonthlyPrice: '240.00',
+      agreedSessionsCount: 4,
+      agreedSessionPrice: '60.00',
+      hasCustomPricing: false,
+      status: EnrollmentStatus.ACTIVE,
+    });
+    mockEnrollmentsRepo.update = vi.fn().mockResolvedValue({
+      id: 'enr-same',
+      agreedMonthlyPrice: '240.00',
+      agreedSessionsCount: 4,
+      agreedSessionPrice: '60.00',
+      hasCustomPricing: false,
+      notes: 'ملاحظة فقط',
+    });
+
+    const svc = new EnrollmentsService(
+      mockGroupsRepo,
+      mockEnrollmentsRepo,
+      mockAudit,
+      mockSettlement as any,
+      mockCache as any,
+    );
+
+    await svc.updateEnrollment(
+      'enr-same',
+      { agreedMonthlyPrice: 240, agreedSessionsCount: 4, notes: 'ملاحظة فقط' },
+      ownerActor,
+    );
+
+    expect(mockEnrollmentsRepo.update).toHaveBeenCalledWith(
+      'enr-same',
+      { notes: 'ملاحظة فقط' },
+      undefined,
+    );
+  });
+
+  it('recalculates all intermediate months between old and new startDate when updating enrollment dates', async () => {
+    const mockSettlement = { recalculateMonth: vi.fn().mockResolvedValue({}) };
+    mockEnrollmentsRepo.findById = vi.fn().mockResolvedValue({
+      id: 'enr-range',
+      studentId: 'stu-1',
+      groupId: 'grp-1',
+      startDate: '2026-09-01',
+      endDate: null,
+      agreedMonthlyPrice: '200.00',
+      agreedSessionsCount: 4,
+      agreedSessionPrice: '50.00',
+      hasCustomPricing: false,
+      status: EnrollmentStatus.ACTIVE,
+    });
+    mockEnrollmentsRepo.update = vi.fn().mockResolvedValue({
+      id: 'enr-range',
+      startDate: '2026-11-01',
+      endDate: null,
+    });
+
+    const svc = new EnrollmentsService(
+      mockGroupsRepo,
+      mockEnrollmentsRepo,
+      mockAudit,
+      mockSettlement as any,
+    );
+
+    await svc.updateEnrollment('enr-range', { startDate: '2026-11-01' }, ownerActor);
+
+    expect(mockSettlement.recalculateMonth).toHaveBeenCalledWith('2026-09');
+    expect(mockSettlement.recalculateMonth).toHaveBeenCalledWith('2026-10');
+    expect(mockSettlement.recalculateMonth).toHaveBeenCalledWith('2026-11');
+  });
 });

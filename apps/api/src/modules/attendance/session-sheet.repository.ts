@@ -13,9 +13,10 @@ export class SessionSheetRepository {
     const recorderUser = alias(users, 'recorder_user');
     const updaterUser = alias(users, 'updater_user');
 
-    return this.db
+    const rawRows = await this.db
       .select({
         enrollmentId: enrollments.id,
+        enrollmentStatus: enrollments.status,
         enrollmentStartDate: enrollments.startDate,
         enrollmentEndDate: enrollments.endDate,
         studentId: students.id,
@@ -55,6 +56,27 @@ export class SessionSheetRepository {
         ),
       )
       .orderBy(asc(students.fullName));
+
+    // Deduplicate students who re-enrolled in the same group so they are never counted twice.
+    const scoreRow = (row: (typeof rawRows)[number]): number => {
+      const inRange =
+        row.enrollmentStartDate <= sessionDate &&
+        (!row.enrollmentEndDate || row.enrollmentEndDate >= sessionDate);
+      const activeBonus = row.enrollmentStatus === EnrollmentStatus.ACTIVE ? 4 : row.enrollmentStatus === EnrollmentStatus.COMPLETED ? 2 : 0;
+      return (inRange ? 10 : 0) + activeBonus;
+    };
+    const byStudent = new Map<string, (typeof rawRows)[number]>();
+    for (const row of rawRows) {
+      const prev = byStudent.get(row.studentId);
+      if (
+        !prev ||
+        scoreRow(row) > scoreRow(prev) ||
+        (scoreRow(row) === scoreRow(prev) && row.enrollmentStartDate > prev.enrollmentStartDate)
+      ) {
+        byStudent.set(row.studentId, row);
+      }
+    }
+    return Array.from(byStudent.values());
   }
 
   async findExistingAttendanceMap(sessionId: string) {

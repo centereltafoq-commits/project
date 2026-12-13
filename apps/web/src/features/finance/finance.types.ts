@@ -181,7 +181,7 @@ export interface GroupCollectionStudentRow {
   allocatedTeacherAmount?: number;
   remainingBalance: number;
   isClosed: boolean;
-  status: 'PAID' | 'PARTIAL' | 'UNPAID';
+  status: 'PAID' | 'PARTIAL' | 'UNPAID' | 'EXEMPT';
   payments: GroupCollectionStudentPayment[];
 }
 
@@ -201,6 +201,7 @@ export interface GroupCollectionSheetResponse {
     teacherSharePerStudent: number;
     centerSharePerStudent: number;
     teacherPercentage: number;
+    hasCustomMonthPricing?: boolean;
   };
   yearMonth: string;
   isMonthClosed: boolean;
@@ -209,6 +210,7 @@ export interface GroupCollectionSheetResponse {
     paidStudentsCount: number;
     partialStudentsCount: number;
     unpaidStudentsCount: number;
+    exemptStudentsCount?: number;
     totalDue: number;
     totalPaid: number;
     remainingBalance: number;

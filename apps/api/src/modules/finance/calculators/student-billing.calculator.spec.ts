@@ -378,4 +378,83 @@ describe('subscription balance at transfer and after full absence', () => {
     expect(result.totalDue).toBe(25);
     expect(result.isFullMonthAbsenceApplied).toBe(true);
   });
+
+  it('preserves prior open-month totalDue and historical sessionPriceSnapshot across multiple monthly price increases', () => {
+    const enrollmentAfterJanBump = {
+      startDate: '2026-11-01',
+      status: EnrollmentStatus.ACTIVE,
+      agreedMonthlyPrice: 300,
+      agreedSessionsCount: 4,
+      agreedSessionPrice: 75,
+    };
+    const stdPolicy = {
+      fullMonthAbsencePolicy: FullMonthAbsencePolicy.CHARGE_FULL_SUBSCRIPTION,
+      fullAbsenceFixedFee: 0,
+      chargeExcusedAbsence: false,
+    };
+
+    const novUnpaid = calculateStudentMonthlyBilling({
+      yearMonth: '2026-11',
+      enrollment: enrollmentAfterJanBump,
+      policy: stdPolicy,
+      sessions: [],
+      attendances: [],
+      explicitBillingAmount: 150,
+      currentTotalPaid: 0,
+    });
+    const decPartial = calculateStudentMonthlyBilling({
+      yearMonth: '2026-12',
+      enrollment: enrollmentAfterJanBump,
+      policy: stdPolicy,
+      sessions: [],
+      attendances: [],
+      explicitBillingAmount: 240,
+      currentTotalPaid: 100,
+    });
+    const janNew = calculateStudentMonthlyBilling({
+      yearMonth: '2027-01',
+      enrollment: enrollmentAfterJanBump,
+      policy: stdPolicy,
+      sessions: [],
+      attendances: [],
+      explicitBillingAmount: null,
+      currentTotalPaid: 0,
+    });
+
+    expect(novUnpaid.totalDue).toBe(150);
+    expect(novUnpaid.sessionPriceSnapshot).toBe(37.5);
+    expect(novUnpaid.remainingBalance).toBe(150);
+
+    expect(decPartial.totalDue).toBe(240);
+    expect(decPartial.sessionPriceSnapshot).toBe(60);
+    expect(decPartial.remainingBalance).toBe(140);
+
+    expect(janNew.totalDue).toBe(300);
+    expect(janNew.sessionPriceSnapshot).toBe(75);
+    expect(janNew.remainingBalance).toBe(300);
+  });
+
+  it('does not silently auto-exempt totalDue to 0 after month end when student has already paid', () => {
+    const paidAbsent = calculateStudentMonthlyBilling({
+      yearMonth: '2026-10',
+      enrollment: {
+        startDate: '2026-10-01',
+        status: EnrollmentStatus.ACTIVE,
+        agreedMonthlyPrice: 200,
+        agreedSessionsCount: 4,
+      },
+      policy: {
+        fullMonthAbsencePolicy: FullMonthAbsencePolicy.EXEMPT_FULL_ABSENCE,
+        fullAbsenceFixedFee: 0,
+        chargeExcusedAbsence: false,
+      },
+      sessions: [{ id: 's-1', sessionDate: '2026-10-05', status: SessionStatus.COMPLETED }],
+      attendances: [{ sessionId: 's-1', status: AttendanceStatus.ABSENT }],
+      currentTotalPaid: 200,
+    });
+
+    expect(paidAbsent.isFullMonthAbsenceApplied).toBe(false);
+    expect(paidAbsent.totalDue).toBe(200);
+    expect(paidAbsent.remainingBalance).toBe(0);
+  });
 });

@@ -68,6 +68,32 @@ export function AssistantDuesTab({
       ).data,
   });
 
+  const allDuesForPayoutQuery = useQuery<PaginatedResult<AssistantMonthlyRecordRow>>({
+    queryKey: ['finance', 'assistant-records', 'payout-options', yearMonth],
+    enabled: payoutOpen && !preset,
+    queryFn: async () =>
+      (
+        await apiClient.get('/finance/assistant-records', {
+          params: {
+            yearMonth,
+            page: 1,
+            limit: 100,
+          },
+        })
+      ).data,
+  });
+
+  const assistantRemainingById = React.useMemo(() => {
+    const map = new Map<string, number>();
+    for (const r of duesQuery.data?.data ?? []) {
+      map.set(r.assistantId, r.remainingBalance);
+    }
+    for (const r of allDuesForPayoutQuery.data?.data ?? []) {
+      map.set(r.assistantId, r.remainingBalance);
+    }
+    return map;
+  }, [duesQuery.data?.data, allDuesForPayoutQuery.data?.data]);
+
   const duesColumns = React.useMemo<TableColumn<AssistantMonthlyRecordRow>[]>(() => {
     const cols: TableColumn<AssistantMonthlyRecordRow>[] = [
       {
@@ -286,14 +312,11 @@ export function AssistantDuesTab({
         onOpenChange={setPayoutOpen}
         yearMonth={yearMonth}
         preset={preset}
-        options={(lookups?.assistants ?? []).map((a) => {
-          const rec = duesQuery.data?.data.find((r) => r.assistantId === a.id);
-          return {
-            value: a.id,
-            label: `${a.fullName} (${a.code})`,
-            remainingBalance: rec?.remainingBalance,
-          };
-        })}
+        options={(lookups?.assistants ?? []).map((a) => ({
+          value: a.id,
+          label: `${a.fullName} (${a.code})`,
+          remainingBalance: assistantRemainingById.get(a.id),
+        }))}
       />
     </div>
   );

@@ -1,7 +1,12 @@
 import * as React from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { Banknote, Lock, PencilLine, RotateCcw, UserSearch } from 'lucide-react';
-import { DEFAULT_PAGE_SIZE, PaginatedResult, PERMISSIONS } from '@edu-center/shared';
+import {
+  DEFAULT_PAGE_SIZE,
+  PaginatedResult,
+  PERMISSIONS,
+  StudentBillingPaymentStatus,
+} from '@edu-center/shared';
 import {
   Badge,
   Button,
@@ -28,6 +33,8 @@ interface StudentBillingTabProps {
   yearMonth: string;
   isMonthClosed?: boolean;
   lookups?: FinanceLookups;
+  paymentStatus?: StudentBillingPaymentStatus;
+  onPaymentStatusChange?: (status?: StudentBillingPaymentStatus) => void;
   onShowReceipt: (receipt: PaymentRow) => void;
   onInspectStudent?: (studentId: string) => void;
 }
@@ -35,6 +42,8 @@ interface StudentBillingTabProps {
 export function StudentBillingTab({
   yearMonth,
   lookups,
+  paymentStatus,
+  onPaymentStatusChange,
   onShowReceipt,
   onInspectStudent,
 }: StudentBillingTabProps) {
@@ -46,7 +55,25 @@ export function StudentBillingTab({
   const [search, setSearch] = React.useState('');
   const debouncedSearch = useDebounce(search, 300);
   const [groupId, setGroupId] = React.useState('');
-  const [onlyUnpaid, setOnlyUnpaid] = React.useState(false);
+  const [internalPaymentStatus, setInternalPaymentStatus] = React.useState<
+    StudentBillingPaymentStatus | undefined
+  >(paymentStatus);
+
+  React.useEffect(() => {
+    setInternalPaymentStatus(paymentStatus);
+    setPage(1);
+  }, [paymentStatus]);
+
+  const activePaymentStatus = onPaymentStatusChange ? paymentStatus : internalPaymentStatus;
+
+  const updatePaymentStatus = (nextStatus?: StudentBillingPaymentStatus) => {
+    if (onPaymentStatusChange) {
+      onPaymentStatusChange(nextStatus);
+    } else {
+      setInternalPaymentStatus(nextStatus);
+    }
+    setPage(1);
+  };
 
   const { notify } = useToast();
   const [reverseTarget, setReverseTarget] = React.useState<ReversePaymentTarget | null>(null);
@@ -78,7 +105,7 @@ export function StudentBillingTab({
   }, [yearMonth]);
 
   const { data, isLoading } = useQuery<PaginatedResult<StudentMonthlyRecordRow>>({
-    queryKey: ['finance', 'student-records', yearMonth, page, limit, debouncedSearch, groupId, onlyUnpaid],
+    queryKey: ['finance', 'student-records', yearMonth, page, limit, debouncedSearch, groupId, activePaymentStatus],
     queryFn: async () =>
       (
         await apiClient.get('/finance/student-records', {
@@ -88,7 +115,7 @@ export function StudentBillingTab({
             limit,
             search: debouncedSearch || undefined,
             groupId: groupId || undefined,
-            onlyUnpaid: onlyUnpaid ? 'true' : undefined,
+            paymentStatus: activePaymentStatus || undefined,
           },
         })
       ).data,
@@ -316,24 +343,29 @@ export function StudentBillingTab({
               }))}
               className="w-52"
             />
-            <Button
-              size="sm"
-              variant={onlyUnpaid ? 'danger' : 'outline'}
-              className="h-9 px-3 text-xs"
-              onClick={() => {
-                setOnlyUnpaid((prev) => !prev);
-                setPage(1);
+            <Select
+              aria-label="تصفية حالة السداد"
+              value={activePaymentStatus ?? ''}
+              onChange={(e) => {
+                const nextVal = e.target.value as StudentBillingPaymentStatus | '';
+                updatePaymentStatus(nextVal || undefined);
               }}
-            >
-              {onlyUnpaid ? 'عرض الكل' : 'المتأخرات فقط'}
-            </Button>
-            {(groupId || onlyUnpaid || search) && (
+              options={[
+                { value: '', label: 'كل حالات السداد' },
+                { value: StudentBillingPaymentStatus.PARTIAL, label: 'دفع جزئي (استكمال المتبقي)' },
+                { value: StudentBillingPaymentStatus.UNPAID, label: 'لم يسدد إطلاقاً' },
+                { value: StudentBillingPaymentStatus.ALL_DUE, label: 'كل المتأخرات' },
+                { value: StudentBillingPaymentStatus.PAID, label: 'مسدد بالكامل' },
+              ]}
+              className="w-52"
+            />
+            {(groupId || activePaymentStatus || search) && (
               <Button
                 variant="ghost"
                 size="sm"
                 onClick={() => {
                   setGroupId('');
-                  setOnlyUnpaid(false);
+                  updatePaymentStatus(undefined);
                   setSearch('');
                   setPage(1);
                 }}

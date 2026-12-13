@@ -54,6 +54,7 @@ export function CreateSessionModal({
       }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['attendance-sessions'] });
+      queryClient.invalidateQueries({ queryKey: ['group-sessions-summary'] });
       notify('تم إنشاء الحصة الدراسية بنجاح', 'success');
       onOpenChange(false);
     },
@@ -185,6 +186,7 @@ export function GenerateMonthModal({
       (await apiClient.post('/attendance/sessions/generate-month', { groupId, yearMonth })).data,
     onSuccess: (res: { createdCount: number; skippedCount: number }) => {
       queryClient.invalidateQueries({ queryKey: ['attendance-sessions'] });
+      queryClient.invalidateQueries({ queryKey: ['group-sessions-summary'] });
       notify(
         `تم توليد ${res.createdCount} حصة بنجاح (وتم تخطي ${res.skippedCount} حصة مسجلة مسبقاً)`,
         'success',

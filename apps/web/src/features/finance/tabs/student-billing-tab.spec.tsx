@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
+import { StudentBillingPaymentStatus } from '@edu-center/shared';
 import { apiClient } from '@/lib/api-client';
 import { StudentBillingTab } from './student-billing-tab';
 
@@ -53,6 +54,60 @@ it('opens the matching receipt beside collect and reverses that receipt', async 
     });
     fireEvent.click(within(dialog).getByRole('button', { name: 'تأكيد التراجع عن الدفع' }));
     await waitFor(() => expect(reverse).toHaveBeenCalledWith('/finance/payments/valid', expect.any(Object)));
+  } finally {
+    vi.restoreAllMocks();
+  }
+});
+
+it('forwards paymentStatus filter to /finance/student-records and allows switching filters', async () => {
+  const onPaymentStatusChange = vi.fn();
+  const get = vi.spyOn(apiClient, 'get').mockResolvedValue({
+    data: {
+      data: [
+        {
+          id: 'bill-p1',
+          studentId: 'stu-p1',
+          studentCode: '132',
+          studentName: 'رحمه احمد',
+          groupId: 'grp-2',
+          groupCode: 'GRP-2',
+          groupName: 'عربي',
+          yearMonth: '2026-11',
+          totalDue: 150,
+          totalPaid: 130,
+          remainingBalance: 20,
+          isClosed: false,
+        },
+      ],
+      meta: { page: 1, limit: 20, total: 1, totalPages: 1 },
+    },
+  } as any);
+
+  try {
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <StudentBillingTab
+          yearMonth="2026-11"
+          paymentStatus={StudentBillingPaymentStatus.PARTIAL}
+          onPaymentStatusChange={onPaymentStatusChange}
+          onShowReceipt={vi.fn()}
+        />
+      </QueryClientProvider>,
+    );
+
+    await screen.findByText('رحمه احمد');
+    expect(get).toHaveBeenCalledWith('/finance/student-records', {
+      params: expect.objectContaining({
+        yearMonth: '2026-11',
+        paymentStatus: 'PARTIAL',
+      }),
+    });
+
+    const filterSelect = screen.getByLabelText('تصفية حالة السداد');
+    expect(filterSelect).toHaveValue('PARTIAL');
+
+    fireEvent.change(filterSelect, { target: { value: 'UNPAID' } });
+    expect(onPaymentStatusChange).toHaveBeenCalledWith('UNPAID');
   } finally {
     vi.restoreAllMocks();
   }
