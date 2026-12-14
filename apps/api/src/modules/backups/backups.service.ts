@@ -16,6 +16,7 @@ import * as argon2 from 'argon2';
 import { CacheService } from '../../common/cache/cache.module';
 import { AuthenticatedUser } from '../../common/decorators/current-user.decorator';
 import { UploadedMulterFile } from '../../common/types/multer.types';
+import { migrateDatabaseSchema } from '../../database/db-auto-bootstrap';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import { UsersRepository } from '../users/users.repository';
 import { BackupsRepository } from './backups.repository';
@@ -555,10 +556,16 @@ export class BackupsService {
     }
   }
 
+  private async runPostRestoreMigrations(dbUrl: string): Promise<void> {
+    await migrateDatabaseSchema(dbUrl);
+  }
+
   private async restoreDatabase(filePath: string): Promise<void> {
     const catalog = await this.repository.getCatalog();
     await this.cacheService.invalidatePrefix('');
     await this.executeRestore(filePath);
+    const { dbUrl } = this.getDbCredentials();
+    await this.runPostRestoreMigrations(dbUrl);
     await this.repository.mergeCatalog(catalog);
     await this.reconcileInProgressRecordsAfterRestore();
     await this.cacheService.invalidatePrefix('');
@@ -594,20 +601,44 @@ export class BackupsService {
   }
 
   private prepareRestoreSql(rawSql: string): string {
-    return rawSql
+    const transformed = rawSql
       .replace(/^\s*SET\s+transaction_timeout\s*=[^;]*;\s*$/gim, '')
       .replace(
-        /\bDROP TABLE IF EXISTS\s+((?:"[^"]+"|[^\s;])+(?:\.(?:"[^"]+"|[^\s;])+)?)\s*;/gi,
+        /\b(ALTER TABLE(?:\s+IF EXISTS)?(?:\s+ONLY)?\s+(?:"[^"]+"|[^\s;])+(?:\.(?:"[^"]+"|[^\s;])+)?\s+DROP CONSTRAINT(?:\s+IF EXISTS)?\s+(?:"[^"]+"|[^\s;])+)(?!\s+(?:CASCADE|RESTRICT)\b)\s*;/gi,
+        '$1 CASCADE;',
+      )
+      .replace(
+        /\bDROP TABLE IF EXISTS\s+((?:"[^"]+"|[^\s;])+(?:\.(?:"[^"]+"|[^\s;])+)?)(?!\s+(?:CASCADE|RESTRICT)\b)\s*;/gi,
         'DROP TABLE IF EXISTS $1 CASCADE;',
       )
       .replace(
-        /\bDROP SCHEMA IF EXISTS\s+((?:"[^"]+"|[^\s;])+)\s*;/gi,
+        /\bDROP EXTENSION IF EXISTS\s+((?:"[^"]+"|[^\s;])+)(?!\s+(?:CASCADE|RESTRICT)\b)\s*;/gi,
+        'DROP EXTENSION IF EXISTS $1 CASCADE;',
+      )
+      .replace(
+        /\bDROP SCHEMA IF EXISTS\s+((?:"[^"]+"|[^\s;])+)(?!\s+(?:CASCADE|RESTRICT)\b)\s*;/gi,
         'DROP SCHEMA IF EXISTS $1 CASCADE;',
       )
       .replace(
         /\bCREATE SCHEMA\s+(?!IF\s+NOT\s+EXISTS\b)((?:"[^"]+"|[^\s;])+)\s*;/gi,
         'CREATE SCHEMA IF NOT EXISTS $1;',
       );
+
+    // When restoring a full pg_dump archive onto a newer app schema, drop any newer
+    // public tables that did not exist in the older snapshot inside the same atomic
+    // transaction so foreign keys from newer tables cannot block primary-key drops.
+    const isFullSchemaDump =
+      /\bDROP TABLE IF EXISTS\b/i.test(rawSql) && /\bCREATE TABLE\b/i.test(rawSql);
+    if (!isFullSchemaDump) {
+      return transformed;
+    }
+
+    const cleanPublicTablesPrelude = [
+      "DO $$ DECLARE r RECORD; BEGIN FOR r IN (SELECT tablename FROM pg_tables WHERE schemaname = 'public') LOOP EXECUTE 'DROP TABLE IF EXISTS public.' || quote_ident(r.tablename) || ' CASCADE'; END LOOP; END $$;",
+      '',
+    ].join('\n');
+
+    return `${cleanPublicTablesPrelude}${transformed}`;
   }
 
   private filterCriticalRestoreErrors(errOutput: string): string[] {
@@ -668,8 +699,9 @@ export class BackupsService {
         },
       );
 
+      const ignoredPipeErrorCodes = new Set(['EPIPE', 'EOF', 'ECONNRESET', 'ERR_STREAM_DESTROYED']);
       psql.stdin.on('error', (err: any) => {
-        if (err.code !== 'EPIPE') safeReject(err);
+        if (!ignoredPipeErrorCodes.has(err?.code)) safeReject(err);
       });
       psql.on('error', safeReject);
 

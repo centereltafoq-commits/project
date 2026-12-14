@@ -275,4 +275,65 @@ describe('BackupsService - Upload & Integrity', () => {
       service.restoreBackup('rec-checksum-1', 'password123', 'admin-id'),
     ).rejects.toThrow(/فشل التحقق من تطابق كود التشفير \(Checksum\)/);
   });
+
+  it('upgrades ALTER TABLE DROP CONSTRAINT statements to CASCADE and prepends public-table cleanup for full dumps', () => {
+    const dumpSql = [
+      'SET statement_timeout = 0;',
+      'ALTER TABLE IF EXISTS ONLY public.users DROP CONSTRAINT IF EXISTS users_pkey;',
+      'DROP TABLE IF EXISTS public.users;',
+      'CREATE TABLE public.users (id uuid PRIMARY KEY);',
+    ].join('\n');
+
+    const prepared = (service as any).prepareRestoreSql(dumpSql);
+    expect(prepared).toContain(
+      'ALTER TABLE IF EXISTS ONLY public.users DROP CONSTRAINT IF EXISTS users_pkey CASCADE;',
+    );
+    expect(prepared).toContain('SELECT tablename FROM pg_tables WHERE schemaname = \'public\'');
+    expect(prepared).not.toContain('CASCADE CASCADE');
+  });
+
+  it('runs post-restore database migrations immediately after executeRestore and before mergeCatalog', async () => {
+    const callOrder: string[] = [];
+    mockRepo.getCatalog = vi.fn().mockResolvedValue([]);
+    mockRepo.mergeCatalog = vi.fn().mockImplementation(async () => {
+      callOrder.push('mergeCatalog');
+    });
+    mockRepo.findInProgressRecords = vi.fn().mockResolvedValue([]);
+
+    (service as any).executeRestore = vi.fn().mockImplementation(async () => {
+      callOrder.push('executeRestore');
+    });
+    (service as any).runPostRestoreMigrations = vi.fn().mockImplementation(async () => {
+      callOrder.push('runPostRestoreMigrations');
+    });
+
+    await (service as any).restoreDatabase('/tmp/older-snapshot.sql.gz');
+
+    expect((service as any).runPostRestoreMigrations).toHaveBeenCalledWith(
+      'postgres://user:pass@localhost:5432/edu_center',
+    );
+    expect(callOrder).toEqual(['executeRestore', 'runPostRestoreMigrations', 'mergeCatalog']);
+  });
+
+  it('ignores Windows EOF/ECONNRESET pipe errors on psql stdin so close handler returns a clear BadRequestException', async () => {
+    const testFile = path.join(tempTestDir, 'restore-win-eof.sql.gz');
+    fs.writeFileSync(testFile, zlib.gzipSync(Buffer.from('SELECT 42;')));
+
+    const child = new EventEmitter() as any;
+    const stdinEmitter = new EventEmitter() as any;
+    stdinEmitter.end = vi.fn(() => {
+      queueMicrotask(() => {
+        const pipeErr = Object.assign(new Error('write EOF'), { code: 'EOF' });
+        stdinEmitter.emit('error', pipeErr);
+        child.stderr.emit('data', Buffer.from('ERROR: cannot drop constraint users_pkey'));
+        child.emit('close', 3);
+      });
+    });
+    child.stdin = stdinEmitter;
+    child.stderr = new EventEmitter();
+    vi.mocked(spawn).mockReturnValue(child);
+
+    await expect((service as any).executeRestore(testFile)).rejects.toThrow(BadRequestException);
+    await expect((service as any).executeRestore(testFile)).rejects.toThrow(/cannot drop constraint/);
+  });
 });
