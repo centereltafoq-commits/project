@@ -37,14 +37,17 @@ export function DashboardFinanceTab({ data }: DashboardFinanceTabProps) {
     totalObligations > 0 ? Math.round((amount / totalObligations) * 100) : 0;
 
   const isProfitable = data.netCenterResult >= 0;
-  const netCashFlow = data.netCashFlow ?? 0;
-  const isCashPositive = netCashFlow >= 0;
+  const teacherPaidOut = data.totalTeacherPaidOut ?? 0;
+  const assistantPaidOut = data.totalAssistantPaidOut ?? 0;
+  const totalOutflow = Number(
+    (data.totalExpenses + teacherPaidOut + assistantPaidOut).toFixed(2),
+  );
 
   const stats = data.monthlySessionsStats;
 
   return (
     <div className="space-y-5">
-      {/* 1. النتيجة التنفيذية للمعادلة المالية (صافي الربح مقابل السيولة النقدية) */}
+      {/* 1. النتيجة التنفيذية للمعادلة المالية (صافي الربح مقابل إجمالي المنصرف والمصروفات) */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <Card
           className={`border ${
@@ -88,38 +91,25 @@ export function DashboardFinanceTab({ data }: DashboardFinanceTabProps) {
           </CardContent>
         </Card>
 
-        <Card
-          className={`border ${
-            isCashPositive
-              ? 'border-teal-500/35 bg-teal-500/[0.03]'
-              : 'border-rose-500/35 bg-rose-500/[0.03]'
-          }`}
-        >
+        <Card className="border border-amber-500/35 bg-amber-500/[0.03]">
           <CardContent className="p-5">
             <div className="flex items-start justify-between gap-3">
               <div>
                 <div className="flex items-center gap-2">
                   <span className="text-xs font-bold text-muted-foreground">
-                    صافي التدفق النقدي بالخزينة
+                    إجمالي المنصرف والمصروفات — {formatYearMonthAr(data.yearMonth)}
                   </span>
-                  <Badge variant={isCashPositive ? 'success' : 'danger'}>
-                    {isCashPositive ? 'سيولة موجبة' : 'عجز سيولة'}
-                  </Badge>
+                  <Badge variant="warning">منصرف فعلي</Badge>
                 </div>
-                <p
-                  className={`mt-2 text-3xl font-black tracking-tight tabular-nums ${
-                    isCashPositive
-                      ? 'text-teal-600 dark:text-teal-400'
-                      : 'text-rose-600 dark:text-rose-400'
-                  }`}
-                >
-                  {formatCurrency(netCashFlow)}
+                <p className="mt-2 text-3xl font-black tracking-tight tabular-nums text-amber-600 dark:text-amber-400">
+                  {formatCurrency(totalOutflow)}
                 </p>
                 <p className="mt-1.5 text-xs text-muted-foreground">
-                  المحصل نقداً فعلياً − المنصرف الفعلي للمدرسين والمساعدين والمصروفات
+                  مصروفات تشغيلية {formatCurrency(data.totalExpenses)} + مدرسين{' '}
+                  {formatCurrency(teacherPaidOut)} + مساعدين {formatCurrency(assistantPaidOut)}
                 </p>
               </div>
-              <div className="rounded-xl bg-teal-500/10 p-2.5 text-teal-600 dark:text-teal-400">
+              <div className="rounded-xl bg-amber-500/10 p-2.5 text-amber-600 dark:text-amber-400">
                 <Wallet className="h-6 w-6" />
               </div>
             </div>

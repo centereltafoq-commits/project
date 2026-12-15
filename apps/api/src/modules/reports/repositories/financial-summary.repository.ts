@@ -1,8 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { eq, sql } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { ExpenseCategory } from '@edu-center/shared';
 import { DRIZZLE_DB, DrizzleDatabase } from '../../../database/database.module';
-import { fetchCalendarCashFlow } from '../../finance/repositories/calendar-cash-flow.util';
 import {
   assistantDues,
   assistantMonthlyRecords,
@@ -24,13 +23,12 @@ export class FinancialSummaryRepository {
 
   async getFinancialSummaryReport(yearMonth: string, date?: string) {
     if (date) {
-      return this.getDailyFinancialSummaryReport(date);
+      return this.getDailyFinancialSummaryReport(yearMonth, date);
     }
 
     const [
       [stuRow],
       [payRow],
-      calendarCashFlow,
       [teacherShareRow],
       [teacherPaidRow],
       [assistantDueRow],
@@ -48,7 +46,6 @@ export class FinancialSummaryRepository {
         .select({ collected: sql<string>`COALESCE(SUM(${payments.amount}), 0)::text` })
         .from(payments)
         .where(eq(payments.yearMonth, yearMonth)),
-      fetchCalendarCashFlow(this.db, yearMonth),
       this.db.execute<{ teacher_share: string; center_share: string }>(sql`
         SELECT
           COALESCE(
@@ -86,7 +83,6 @@ export class FinancialSummaryRepository {
     const totalRevenue = Number(stuRow?.totalRevenue ?? 0);
     const totalReceivables = Number(stuRow?.totalReceivables ?? 0);
     const totalCollected = Number(payRow?.collected ?? 0);
-    const actualMonthCashCollected = calendarCashFlow.collected;
     const teacherShare = Number(teacherShareRow?.teacher_share ?? 0);
     const centerShare = Number(Number(teacherShareRow?.center_share ?? 0).toFixed(2));
     const teacherPaid = Number(teacherPaidRow?.paid ?? 0);
@@ -95,9 +91,10 @@ export class FinancialSummaryRepository {
 
     const expByCat = new Map(expCategoriesRows.map((e) => [e.category, Number(e.amount)]));
     const totalExpenses = Array.from(expByCat.values()).reduce((a, b) => a + b, 0);
+    // إجمالي المنصرف الفعلي للشهر = المصروفات التشغيلية + المنصرف للمدرسين + المنصرف للمساعدين
+    const totalOutflow = Number((totalExpenses + teacherPaid + assistantPaid).toFixed(2));
     // تُخصم صرفيات المساعدين الفعلية فقط (عند الصرف) من نصيب السنتر
     const netCenterResult = Number((centerShare - assistantPaid - totalExpenses).toFixed(2));
-    const netCashFlow = calendarCashFlow.netCashFlow;
 
     const expenseRows = Object.values(ExpenseCategory).map((cat) => ({
       id: `exp-${cat}`,
@@ -111,23 +108,22 @@ export class FinancialSummaryRepository {
     const statementRows = [
       { id: 'rev-gross', sectionAr: 'الإيرادات والتحصيل', lineItemAr: 'إجمالي المستحقات المطلوبة من الطلاب (الفواتير)', amount: totalRevenue, rowKind: 'INFLOW', notes: 'إجمالي قيمة الاشتراكات المسجلة على الطلاب عن هذا الشهر (قبل التحصيل)' },
       { id: 'rev-coll', sectionAr: 'الإيرادات والتحصيل', lineItemAr: 'المحصّل فعليًا عن اشتراكات هذا الشهر', amount: totalCollected, rowKind: 'INFLOW', notes: 'الأساس المعتمد لاحتساب نصيب المدرسين والسنتر (المبالغ التي دخلت الخزينة فعلياً)' },
-      { id: 'rev-cash-window', sectionAr: 'الإيرادات والتحصيل', lineItemAr: 'المحصّل خلال أيام الشهر', amount: actualMonthCashCollected, rowKind: 'INFLOW', notes: 'إجمالي الحركات بتاريخ التحصيل خلال الشهر، بما فيها المتأخرات' },
       { id: 'rev-rec', sectionAr: 'الإيرادات والتحصيل', lineItemAr: 'متأخرات ومديونيات الطلاب المتبقية', amount: totalReceivables, rowKind: 'SUBTOTAL', notes: 'مستحقات لم تُحصّل بعد (لا تدخل في نصيب المدرس أو السنتر حتى يتم تحصيلها)' },
       { id: 'split-tch', sectionAr: 'توزيع أنصبة المجموعات (على المحصّل الفعلي)', lineItemAr: 'نصيب المدرسين المستحق (من المحصّل الفعلي)', amount: teacherShare, rowKind: 'DEDUCTION', notes: `محسوب على المبالغ التي دخلت الخزينة فعلياً — المنصرف الفعلي للمدرسين: ${teacherPaid} ج.م` },
       { id: 'split-ctr', sectionAr: 'توزيع أنصبة المجموعات (على المحصّل الفعلي)', lineItemAr: 'مستحقات السنتر (من المحصّل الفعلي)', amount: centerShare, rowKind: 'SUBTOTAL', notes: 'نصيب السنتر من المبالغ المحصّلة فعلياً بالمجموعات' },
       { id: 'ast-dues', sectionAr: 'صرفيات ومستحقات المساعدين', lineItemAr: 'المنصرف الفعلي للمساعدين', amount: assistantPaid, rowKind: 'DEDUCTION', notes: `يُخصم من مستحقات السنتر عند الصرف الفعلي فقط — إجمالي المستحق المحسوب: ${assistantDuesSum} ج.م` },
       ...expenseRows,
       { id: 'exp-total', sectionAr: 'إجمالي المصروفات', lineItemAr: 'مجموع المصروفات التشغيلية للشهر', amount: totalExpenses, rowKind: 'SUBTOTAL', notes: 'تُخصم من مستحقات السنتر لحساب صافي الربح' },
+      { id: 'total-outflow', sectionAr: 'إجمالي المصروفات والمنصرف', lineItemAr: 'إجمالي المنصرف والمصروفات للشهر', amount: totalOutflow, rowKind: 'SUBTOTAL', notes: `مصروفات تشغيلية ${totalExpenses} ج.م + منصرف مدرسين ${teacherPaid} ج.م + منصرف مساعدين ${assistantPaid} ج.م` },
       { id: 'net-acc', sectionAr: 'صافي النتيجة', lineItemAr: 'صافي ربح السنتر', amount: netCenterResult, rowKind: 'NET', notes: 'مستحقات السنتر (من المحصّل الفعلي) - المصروفات التشغيلية - المنصرف الفعلي للمساعدين' },
-      { id: 'net-cash', sectionAr: 'صافي النتيجة', lineItemAr: 'صافي التدفق النقدي الفعلي بالخزينة', amount: netCashFlow, rowKind: 'NET', notes: 'التحصيل والمنصرف خلال أيام الشهر حسب تاريخ الحركة' },
     ];
 
     const summary: ReportSummaryKpi[] = [
       { key: 'rev', label: 'إجمالي إيرادات المجموعات', value: totalRevenue, format: 'currency', tone: 'primary' },
       { key: 'coll', label: 'التحصيل الفعلي', value: totalCollected, format: 'currency', tone: 'success' },
       { key: 'ctrShare', label: 'مستحقات السنتر', value: centerShare, format: 'currency', tone: 'purple' },
+      { key: 'totalOutflow', label: 'إجمالي المنصرف والمصروفات', value: totalOutflow, format: 'currency', tone: 'warning' },
       { key: 'net', label: 'صافي ربح السنتر', value: netCenterResult, format: 'currency', tone: netCenterResult >= 0 ? 'success' : 'danger' },
-      { key: 'cashFlow', label: 'صافي التدفق النقدي', value: netCashFlow, format: 'currency', tone: netCashFlow >= 0 ? 'success' : 'danger' },
     ];
 
     return {
@@ -136,7 +132,7 @@ export class FinancialSummaryRepository {
     };
   }
 
-  private async getDailyFinancialSummaryReport(date: string) {
+  private async getDailyFinancialSummaryReport(yearMonth: string, date: string) {
     const [
       [payRow],
       [teacherPaidRow],
@@ -150,7 +146,7 @@ export class FinancialSummaryRepository {
           reversalsCount: sql<number>`COUNT(*) FILTER (WHERE ${payments.amount} < 0)::int`,
         })
         .from(payments)
-        .where(eq(payments.paymentDate, date)),
+        .where(and(eq(payments.yearMonth, yearMonth), eq(payments.paymentDate, date))),
       this.db
         .select({
           paid: sql<string>`COALESCE(SUM(${teacherPayouts.amount}), 0)::text`,
@@ -158,7 +154,7 @@ export class FinancialSummaryRepository {
           reversalsCount: sql<number>`COUNT(*) FILTER (WHERE ${teacherPayouts.amount} < 0)::int`,
         })
         .from(teacherPayouts)
-        .where(eq(teacherPayouts.payoutDate, date)),
+        .where(and(eq(teacherPayouts.yearMonth, yearMonth), eq(teacherPayouts.payoutDate, date))),
       this.db
         .select({
           paid: sql<string>`COALESCE(SUM(${assistantPayouts.amount}), 0)::text`,
@@ -166,14 +162,16 @@ export class FinancialSummaryRepository {
           reversalsCount: sql<number>`COUNT(*) FILTER (WHERE ${assistantPayouts.amount} < 0)::int`,
         })
         .from(assistantPayouts)
-        .where(eq(assistantPayouts.payoutDate, date)),
+        .where(
+          and(eq(assistantPayouts.yearMonth, yearMonth), eq(assistantPayouts.payoutDate, date)),
+        ),
       this.db
         .select({
           category: expenses.category,
           amount: sql<string>`COALESCE(SUM(${expenses.amount}), 0)::text`,
         })
         .from(expenses)
-        .where(eq(expenses.expenseDate, date))
+        .where(and(eq(expenses.yearMonth, yearMonth), eq(expenses.expenseDate, date)))
         .groupBy(expenses.category),
     ]);
 

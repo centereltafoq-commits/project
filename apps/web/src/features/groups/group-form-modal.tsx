@@ -1,6 +1,7 @@
 import * as React from 'react';
+import { useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Building2 } from 'lucide-react';
+import { Building2, ExternalLink, XCircle } from 'lucide-react';
 import {
   AssistantCalculationMethod,
   FullMonthAbsencePolicy,
@@ -8,7 +9,12 @@ import {
   GroupRevenueSplitMethod,
 } from '@edu-center/shared';
 import { Badge, Button, Input, Modal, Select, Textarea, useToast } from '@/design-system';
-import { apiClient, extractErrorMessage } from '@/lib/api-client';
+import {
+  apiClient,
+  extractErrorMessage,
+  extractScheduleConflict,
+  ScheduleConflictInfo,
+} from '@/lib/api-client';
 import { formatYearMonthAr, getCurrentYearMonth } from '@/lib/formatters';
 import { useGradeLevels } from '../grade-levels/use-grade-levels';
 import {
@@ -42,9 +48,11 @@ const DEFAULT_POLICY: GroupPolicyFormState = {
 };
 
 export function GroupFormModal({ open, onOpenChange, group }: GroupFormModalProps) {
+  const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { notify } = useToast();
   const isEdit = Boolean(group);
+  const [serverConflict, setServerConflict] = React.useState<ScheduleConflictInfo | null>(null);
   const { gradeLevels: allGradeLevels, isLoading: isLoadingGrades } = useGradeLevels(false);
   const activeGradeOptions = React.useMemo(
     () =>
@@ -259,9 +267,13 @@ export function GroupFormModal({ open, onOpenChange, group }: GroupFormModalProp
         notify(scheduleWarnings[0]!.message, 'info');
       }
       notify(isEdit ? 'تم تحديث بيانات المجموعة والسياسة المالية' : 'تم إنشاء المجموعة بنجاح');
+      setServerConflict(null);
       onOpenChange(false);
     },
-    onError: (err) => notify(extractErrorMessage(err), 'error'),
+    onError: (err) => {
+      setServerConflict(extractScheduleConflict(err));
+      notify(extractErrorMessage(err), 'error');
+    },
   });
 
   return (
@@ -428,6 +440,30 @@ export function GroupFormModal({ open, onOpenChange, group }: GroupFormModalProp
           }))}
         />
         <Textarea label="ملاحظات المجموعة" value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} />
+        {serverConflict && serverConflict.conflictingGroupId && (
+          <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-xs text-destructive space-y-2">
+            <div className="flex items-center gap-1.5 font-bold">
+              <XCircle className="h-4 w-4 shrink-0" />
+              {serverConflict.message}
+            </div>
+            <div className="mr-5">
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="h-7 gap-1 border-destructive/40 bg-background/80 px-2.5 text-[11px] font-bold text-foreground hover:bg-accent"
+                onClick={() => {
+                  onOpenChange(false);
+                  navigate(`/groups/${serverConflict.conflictingGroupId}?edit=1`);
+                }}
+              >
+                <ExternalLink className="h-3 w-3" />
+                الانتقال لتعديل المجموعة المتعارضة
+                {serverConflict.conflictingGroupName ? ` (${serverConflict.conflictingGroupName})` : ''}
+              </Button>
+            </div>
+          </div>
+        )}
         <div className="flex justify-end gap-2 pt-2">
           <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>إلغاء</Button>
           <Button type="submit" isLoading={mutation.isPending}>{isEdit ? 'حفظ تعديلات المجموعة' : 'إنشاء المجموعة'}</Button>

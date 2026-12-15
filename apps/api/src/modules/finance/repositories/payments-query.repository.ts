@@ -44,9 +44,7 @@ export class PaymentsQueryRepository {
     const { page, limit, offset } = normalizePagination(query.page, query.limit);
     const conditions: SQL[] = [];
 
-    const isExactCalendarDayFilter =
-      Boolean(query.date) && (!query.yearMonth || query.date!.slice(0, 7) === query.yearMonth);
-    if (query.yearMonth && !isExactCalendarDayFilter) {
+    if (query.yearMonth) {
       conditions.push(eq(payments.yearMonth, query.yearMonth));
     }
     if (query.date) conditions.push(eq(payments.paymentDate, query.date));

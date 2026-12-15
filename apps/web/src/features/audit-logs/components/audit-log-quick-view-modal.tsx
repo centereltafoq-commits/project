@@ -38,6 +38,49 @@ interface AuditLogQuickViewModalProps {
   onRequestRollback?: (log: AuditLogRow) => void;
 }
 
+function isNestedObjectOrArray(val: unknown): boolean {
+  return val !== null && typeof val === 'object';
+}
+
+function PayloadKeyValueRow({
+  label,
+  val,
+  keyName,
+  compact = false,
+}: {
+  label: string;
+  val: unknown;
+  keyName?: string;
+  compact?: boolean;
+}) {
+  const nested = isNestedObjectOrArray(val);
+  return (
+    <div
+      className={`flex text-xs ${
+        nested
+          ? 'flex-col items-stretch gap-1.5'
+          : 'items-baseline justify-between gap-3'
+      } ${compact ? 'p-1.5' : 'p-2.5'}`}
+    >
+      <span
+        className={`font-semibold text-muted-foreground shrink-0 ${
+          compact ? 'text-[11px]' : ''
+        }`}
+      >
+        {label}:
+      </span>
+      <div
+        className={`min-w-0 font-medium text-foreground ${
+          nested ? 'w-full' : 'flex-1 text-left break-words'
+        }`}
+        dir="auto"
+      >
+        <RenderItemValue val={val} keyName={keyName} />
+      </div>
+    </div>
+  );
+}
+
 function RenderItemValue({ val, keyName }: { val: unknown; keyName?: string }) {
   if (val === null || val === undefined) return <span className="text-muted-foreground">—</span>;
 
@@ -59,7 +102,7 @@ function RenderItemValue({ val, keyName }: { val: unknown; keyName?: string }) {
       );
     }
     return (
-      <div className="space-y-1.5 w-full">
+      <div className="space-y-2 w-full">
         {val.map((item, idx) => (
           <div key={idx} className="rounded-md border border-border/70 bg-muted/40 p-2 text-xs">
             <span className="text-[10px] font-bold text-muted-foreground block mb-1">
@@ -76,23 +119,22 @@ function RenderItemValue({ val, keyName }: { val: unknown; keyName?: string }) {
     const entries = Object.entries(val as Record<string, unknown>);
     if (entries.length === 0) return <span className="text-muted-foreground">فارغ</span>;
     return (
-      <div className="divide-y divide-border/40 rounded-md border border-border/70 bg-card p-1 text-xs w-full">
+      <div className="divide-y divide-border/40 rounded-md border border-border/70 bg-card text-xs w-full">
         {entries.map(([subKey, subVal]) => (
-          <div key={subKey} className="flex items-start justify-between gap-2 p-1.5">
-            <span className="font-semibold text-muted-foreground whitespace-nowrap text-[11px]">
-              {translatePayloadKey(subKey)}:
-            </span>
-            <span className="font-medium text-foreground text-left break-all" dir="auto">
-              <RenderItemValue val={subVal} keyName={subKey} />
-            </span>
-          </div>
+          <PayloadKeyValueRow
+            key={subKey}
+            label={translatePayloadKey(subKey)}
+            val={subVal}
+            keyName={subKey}
+            compact
+          />
         ))}
       </div>
     );
   }
 
   return (
-    <span className="font-medium text-foreground text-left break-all" dir="auto">
+    <span className="font-medium text-foreground break-words" dir="auto">
       {translatePayloadValue(val, keyName)}
     </span>
   );
@@ -137,13 +179,13 @@ function PayloadBlock({
 
       {showRaw || !isComplex ? (
         <pre
-          className="max-h-52 overflow-auto text-[11px] font-mono bg-card p-2 rounded-lg border border-border text-foreground text-left"
+          className="max-h-72 overflow-auto text-[11px] font-mono bg-card p-2.5 rounded-lg border border-border text-foreground text-left"
           dir="ltr"
         >
           {JSON.stringify(data, null, 2)}
         </pre>
       ) : Array.isArray(data) ? (
-        <div className="max-h-52 overflow-auto space-y-2 rounded-lg border border-border bg-card p-2">
+        <div className="max-h-72 overflow-auto space-y-2 rounded-lg border border-border bg-card p-2.5">
           {data.length === 0 ? (
             <p className="text-xs text-muted-foreground">لا توجد عناصر</p>
           ) : (
@@ -158,16 +200,14 @@ function PayloadBlock({
           )}
         </div>
       ) : (
-        <div className="max-h-52 overflow-auto divide-y divide-border/60 rounded-lg border border-border bg-card">
+        <div className="max-h-72 overflow-auto divide-y divide-border/60 rounded-lg border border-border bg-card">
           {Object.entries(data as Record<string, unknown>).map(([key, val]) => (
-            <div key={key} className="flex items-start justify-between gap-3 p-2 text-xs">
-              <span className="font-semibold text-muted-foreground whitespace-nowrap">
-                {translatePayloadKey(key)}:
-              </span>
-              <span className="font-medium text-foreground text-left break-all" dir="auto">
-                <RenderItemValue val={val} keyName={key} />
-              </span>
-            </div>
+            <PayloadKeyValueRow
+              key={key}
+              label={translatePayloadKey(key)}
+              val={val}
+              keyName={key}
+            />
           ))}
         </div>
       )}
@@ -267,7 +307,11 @@ export function AuditLogQuickViewModal({
         {(log.beforeData != null || log.afterData != null || log.metadata != null) && (
           <div className="space-y-3 pt-2">
             <h4 className="text-xs font-bold text-muted-foreground">تفاصيل بيانات العملية (Payload):</h4>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <div
+              className={`grid grid-cols-1 gap-3 ${
+                log.beforeData != null && log.afterData != null ? 'md:grid-cols-2' : ''
+              }`}
+            >
               {log.beforeData != null && (
                 <PayloadBlock
                   title="البيانات السابقة (Before)"

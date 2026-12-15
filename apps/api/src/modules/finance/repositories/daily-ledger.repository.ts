@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, desc, eq, gte, lte } from 'drizzle-orm';
+import { and, desc, eq } from 'drizzle-orm';
 import { PERMISSIONS, SystemRole } from '@edu-center/shared';
 import { AuthenticatedUser } from '../../../common/decorators/current-user.decorator';
 import { DRIZZLE_DB, DrizzleDatabase } from '../../../database/database.module';
@@ -14,7 +14,7 @@ import {
   users,
 } from '../../../database/schemas';
 import { DailyLedgerQueryDto } from '../dto/daily-ledger.dto';
-import { getAccountingDate, getMonthDateBounds, parseMoney, roundMoney } from '../utils/money.util';
+import { getAccountingDate, parseMoney, roundMoney } from '../utils/money.util';
 
 export interface DailyLedgerEntry {
   id: string;
@@ -89,11 +89,7 @@ export class DailyLedgerRepository {
     const fallbackYearMonth = getAccountingDate().slice(0, 7);
     const resolvedYearMonth =
       query.yearMonth || (query.date ? query.date.slice(0, 7) : fallbackYearMonth);
-    // When filtering by a calendar date inside the active month, include ALL cash moved on that day (including prior-month arrears)
-    const isExactCalendarDayDrawer =
-      Boolean(query.date) && (!query.yearMonth || query.date!.slice(0, 7) === query.yearMonth);
 
-    const { monthStart, monthEnd } = getMonthDateBounds(resolvedYearMonth);
     const [paymentRows, teacherPayoutRows, assistantPayoutRows, expenseRows] =
       await Promise.all([
         allowPayments
@@ -116,13 +112,11 @@ export class DailyLedgerRepository {
               .leftJoin(users, eq(users.id, payments.receivedByUserId))
               .where(
                 query.date
-                  ? isExactCalendarDayDrawer
-                    ? eq(payments.paymentDate, query.date)
-                    : and(
-                        eq(payments.yearMonth, resolvedYearMonth),
-                        eq(payments.paymentDate, query.date),
-                      )
-                  : and(gte(payments.paymentDate, monthStart), lte(payments.paymentDate, monthEnd)),
+                  ? and(
+                      eq(payments.yearMonth, resolvedYearMonth),
+                      eq(payments.paymentDate, query.date),
+                    )
+                  : eq(payments.yearMonth, resolvedYearMonth),
               )
               .orderBy(desc(payments.paymentDate), desc(payments.createdAt))
           : Promise.resolve([]),
@@ -147,13 +141,11 @@ export class DailyLedgerRepository {
               .leftJoin(users, eq(users.id, teacherPayouts.paidByUserId))
               .where(
                 query.date
-                  ? isExactCalendarDayDrawer
-                    ? eq(teacherPayouts.payoutDate, query.date)
-                    : and(
-                        eq(teacherPayouts.yearMonth, resolvedYearMonth),
-                        eq(teacherPayouts.payoutDate, query.date),
-                      )
-                  : and(gte(teacherPayouts.payoutDate, monthStart), lte(teacherPayouts.payoutDate, monthEnd)),
+                  ? and(
+                      eq(teacherPayouts.yearMonth, resolvedYearMonth),
+                      eq(teacherPayouts.payoutDate, query.date),
+                    )
+                  : eq(teacherPayouts.yearMonth, resolvedYearMonth),
               )
               .orderBy(desc(teacherPayouts.payoutDate), desc(teacherPayouts.createdAt))
           : Promise.resolve([]),
@@ -178,13 +170,11 @@ export class DailyLedgerRepository {
               .leftJoin(users, eq(users.id, assistantPayouts.paidByUserId))
               .where(
                 query.date
-                  ? isExactCalendarDayDrawer
-                    ? eq(assistantPayouts.payoutDate, query.date)
-                    : and(
-                        eq(assistantPayouts.yearMonth, resolvedYearMonth),
-                        eq(assistantPayouts.payoutDate, query.date),
-                      )
-                  : and(gte(assistantPayouts.payoutDate, monthStart), lte(assistantPayouts.payoutDate, monthEnd)),
+                  ? and(
+                      eq(assistantPayouts.yearMonth, resolvedYearMonth),
+                      eq(assistantPayouts.payoutDate, query.date),
+                    )
+                  : eq(assistantPayouts.yearMonth, resolvedYearMonth),
               )
               .orderBy(desc(assistantPayouts.payoutDate), desc(assistantPayouts.createdAt))
           : Promise.resolve([]),
@@ -207,13 +197,11 @@ export class DailyLedgerRepository {
               .leftJoin(users, eq(users.id, expenses.recordedByUserId))
               .where(
                 query.date
-                  ? isExactCalendarDayDrawer
-                    ? eq(expenses.expenseDate, query.date)
-                    : and(
-                        eq(expenses.yearMonth, resolvedYearMonth),
-                        eq(expenses.expenseDate, query.date),
-                      )
-                  : and(gte(expenses.expenseDate, monthStart), lte(expenses.expenseDate, monthEnd)),
+                  ? and(
+                      eq(expenses.yearMonth, resolvedYearMonth),
+                      eq(expenses.expenseDate, query.date),
+                    )
+                  : eq(expenses.yearMonth, resolvedYearMonth),
               )
               .orderBy(desc(expenses.expenseDate), desc(expenses.createdAt))
           : Promise.resolve([]),

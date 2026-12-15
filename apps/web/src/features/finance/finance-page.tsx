@@ -2,7 +2,6 @@ import * as React from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  Banknote,
   Building2,
   CalendarDays,
   GraduationCap,
@@ -141,7 +140,9 @@ export function FinancePage() {
   const [selectedGroupId, setSelectedGroupId] = React.useState(
     () => searchParams.get('groupId') ?? '',
   );
-  const [selectedDate, setSelectedDate] = React.useState('');
+  const rawDate = searchParams.get('date');
+  const initialDate = rawDate && /^\d{4}-\d{2}-\d{2}$/.test(rawDate) ? rawDate : '';
+  const [selectedDate, setSelectedDate] = React.useState(initialDate);
 
   const handleSelectCollectionGroup = (nextGroupId: string) => {
     setSelectedGroupId(nextGroupId);
@@ -179,6 +180,7 @@ export function FinancePage() {
       (prev) => {
         const next = new URLSearchParams(prev);
         next.set('yearMonth', nextYearMonth);
+        next.delete('date');
         return next;
       },
       { replace: true },
@@ -186,21 +188,19 @@ export function FinancePage() {
   };
 
   const handleDateChange = (nextDate: string) => {
-    if (nextDate && /^\d{4}-\d{2}-\d{2}$/.test(nextDate)) {
-      const nextYm = nextDate.slice(0, 7);
-      if (nextYm !== yearMonth) {
-        setYearMonth(nextYm);
-        setSearchParams(
-          (prev) => {
-            const next = new URLSearchParams(prev);
-            next.set('yearMonth', nextYm);
-            return next;
-          },
-          { replace: true },
-        );
-      }
-    }
     setSelectedDate(nextDate);
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        if (nextDate && /^\d{4}-\d{2}-\d{2}$/.test(nextDate)) {
+          next.set('date', nextDate);
+        } else {
+          next.delete('date');
+        }
+        return next;
+      },
+      { replace: true },
+    );
   };
 
   const { data: lookups } = useQuery<FinanceLookups>({
@@ -232,14 +232,19 @@ export function FinancePage() {
     onError: (err) => notify(extractErrorMessage(err), 'error'),
   });
 
-  const staffTotalDues =
-    (summary?.teachers.totalDues ?? 0) + (summary?.assistants.totalDues ?? 0);
+  const teachersDuesAmount = summary?.teachers.totalDues ?? 0;
+  const assistantsDuesAmount = summary?.assistants.totalDues ?? 0;
+  const staffTotalDues = teachersDuesAmount + assistantsDuesAmount;
   const staffRemaining =
     (summary?.teachers.remainingBalance ?? 0) +
     (summary?.assistants.remainingBalance ?? 0);
   const centerDuesAmount = summary?.centerDues ?? summary?.netCenterProfit ?? 0;
   const expensesAmount = summary?.expenses.totalAmount ?? 0;
+  const teachersPaidOutAmount = summary?.teachers.totalPaidOut ?? 0;
   const assistantsPaidOutAmount = summary?.assistants.totalPaidOut ?? 0;
+  const totalOutflowAmount = Number(
+    (expensesAmount + teachersPaidOutAmount + assistantsPaidOutAmount).toFixed(2),
+  );
   const netProfitAmount =
     summary?.netProfitAfterExpenses ??
     centerDuesAmount - expensesAmount - assistantsPaidOutAmount;
@@ -310,10 +315,7 @@ export function FinancePage() {
             onClick={() => {
               const today = getTodayIsoDate();
               const isTogglingOff = selectedDate === today;
-              if (!isTogglingOff && today.slice(0, 7) !== yearMonth) {
-                handleYearMonthChange(today.slice(0, 7));
-              }
-              setSelectedDate(isTogglingOff ? '' : today);
+              handleDateChange(isTogglingOff ? '' : today);
               if (activeTab === 'student-billing') {
                 handleTabChange('daily-ledger');
               }
@@ -329,12 +331,14 @@ export function FinancePage() {
           {selectedDate ? (
             <>
               <Badge variant="info" className="gap-1.5 px-2.5 py-1 text-xs">
-                <span>يتم تصفية الجداول ليوم: {formatDateAr(selectedDate)}</span>
+                <span>
+                  حركات {formatYearMonthAr(yearMonth)} ليوم: {formatDateAr(selectedDate)}
+                </span>
               </Badge>
               <Button
                 variant="ghost"
                 size="sm"
-                onClick={() => setSelectedDate('')}
+                onClick={() => handleDateChange('')}
                 className="h-8 text-xs text-muted-foreground hover:text-foreground"
               >
                 عرض كل الشهر
@@ -349,19 +353,19 @@ export function FinancePage() {
         </div>
       </div>
 
-      {/* ملحوظة قاعدة الاحتساب النقدي */}
+      {/* توضيح مبسّط لطريقة الحساب */}
       <div className="flex items-start gap-2.5 rounded-xl border border-emerald-500/30 bg-emerald-500/[0.06] px-4 py-2.5 text-xs text-emerald-950 dark:text-emerald-200 no-print">
         <Wallet className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
         <p className="leading-relaxed">
-          <strong className="font-extrabold">ملحوظة محاسبية:</strong> يتم احتساب إيرادات المجموعات، ونصيب المدرسين، ومستحقات السنتر بناءً على{' '}
-          <strong className="font-extrabold">المبالغ المحصّلة فعلياً فقط (التي دخلت الخزينة)</strong>، وتتحدث كل الأرقام تلقائياً فور تسجيل أي إيصال تحصيل.
+          <strong className="font-extrabold">توضيح بسيط:</strong> نصيب المدرسين ونصيب السنتر وصافي الربح بيتحسبوا على{' '}
+          <strong className="font-extrabold">الفلوس اللي الطلاب دفعوها فعلياً بس</strong>، وبيتحدثوا تلقائياً أول ما تسجل أي إيصال دفع.
         </p>
       </div>
 
       <div
         className={`grid grid-cols-1 gap-4 sm:grid-cols-2 no-print ${
           canViewFullFinance
-            ? 'lg:grid-cols-4'
+            ? 'lg:grid-cols-3'
             : canViewPayouts || canViewExpenses
               ? 'lg:grid-cols-4'
               : 'lg:grid-cols-2'
@@ -370,16 +374,16 @@ export function FinancePage() {
         {canViewCollections && (
           <>
             <StatCard
-              title={`مستحقات الطلاب (${formatYearMonthAr(yearMonth)})`}
+              title={`إجمالي اشتراكات الطلاب (${formatYearMonthAr(yearMonth)})`}
               value={formatCurrency(summary?.students.totalDue ?? 0)}
-              subtitle={`المتبقي للتحصيل: ${formatCurrency(summary?.students.remainingBalance ?? 0)}`}
+              subtitle={`باقي على الطلاب: ${formatCurrency(summary?.students.remainingBalance ?? 0)}`}
               icon={GraduationCap}
               tone="primary"
             />
             <StatCard
               title="إجمالي المحصّل من الطلاب"
               value={formatCurrency(summary?.students.totalPaid ?? 0)}
-              subtitle="بناءً على الإيصالات المسجلة"
+              subtitle="الفلوس اللي الطلاب دفعوها فعلياً"
               icon={Wallet}
               tone="success"
             />
@@ -389,46 +393,49 @@ export function FinancePage() {
           <StatCard
             title="مستحقات المدرسين والمساعدين"
             value={formatCurrency(staffTotalDues)}
-            subtitle={`المتبقي للصرف: ${formatCurrency(staffRemaining)}`}
+            subtitle={`مدرسين ${formatCurrency(teachersDuesAmount)} + مساعدين ${formatCurrency(assistantsDuesAmount)} (باقي لهم: ${formatCurrency(staffRemaining)})`}
             icon={Users}
             tone="purple"
           />
         )}
         {canViewFullFinance && (
           <StatCard
-            title="مستحقات السنتر"
+            title="نصيب السنتر من المحصّل"
             value={formatCurrency(summary?.centerDues ?? summary?.netCenterProfit ?? 0)}
-            subtitle="نصيب السنتر من المحصّل الفعلي الذي دخل الخزينة"
+            subtitle="بعد خصم نصيب المدرسين من الفلوس المحصّلة"
             icon={Building2}
             tone="primary"
           />
         )}
         {canViewExpenses && (
           <StatCard
-            title="مصروفات السنتر الشهرية"
-            value={formatCurrency(summary?.expenses.totalAmount ?? 0)}
-            subtitle="إيجار ومرافق ومستلزمات وإدارة"
+            title={
+              canViewFullFinance || canViewPayouts
+                ? 'إجمالي المنصرف والمصروفات'
+                : 'مصروفات السنتر الشهرية'
+            }
+            value={formatCurrency(
+              canViewFullFinance || canViewPayouts
+                ? totalOutflowAmount
+                : expensesAmount,
+            )}
+            subtitle={
+              canViewFullFinance || canViewPayouts
+                ? `مصروفات ${formatCurrency(expensesAmount)} + مدرسين ${formatCurrency(teachersPaidOutAmount)} + مساعدين ${formatCurrency(assistantsPaidOutAmount)}`
+                : 'إيجار ومرافق ومستلزمات وإدارة'
+            }
             icon={Building2}
             tone="warning"
           />
         )}
         {canViewFullFinance && (
-          <>
-            <StatCard
-              title="صافي ربح السنتر"
-              value={formatCurrency(netProfitAmount)}
-              subtitle={`سنتر ${formatCurrency(centerDuesAmount)} − صرف مساعدين ${formatCurrency(assistantsPaidOutAmount)} − مصروفات ${formatCurrency(expensesAmount)}`}
-              icon={TrendingUp}
-              tone={netProfitAmount >= 0 ? 'success' : 'danger'}
-            />
-            <StatCard
-              title="صافي التدفق النقدي"
-              value={formatCurrency(summary?.netCashFlow ?? 0)}
-              subtitle="حركة الخزينة خلال أيام الشهر تقويمياً (حسب تاريخ السداد)"
-              icon={Banknote}
-              tone={(summary?.netCashFlow ?? 0) >= 0 ? 'success' : 'danger'}
-            />
-          </>
+          <StatCard
+            title="صافي ربح السنتر"
+            value={formatCurrency(netProfitAmount)}
+            subtitle={`نصيب السنتر ${formatCurrency(centerDuesAmount)} − صرف مساعدين ${formatCurrency(assistantsPaidOutAmount)} − مصروفات ${formatCurrency(expensesAmount)}`}
+            icon={TrendingUp}
+            tone={netProfitAmount >= 0 ? 'success' : 'danger'}
+          />
         )}
       </div>
 
@@ -524,7 +531,7 @@ export function FinancePage() {
               yearMonth={yearMonth}
               isMonthClosed={Boolean(summary?.isMonthClosed)}
               selectedDate={selectedDate}
-              onClearDate={() => setSelectedDate('')}
+              onClearDate={() => handleDateChange('')}
               onShowReceipt={(r) => setActiveReceipt(r)}
             />
           </TabsContent>
@@ -554,7 +561,7 @@ export function FinancePage() {
             <ExpensesTab
               yearMonth={yearMonth}
               selectedDate={selectedDate}
-              onClearDate={() => setSelectedDate('')}
+              onClearDate={() => handleDateChange('')}
               isMonthClosed={Boolean(summary?.isMonthClosed)}
             />
           </TabsContent>

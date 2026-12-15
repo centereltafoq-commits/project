@@ -61,9 +61,7 @@ export class TeacherPayoutsRepository {
     const { page, limit, offset } = normalizePagination(query.page, query.limit);
     const conditions: SQL[] = [];
 
-    const isExactCalendarDayDrawer =
-      Boolean(query.date) && (!query.yearMonth || query.date!.slice(0, 7) === query.yearMonth);
-    if (query.yearMonth && !isExactCalendarDayDrawer) {
+    if (query.yearMonth) {
       conditions.push(eq(teacherPayouts.yearMonth, query.yearMonth));
     }
     if (query.date) conditions.push(eq(teacherPayouts.payoutDate, query.date));

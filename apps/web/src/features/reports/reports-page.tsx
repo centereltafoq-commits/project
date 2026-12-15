@@ -263,17 +263,12 @@ export function ReportsPage() {
         yearMonth={yearMonth}
         onYearMonthChange={(v) => {
           setYearMonth(v);
-          if (date && !date.startsWith(v)) {
-            setDate('');
-          }
+          setDate('');
           setPage(1);
         }}
         date={date}
         onDateChange={(nextDate) => {
           setDate(nextDate);
-          if (nextDate && nextDate.slice(0, 7) !== yearMonth) {
-            setYearMonth(nextDate.slice(0, 7));
-          }
           setPage(1);
         }}
         groupId={groupId}

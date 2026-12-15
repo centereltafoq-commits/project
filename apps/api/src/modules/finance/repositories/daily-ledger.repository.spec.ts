@@ -21,7 +21,7 @@ function serializeSqlNodes(node: unknown): string {
 }
 
 describe('DailyLedgerRepository - Strict Month Isolation', () => {
-  it('uses calendar dates for the monthly totals and keeps explicit out-of-month queries scoped to their billing month', async () => {
+  it('always isolates all 4 ledger tables strictly by year_month for both monthly and daily queries', async () => {
     const capturedWheres: Array<{ table: unknown; whereText: string }> = [];
 
     const mockDb = {
@@ -50,17 +50,29 @@ describe('DailyLedgerRepository - Strict Month Isolation', () => {
 
     expect(capturedWheres).toHaveLength(4);
     for (const entry of capturedWheres) {
-      expect(entry.whereText).not.toContain('year_month');
-      expect(entry.whereText).toContain('2026-10-01');
-      expect(entry.whereText).toContain('2026-10-31');
+      expect(entry.whereText).toContain('year_month');
+      expect(entry.whereText).toContain('2026-10');
+      expect(entry.whereText).not.toContain('2026-10-01');
+      expect(entry.whereText).not.toContain('2026-10-31');
+    }
+
+    // Even when date belongs to the same calendar month (2026-12-15 inside 2026-12),
+    // year_month MUST remain enforced so cross-month receipts (e.g. 2026-11) never leak into 2026-12.
+    capturedWheres.length = 0;
+    await repo.getDailyLedger({ yearMonth: '2026-12', date: '2026-12-15' });
+    expect(capturedWheres).toHaveLength(4);
+    for (const entry of capturedWheres) {
+      expect(entry.whereText).toContain('year_month');
+      expect(entry.whereText).toContain('2026-12');
+      expect(entry.whereText).toContain('2026-12-15');
     }
 
     capturedWheres.length = 0;
-    await repo.getDailyLedger({ yearMonth: '2026-10', date: '2026-11-27' });
+    await repo.getDailyLedger({ yearMonth: '2026-11', date: '2026-12-15' });
     expect(capturedWheres).toHaveLength(4);
     expect(capturedWheres.find((c) => c.table === payments)?.whereText).toContain('year_month');
-    expect(capturedWheres.find((c) => c.table === payments)?.whereText).toContain('2026-10');
-    expect(capturedWheres.find((c) => c.table === payments)?.whereText).toContain('2026-11-27');
+    expect(capturedWheres.find((c) => c.table === payments)?.whereText).toContain('2026-11');
+    expect(capturedWheres.find((c) => c.table === payments)?.whereText).toContain('2026-12-15');
     expect(capturedWheres.find((c) => c.table === teacherPayouts)?.whereText).toContain('year_month');
     expect(capturedWheres.find((c) => c.table === assistantPayouts)?.whereText).toContain('year_month');
     expect(capturedWheres.find((c) => c.table === expenses)?.whereText).toContain('year_month');

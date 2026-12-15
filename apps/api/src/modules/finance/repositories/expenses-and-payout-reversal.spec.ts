@@ -26,7 +26,7 @@ function serializeSqlNodes(node: unknown): string {
 }
 
 describe('Step 3 Finance Invariants - Expenses Drawer, Late Payout Reversal & Calendar Date Lock', () => {
-  it('drops yearMonth filter in ExpensesRepository when filtering an exact calendar day inside that month', async () => {
+  it('preserves strict yearMonth filter in ExpensesRepository alongside expenseDate when filtering a specific day', async () => {
     const capturedWheres: string[] = [];
     const mockDb: any = {
       select: (fields: Record<string, unknown>) => {
@@ -59,9 +59,11 @@ describe('Step 3 Finance Invariants - Expenses Drawer, Late Payout Reversal & Ca
       limit: 25,
     });
 
-    // Main query & summary must filter by expense_date = 2026-11-02 WITHOUT year_month = 2026-11
+    // Strict month isolation: main query & summary must keep both year_month = 2026-11 AND expense_date = 2026-11-02
     expect(capturedWheres[0]).toContain('expense_date');
-    expect(capturedWheres[0]).not.toContain('year_month');
+    expect(capturedWheres[0]).toContain('2026-11-02');
+    expect(capturedWheres[0]).toContain('year_month');
+    expect(capturedWheres[0]).toContain('2026-11');
   });
 
   it('rejects backdated transactions whose calendar date falls in a closed month', async () => {

@@ -150,16 +150,27 @@ describe('ClassroomsService - Flexible Allocation & Conflict Prevention', () => 
         },
       ]);
 
-      await expect(
-        service.allocateGroup(
+      let caughtError: unknown;
+      try {
+        await service.allocateGroup(
           'room-1',
           {
             groupId: 'group-1',
             slots: [{ dayOfWeek: 0, startTime: '16:00', endTime: '18:00', classroomId: 'room-1' }],
           },
           mockActor,
-        ),
-      ).rejects.toThrow(ConflictException);
+        );
+      } catch (err) {
+        caughtError = err;
+      }
+
+      expect(caughtError).toBeInstanceOf(ConflictException);
+      expect((caughtError as ConflictException).getResponse()).toMatchObject({
+        conflictType: 'CLASSROOM_SCHEDULE_CONFLICT',
+        conflictingGroupId: 'group-2',
+        conflictingGroupName: 'مجموعة الكيمياء',
+        conflictingClassroomId: 'room-1',
+      });
     });
 
     it('allows back-to-back non-overlapping slots on the same dayOfWeek', async () => {

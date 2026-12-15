@@ -42,11 +42,7 @@ export class ExpensesRepository {
     const conditions: SQL[] = [];
     const summaryConditions: SQL[] = [];
 
-    const isExactCalendarDayDrawer = Boolean(
-      query.date && (!query.yearMonth || query.date.startsWith(query.yearMonth)),
-    );
-
-    if (query.yearMonth && !isExactCalendarDayDrawer) {
+    if (query.yearMonth) {
       conditions.push(eq(expenses.yearMonth, query.yearMonth));
       summaryConditions.push(eq(expenses.yearMonth, query.yearMonth));
     }

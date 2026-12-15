@@ -1,4 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { MemoryRouter } from 'react-router-dom';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { FullMonthAbsencePolicy, GroupRevenueSplitMethod } from '@edu-center/shared';
@@ -70,9 +71,11 @@ describe('GroupFormModal - monthly price transition safeguard', () => {
     try {
       const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
       render(
-        <QueryClientProvider client={qc}>
-          <GroupFormModal open={true} onOpenChange={vi.fn()} group={SAMPLE_GROUP} />
-        </QueryClientProvider>,
+        <MemoryRouter>
+          <QueryClientProvider client={qc}>
+            <GroupFormModal open={true} onOpenChange={vi.fn()} group={SAMPLE_GROUP} />
+          </QueryClientProvider>
+        </MemoryRouter>,
       );
 
       expect(

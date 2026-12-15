@@ -51,7 +51,7 @@ export class DashboardRepository {
       [assistantPaidRow],
       [expensesRow],
       roomsSnapshot,
-      studentPaymentRows,
+      [subscriptionStatsRow],
       groupPaymentRows,
       sessionProgressSummary,
     ] = await Promise.all([
@@ -172,13 +172,16 @@ export class DashboardRepository {
       this.db
         .select({
           todayCollected: sql<string>`COALESCE(SUM(${payments.amount}), 0)::text`,
-          todayCount: sql<number>`COUNT(*) FILTER (WHERE ${payments.amount} > 0)::int`,
+          todayCount: sql<number>`COUNT(*)::int`,
         })
         .from(payments)
         .where(
-          todayDate.slice(0, 7) === yearMonth
-            ? eq(payments.paymentDate, todayDate)
-            : and(eq(payments.paymentDate, todayDate), eq(payments.yearMonth, yearMonth)),
+          and(
+            eq(payments.paymentDate, todayDate),
+            eq(payments.yearMonth, yearMonth),
+            sql`${payments.amount} > 0`,
+            sql`NOT EXISTS (SELECT 1 FROM payments rev WHERE rev.reverses_payment_id = ${payments.id})`,
+          ),
         ),
       this.db.execute<{ total_dues: string; total_center_share: string }>(sql`
         SELECT
@@ -220,22 +223,22 @@ export class DashboardRepository {
       queryClassroomsLiveSnapshot(this.db, todayDate, currentTime),
       this.db
         .select({
-          studentId: studentMonthlyRecords.studentId,
-          hasPartialRow: sql<boolean>`BOOL_OR(${studentMonthlyRecords.remainingBalance} > 0 AND ${studentMonthlyRecords.totalPaid} > 0)`,
-          hasUnpaidRow: sql<boolean>`BOOL_OR(${studentMonthlyRecords.remainingBalance} > 0 AND ${studentMonthlyRecords.totalPaid} <= 0)`,
-          hasBilledActivity: sql<boolean>`BOOL_OR(${studentMonthlyRecords.totalDue} > 0 OR ${studentMonthlyRecords.totalPaid} > 0 OR ${studentMonthlyRecords.remainingBalance} > 0)`,
-          partialRemainingBalance: sql<string>`COALESCE(SUM(CASE WHEN ${studentMonthlyRecords.remainingBalance} > 0 AND ${studentMonthlyRecords.totalPaid} > 0 THEN ${studentMonthlyRecords.remainingBalance} ELSE 0 END), 0)::text`,
-          totalRemainingBalance: sql<string>`COALESCE(SUM(CASE WHEN ${studentMonthlyRecords.remainingBalance} > 0 THEN ${studentMonthlyRecords.remainingBalance} ELSE 0 END), 0)::text`,
+          paidSubscriptionsCount: sql<number>`COUNT(*) FILTER (WHERE ${studentMonthlyRecords.remainingBalance} <= 0 AND (${studentMonthlyRecords.totalDue} > 0 OR ${studentMonthlyRecords.totalPaid} > 0))::int`,
+          partialSubscriptionsCount: sql<number>`COUNT(*) FILTER (WHERE ${studentMonthlyRecords.remainingBalance} > 0 AND ${studentMonthlyRecords.totalPaid} > 0)::int`,
+          partialSubscriptionsRemainingAmount: sql<string>`COALESCE(SUM(CASE WHEN ${studentMonthlyRecords.remainingBalance} > 0 AND ${studentMonthlyRecords.totalPaid} > 0 THEN ${studentMonthlyRecords.remainingBalance} ELSE 0 END), 0)::text`,
+          unpaidSubscriptionsCount: sql<number>`COUNT(*) FILTER (WHERE ${studentMonthlyRecords.remainingBalance} > 0 AND ${studentMonthlyRecords.totalPaid} <= 0)::int`,
+          unpaidSubscriptionsRemainingAmount: sql<string>`COALESCE(SUM(CASE WHEN ${studentMonthlyRecords.remainingBalance} > 0 AND ${studentMonthlyRecords.totalPaid} <= 0 THEN ${studentMonthlyRecords.remainingBalance} ELSE 0 END), 0)::text`,
+          monthlyActiveStudentsCount: sql<number>`COUNT(DISTINCT ${studentMonthlyRecords.studentId}) FILTER (WHERE ${studentMonthlyRecords.totalDue} > 0 OR ${studentMonthlyRecords.totalPaid} > 0 OR ${studentMonthlyRecords.remainingBalance} > 0)::int`,
         })
         .from(studentMonthlyRecords)
-        .where(eq(studentMonthlyRecords.yearMonth, yearMonth))
-        .groupBy(studentMonthlyRecords.studentId),
+        .where(eq(studentMonthlyRecords.yearMonth, yearMonth)),
       this.db
         .select({
           groupId: studentMonthlyRecords.groupId,
           totalDue: sql<string>`COALESCE(SUM(${studentMonthlyRecords.totalDue}), 0)::text`,
           totalPaid: sql<string>`COALESCE(SUM(${studentMonthlyRecords.totalPaid}), 0)::text`,
           remainingBalance: sql<string>`COALESCE(SUM(${studentMonthlyRecords.remainingBalance}), 0)::text`,
+          hasUnpaidRow: sql<boolean>`BOOL_OR(${studentMonthlyRecords.remainingBalance} > 0)`,
         })
         .from(studentMonthlyRecords)
         .where(eq(studentMonthlyRecords.yearMonth, yearMonth))
@@ -270,41 +273,32 @@ export class DashboardRepository {
           ? Math.min(100, Math.round((totalCollectedPayments / totalRevenue) * 100))
           : 0;
 
-    let paidStudentsCount = 0;
-    let partialStudentsCount = 0;
-    let partialStudentsRemainingAmount = 0;
-    let unpaidStudentsCount = 0;
-    let unpaidStudentsRemainingAmount = 0;
-    for (const row of studentPaymentRows) {
-      const studentTotalRem = Number(
-        (row as { totalRemainingBalance?: string }).totalRemainingBalance ??
-          row.partialRemainingBalance ??
-          0,
-      );
-      if (row.hasPartialRow) {
-        partialStudentsCount += 1;
-        partialStudentsRemainingAmount += studentTotalRem;
-      } else if (row.hasUnpaidRow) {
-        unpaidStudentsCount += 1;
-        unpaidStudentsRemainingAmount += studentTotalRem;
-      } else if (row.hasBilledActivity) {
-        paidStudentsCount += 1;
-      }
-    }
-    partialStudentsRemainingAmount = Number(partialStudentsRemainingAmount.toFixed(2));
-    unpaidStudentsRemainingAmount = Number(unpaidStudentsRemainingAmount.toFixed(2));
+    const paidStudentsCount = Number(subscriptionStatsRow?.paidSubscriptionsCount ?? 0);
+    const partialStudentsCount = Number(subscriptionStatsRow?.partialSubscriptionsCount ?? 0);
+    const partialStudentsRemainingAmount = Number(
+      Number(subscriptionStatsRow?.partialSubscriptionsRemainingAmount ?? 0).toFixed(2),
+    );
+    const unpaidStudentsCount = Number(subscriptionStatsRow?.unpaidSubscriptionsCount ?? 0);
+    const unpaidStudentsRemainingAmount = Number(
+      Number(subscriptionStatsRow?.unpaidSubscriptionsRemainingAmount ?? 0).toFixed(2),
+    );
     const totalBilledStudentsCount =
       paidStudentsCount + partialStudentsCount + unpaidStudentsCount;
-    const monthlyActiveStudentsCount = totalBilledStudentsCount;
+    const monthlyActiveStudentsCount = Number(
+      subscriptionStatsRow?.monthlyActiveStudentsCount ?? 0,
+    );
     const monthlyActiveEnrollmentsCount = Number(studentFinRow?.activeEnrollmentsCount ?? 0);
 
     let paidGroupsCount = 0;
     let unpaidGroupsCount = 0;
     for (const row of groupPaymentRows) {
-      const remaining = Number(row.remainingBalance ?? 0);
+      const hasUnpaidRow =
+        typeof row.hasUnpaidRow === 'boolean'
+          ? row.hasUnpaidRow
+          : Number(row.remainingBalance ?? 0) > 0;
       const totalDue = Number(row.totalDue ?? 0);
       const totalPaid = Number(row.totalPaid ?? 0);
-      if (remaining > 0) {
+      if (hasUnpaidRow) {
         unpaidGroupsCount += 1;
       } else if (totalDue > 0 || totalPaid > 0) {
         paidGroupsCount += 1;

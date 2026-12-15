@@ -16,11 +16,8 @@ export class CashflowReportsRepository {
     yearMonth: string,
     pg: NormalizedReportPagination,
   ) {
-    const conds: SQL[] = [
-      query.date
-        ? eq(payments.paymentDate, query.date)
-        : eq(payments.yearMonth, yearMonth),
-    ];
+    const conds: SQL[] = [eq(payments.yearMonth, yearMonth)];
+    if (query.date) conds.push(eq(payments.paymentDate, query.date));
     if (query.studentId) conds.push(eq(payments.studentId, query.studentId));
     const allocationConditions = [
       sql`pa.payment_id = ${payments.id}`,
@@ -105,11 +102,8 @@ export class CashflowReportsRepository {
     yearMonth: string,
     pg: NormalizedReportPagination,
   ) {
-    const conds: SQL[] = [
-      query.date
-        ? eq(expenses.expenseDate, query.date)
-        : eq(expenses.yearMonth, yearMonth),
-    ];
+    const conds: SQL[] = [eq(expenses.yearMonth, yearMonth)];
+    if (query.date) conds.push(eq(expenses.expenseDate, query.date));
     if (query.status) conds.push(eq(expenses.category, query.status));
     if (query.search) {
       const p = `%${query.search}%`;

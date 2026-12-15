@@ -1,4 +1,5 @@
 import * as React from 'react';
+import { useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   AlertTriangle,
@@ -7,6 +8,8 @@ import {
   Calendar,
   CheckCircle,
   Clock,
+  Edit3,
+  ExternalLink,
   Plus,
   Search,
   Trash2,
@@ -22,7 +25,12 @@ import {
   Select,
   useToast,
 } from '@/design-system';
-import { apiClient, extractErrorMessage } from '@/lib/api-client';
+import {
+  apiClient,
+  extractErrorMessage,
+  extractScheduleConflict,
+  ScheduleConflictInfo,
+} from '@/lib/api-client';
 import { ARABIC_DAYS, formatTimeRangeAr } from '@/lib/formatters';
 import { confirmAction } from '@/lib/alerts';
 import { AllocatedGroupItem, ClassroomRow } from './classrooms.types';
@@ -60,11 +68,18 @@ interface DraftSlot {
 
 type ModalViewMode = 'list' | 'assign' | 'edit';
 
+interface ConflictWarningItem {
+  message: string;
+  conflictingGroupId?: string;
+  conflictingGroupName?: string;
+}
+
 export function ClassroomAllocationModal({
   open,
   onOpenChange,
   classroom,
 }: ClassroomAllocationModalProps) {
+  const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { notify } = useToast();
 
@@ -75,6 +90,7 @@ export function ClassroomAllocationModal({
   const [updateUpcoming, setUpdateUpcoming] = React.useState<boolean>(true);
   const [allowOverCapacity, setAllowOverCapacity] = React.useState<boolean>(false);
   const [includeAll, setIncludeAll] = React.useState<boolean>(false);
+  const [serverConflict, setServerConflict] = React.useState<ScheduleConflictInfo | null>(null);
 
   React.useEffect(() => {
     if (!open) {
@@ -84,6 +100,7 @@ export function ClassroomAllocationModal({
       setDraftSlots([]);
       setAllowOverCapacity(false);
       setIncludeAll(false);
+      setServerConflict(null);
     }
   }, [open, classroom?.id]);
 
@@ -151,15 +168,17 @@ export function ClassroomAllocationModal({
     );
   }, [selectedGroup?.id, classroom?.id]);
 
-  const conflictWarnings = React.useMemo(() => {
+  const conflictWarnings = React.useMemo<ConflictWarningItem[]>(() => {
     if (!selectedGroup || !classroom) return [];
-    const warnings: string[] = [];
+    const warnings: ConflictWarningItem[] = [];
 
     for (let i = 0; i < draftSlots.length; i++) {
       const slotA = draftSlots[i];
       if (!slotA.startTime || !slotA.endTime || slotA.startTime >= slotA.endTime) {
         const dayName = ARABIC_DAYS[slotA.dayOfWeek] ?? String(slotA.dayOfWeek);
-        warnings.push(`موعد غير صالح يوم (${dayName}): وقت النهاية يجب أن يكون بعد وقت البداية`);
+        warnings.push({
+          message: `موعد غير صالح يوم (${dayName}): وقت النهاية يجب أن يكون بعد وقت البداية`,
+        });
         continue;
       }
 
@@ -171,7 +190,9 @@ export function ClassroomAllocationModal({
           slotA.endTime > slotSelf.startTime
         ) {
           const dayName = ARABIC_DAYS[slotA.dayOfWeek] ?? String(slotA.dayOfWeek);
-          warnings.push(`تعارض داخلي بين مواعيد المجموعة نفسها يوم (${dayName})`);
+          warnings.push({
+            message: `تعارض داخلي بين مواعيد المجموعة نفسها يوم (${dayName})`,
+          });
         }
       }
 
@@ -186,15 +207,21 @@ export function ClassroomAllocationModal({
             slotA.endTime > bStart
           ) {
             const dayName = ARABIC_DAYS[slotA.dayOfWeek] ?? String(slotA.dayOfWeek);
-            warnings.push(
-              `تعارض مع "${existingGroup.name}" يوم (${dayName}) (${formatTimeRangeAr(bStart, bEnd)})`,
-            );
+            warnings.push({
+              message: `تعارض مع "${existingGroup.name}" يوم (${dayName}) (${formatTimeRangeAr(bStart, bEnd)})`,
+              conflictingGroupId: existingGroup.id,
+              conflictingGroupName: existingGroup.name,
+            });
           }
         }
       }
     }
     return warnings;
   }, [selectedGroup, classroom, allocatedGroups, draftSlots]);
+
+  React.useEffect(() => {
+    setServerConflict(null);
+  }, [selectedGroupId, viewMode, draftSlots]);
 
   const isOverCapacity = React.useMemo(() => {
     if (!selectedGroup || !classroom) return false;
@@ -249,11 +276,31 @@ export function ClassroomAllocationModal({
       notify('تم حفظ التسكين والمواعيد في القاعة بنجاح', 'success');
       setSelectedGroupId('');
       setDraftSlots([]);
+      setServerConflict(null);
       setViewMode('list');
       invalidateAll();
     },
-    onError: (err) => notify(extractErrorMessage(err), 'error'),
+    onError: (err) => {
+      const conflict = extractScheduleConflict(err);
+      setServerConflict(conflict);
+      notify(extractErrorMessage(err), 'error');
+    },
   });
+
+  const handleEditConflictingGroup = React.useCallback((groupId: string) => {
+    setServerConflict(null);
+    setAllowOverCapacity(false);
+    setSelectedGroupId(groupId);
+    setViewMode('edit');
+  }, []);
+
+  const handleOpenConflictingGroupPage = React.useCallback(
+    (groupId: string) => {
+      onOpenChange(false);
+      navigate(`/groups/${groupId}?edit=1`);
+    },
+    [navigate, onOpenChange],
+  );
 
   const releaseMutation = useMutation({
     mutationFn: async (groupId: string) => {
@@ -571,6 +618,10 @@ export function ClassroomAllocationModal({
                 draftSlots={draftSlots}
                 setDraftSlots={setDraftSlots}
                 conflictWarnings={conflictWarnings}
+                serverConflict={serverConflict}
+                allocatedGroups={allocatedGroups}
+                onEditConflictingGroup={handleEditConflictingGroup}
+                onOpenConflictingGroupPage={handleOpenConflictingGroupPage}
                 isOverCapacity={isOverCapacity}
                 allowOverCapacity={allowOverCapacity}
                 setAllowOverCapacity={setAllowOverCapacity}
@@ -592,6 +643,10 @@ export function ClassroomAllocationModal({
             draftSlots={draftSlots}
             setDraftSlots={setDraftSlots}
             conflictWarnings={conflictWarnings}
+            serverConflict={serverConflict}
+            allocatedGroups={allocatedGroups}
+            onEditConflictingGroup={handleEditConflictingGroup}
+            onOpenConflictingGroupPage={handleOpenConflictingGroupPage}
             isOverCapacity={isOverCapacity}
             allowOverCapacity={allowOverCapacity}
             setAllowOverCapacity={setAllowOverCapacity}
@@ -612,7 +667,11 @@ interface ScheduleSlotsEditorProps {
   classroom: ClassroomRow;
   draftSlots: DraftSlot[];
   setDraftSlots: React.Dispatch<React.SetStateAction<DraftSlot[]>>;
-  conflictWarnings: string[];
+  conflictWarnings: ConflictWarningItem[];
+  serverConflict: ScheduleConflictInfo | null;
+  allocatedGroups: AllocatedGroupItem[];
+  onEditConflictingGroup: (groupId: string) => void;
+  onOpenConflictingGroupPage: (groupId: string) => void;
   isOverCapacity: boolean;
   allowOverCapacity: boolean;
   setAllowOverCapacity: (v: boolean) => void;
@@ -629,6 +688,10 @@ function ScheduleSlotsEditor({
   draftSlots,
   setDraftSlots,
   conflictWarnings,
+  serverConflict,
+  allocatedGroups,
+  onEditConflictingGroup,
+  onOpenConflictingGroupPage,
   isOverCapacity,
   allowOverCapacity,
   setAllowOverCapacity,
@@ -727,16 +790,76 @@ function ScheduleSlotsEditor({
       )}
 
       {conflictWarnings.length > 0 && (
-        <div className="rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-destructive space-y-1">
+        <div className="rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-destructive space-y-2">
           <div className="flex items-center gap-1.5 font-bold">
             <XCircle className="h-4 w-4 shrink-0" />
             تعارض زمني في جدول القاعة:
           </div>
           {conflictWarnings.map((w, idx) => (
-            <p key={idx} className="mr-5 text-xs">
-              {w}
-            </p>
+            <div
+              key={idx}
+              className="mr-5 flex flex-wrap items-center justify-between gap-2 text-xs"
+            >
+              <span>{w.message}</span>
+              {w.conflictingGroupId && (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="h-7 gap-1 border-destructive/40 bg-background/80 px-2.5 text-[11px] font-bold text-destructive hover:bg-destructive hover:text-destructive-foreground"
+                    onClick={() => onEditConflictingGroup(w.conflictingGroupId!)}
+                  >
+                    <Edit3 className="h-3 w-3" />
+                    تعديل مواعيدها هنا
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="h-7 gap-1 border-destructive/40 bg-background/80 px-2.5 text-[11px] font-bold text-foreground hover:bg-accent"
+                    onClick={() => onOpenConflictingGroupPage(w.conflictingGroupId!)}
+                  >
+                    <ExternalLink className="h-3 w-3" />
+                    فتح صفحة المجموعة
+                  </Button>
+                </div>
+              )}
+            </div>
           ))}
+        </div>
+      )}
+
+      {serverConflict && serverConflict.conflictingGroupId && (
+        <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-destructive space-y-2">
+          <div className="flex items-center gap-1.5 font-bold">
+            <XCircle className="h-4 w-4 shrink-0" />
+            {serverConflict.message}
+          </div>
+          <div className="mr-5 flex flex-wrap items-center gap-2">
+            {allocatedGroups.some((g) => g.id === serverConflict.conflictingGroupId) && (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="h-7 gap-1 border-destructive/40 bg-background/80 px-2.5 text-[11px] font-bold text-destructive hover:bg-destructive hover:text-destructive-foreground"
+                onClick={() => onEditConflictingGroup(serverConflict.conflictingGroupId!)}
+              >
+                <Edit3 className="h-3 w-3" />
+                تعديل مواعيدها هنا
+              </Button>
+            )}
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="h-7 gap-1 border-destructive/40 bg-background/80 px-2.5 text-[11px] font-bold text-foreground hover:bg-accent"
+              onClick={() => onOpenConflictingGroupPage(serverConflict.conflictingGroupId!)}
+            >
+              <ExternalLink className="h-3 w-3" />
+              الانتقال لصفحة المجموعة{serverConflict.conflictingGroupName ? ` (${serverConflict.conflictingGroupName})` : ''}
+            </Button>
+          </div>
         </div>
       )}
 

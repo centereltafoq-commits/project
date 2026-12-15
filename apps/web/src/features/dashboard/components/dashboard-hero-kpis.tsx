@@ -210,7 +210,6 @@ export function DashboardHeroKpis({ data }: DashboardHeroKpisProps) {
   }
 
   const todayPaymentsCount = data.todayPaymentsCount ?? 0;
-  const isDifferentCalendarMonth = data.yearMonth !== data.todayDate.slice(0, 7);
 
   return (
     <div className="space-y-3">
@@ -230,16 +229,14 @@ export function DashboardHeroKpis({ data }: DashboardHeroKpisProps) {
                   <Badge variant="success" className="px-2 py-0.5 text-[11px]">
                     اليوم {formatDateAr(data.todayDate)}
                   </Badge>
-                  {isDifferentCalendarMonth && (
-                    <Badge variant="info" className="px-2 py-0.5 text-[11px]">
-                      عن {monthLabelAr} فقط
-                    </Badge>
-                  )}
+                  <Badge variant="info" className="px-2 py-0.5 text-[11px]">
+                    عن {monthLabelAr} فقط
+                  </Badge>
                 </div>
                 <p className="mt-0.5 text-xs text-muted-foreground">
                   {todayPaymentsCount > 0
-                    ? `${todayPaymentsCount.toLocaleString('en-US')} إيصال تحصيل مسجل اليوم${isDifferentCalendarMonth ? ` لحساب ${monthLabelAr}` : ''}`
-                    : `لم تُسجَّل إيصالات تحصيل اليوم${isDifferentCalendarMonth ? ` لحساب ${monthLabelAr}` : ''} بعد`}
+                    ? `${todayPaymentsCount.toLocaleString('en-US')} إيصال تحصيل فعال مسجل اليوم لحساب ${monthLabelAr}`
+                    : `لم تُسجَّل إيصالات تحصيل اليوم لحساب ${monthLabelAr} بعد`}
                 </p>
               </div>
             </div>
@@ -255,7 +252,7 @@ export function DashboardHeroKpis({ data }: DashboardHeroKpisProps) {
               </div>
 
               <Link
-                to={`/finance?tab=payments-history&yearMonth=${data.yearMonth}`}
+                to={`/finance?tab=payments-history&yearMonth=${data.yearMonth}&date=${data.todayDate}`}
                 className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-1.5 text-xs font-bold text-emerald-700 transition-colors hover:bg-emerald-500/20 dark:text-emerald-300"
               >
                 سجل الإيصالات
@@ -301,15 +298,15 @@ export function DashboardHeroKpis({ data }: DashboardHeroKpisProps) {
         </Card>
       </div>
 
-      {/* الصف الرئيسي: 5 مؤشرات أساسية لحالة سداد الطلاب (كامل / جزئي / لم يسدد) والمجموعات للشهر */}
+      {/* الصف الرئيسي: 5 مؤشرات أساسية لحالة سداد الاشتراكات (كامل / جزئي / لم يسدد) والمجموعات للشهر */}
       <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5">
-        {/* 1. الطلاب اللي دفعت */}
+        {/* 1. الاشتراكات اللي دفعت */}
         <Card className="border-emerald-500/25 bg-emerald-500/[0.03] p-4 transition-all hover:border-emerald-500/45 hover:shadow-sm">
           <div className="flex items-start justify-between gap-2">
             <div className="space-y-1 min-w-0">
               <div className="flex items-center gap-1.5">
                 <span className="text-xs font-semibold text-emerald-800 dark:text-emerald-300">
-                  الطلاب اللي دفعت
+                  الاشتراكات اللي دفعت
                 </span>
                 <Badge variant="success" className="px-1.5 py-0 text-[10px]">
                   {paidStudentsPercent}%
@@ -318,7 +315,7 @@ export function DashboardHeroKpis({ data }: DashboardHeroKpisProps) {
               <p className="text-2xl font-black tracking-tight text-emerald-600 dark:text-emerald-400 tabular-nums">
                 {paymentStats.paidStudentsCount.toLocaleString('en-US')}{' '}
                 <span className="text-sm font-bold text-emerald-700/80 dark:text-emerald-300/80">
-                  طالب مسدد
+                  اشتراك مسدد
                 </span>
               </p>
             </div>
@@ -347,13 +344,13 @@ export function DashboardHeroKpis({ data }: DashboardHeroKpisProps) {
           </div>
         </Card>
 
-        {/* 2. الطلاب اللي دفعوا أجزاء */}
+        {/* 2. اشتراكات مدفوعة جزئياً */}
         <Card className="border-orange-500/25 bg-orange-500/[0.03] p-4 transition-all hover:border-orange-500/45 hover:shadow-sm">
           <div className="flex items-start justify-between gap-2">
             <div className="space-y-1 min-w-0">
               <div className="flex items-center gap-1.5">
                 <span className="text-xs font-semibold text-orange-800 dark:text-orange-300">
-                  الطلاب اللي دفعوا أجزاء
+                  اشتراكات مدفوعة جزئياً
                 </span>
                 <Badge
                   variant={partialStudentsCount > 0 ? 'warning' : 'neutral'}
@@ -365,7 +362,7 @@ export function DashboardHeroKpis({ data }: DashboardHeroKpisProps) {
               <p className="text-2xl font-black tracking-tight text-orange-600 dark:text-orange-400 tabular-nums">
                 {partialStudentsCount.toLocaleString('en-US')}{' '}
                 <span className="text-sm font-bold text-orange-700/80 dark:text-orange-300/80">
-                  طالب دفع جزئي
+                  اشتراك دفع جزئي
                 </span>
               </p>
             </div>
@@ -397,13 +394,13 @@ export function DashboardHeroKpis({ data }: DashboardHeroKpisProps) {
           </div>
         </Card>
 
-        {/* 3. الطلاب اللي مدفعتش */}
+        {/* 3. الاشتراكات اللي مدفعتش */}
         <Card className="border-rose-500/25 bg-rose-500/[0.03] p-4 transition-all hover:border-rose-500/45 hover:shadow-sm">
           <div className="flex items-start justify-between gap-2">
             <div className="space-y-1 min-w-0">
               <div className="flex items-center gap-1.5">
                 <span className="text-xs font-semibold text-rose-800 dark:text-rose-300">
-                  الطلاب اللي مدفعتش
+                  الاشتراكات اللي مدفعتش
                 </span>
                 <Badge
                   variant={paymentStats.unpaidStudentsCount > 0 ? 'danger' : 'success'}
@@ -415,7 +412,7 @@ export function DashboardHeroKpis({ data }: DashboardHeroKpisProps) {
               <p className="text-2xl font-black tracking-tight text-rose-600 dark:text-rose-400 tabular-nums">
                 {paymentStats.unpaidStudentsCount.toLocaleString('en-US')}{' '}
                 <span className="text-sm font-bold text-rose-700/80 dark:text-rose-300/80">
-                  طالب لم يسدد
+                  اشتراك لم يسدد
                 </span>
               </p>
             </div>

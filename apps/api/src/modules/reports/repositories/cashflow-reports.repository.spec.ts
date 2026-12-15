@@ -86,4 +86,50 @@ describe('CashflowReportsRepository - Receipts Count vs Reversals', () => {
     expect(res.meta.totalItems).toBe(4);
     expect(capturedSelectSqls.join('\n')).toContain('FILTER (WHERE');
   });
+
+  it('always isolates collections and expenses daily reports strictly by yearMonth alongside date', async () => {
+    const capturedWheres: string[] = [];
+    const mockDb = {
+      select: (fields: Record<string, unknown>) => {
+        const isKpi = 'receiptsCount' in fields || 'totalExpenses' in fields;
+        const rows = isKpi
+          ? [{ totalCount: 0, receiptsCount: 0, totalCollected: '0', cashTotal: '0', electronicTotal: '0', totalExpenses: '0', expensesCount: 0 }]
+          : [];
+        const chain: any = {
+          from: () => chain,
+          innerJoin: () => chain,
+          leftJoin: () => chain,
+          where: (cond: unknown) => {
+            capturedWheres.push(serializeSqlNodes(cond));
+            return chain;
+          },
+          orderBy: () => chain,
+          limit: () => chain,
+          offset: async () => rows,
+          then: (resolve: (v: unknown) => unknown, reject: (r?: unknown) => unknown) =>
+            Promise.resolve(rows).then(resolve, reject),
+        };
+        return chain;
+      },
+    };
+
+    const repo = new CashflowReportsRepository(mockDb as any);
+    await repo.getCollectionsReport(
+      { date: '2026-12-15' },
+      '2026-12',
+      { page: 1, limit: 25, offset: 0, isExport: false },
+    );
+    await repo.getExpensesReport(
+      { date: '2026-12-15' },
+      '2026-12',
+      { page: 1, limit: 25, offset: 0, isExport: false },
+    );
+
+    expect(capturedWheres.length).toBeGreaterThanOrEqual(4);
+    for (const w of capturedWheres) {
+      expect(w).toContain('year_month');
+      expect(w).toContain('2026-12');
+      expect(w).toContain('2026-12-15');
+    }
+  });
 });

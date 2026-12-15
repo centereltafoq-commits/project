@@ -399,9 +399,13 @@ export class ClassroomsService {
             slotA.endTime > slotB.startTime
           ) {
             const dayName = ARABIC_DAYS[slotA.dayOfWeek] ?? String(slotA.dayOfWeek);
-            throw new ConflictException(
-              `تعارض في جدول القاعة: القاعة مشغولة بالفعل بالمجموعة (${other.name}) يوم (${dayName}) من ${slotB.startTime} إلى ${slotB.endTime}`,
-            );
+            throw new ConflictException({
+              message: `تعارض في جدول القاعة: القاعة مشغولة بالفعل بالمجموعة (${other.name}) يوم (${dayName}) من ${slotB.startTime} إلى ${slotB.endTime}`,
+              conflictType: 'CLASSROOM_SCHEDULE_CONFLICT',
+              conflictingGroupId: other.id,
+              conflictingGroupName: other.name,
+              conflictingClassroomId: classroomId,
+            });
           }
         }
       }
@@ -420,9 +424,13 @@ export class ClassroomsService {
             slotA.endTime > slotB.startTime
           ) {
             const dayName = ARABIC_DAYS[slotA.dayOfWeek] ?? String(slotA.dayOfWeek);
-            throw new ConflictException(
-              `تعارض في جدول المدرس: المدرس مرتبط بالفعل بالمجموعة (${other.name}) يوم (${dayName}) من ${slotB.startTime} إلى ${slotB.endTime}`,
-            );
+            throw new ConflictException({
+              message: `تعارض في جدول المدرس: المدرس مرتبط بالفعل بالمجموعة (${other.name}) يوم (${dayName}) من ${slotB.startTime} إلى ${slotB.endTime}`,
+              conflictType: 'TEACHER_SCHEDULE_CONFLICT',
+              conflictingGroupId: other.id,
+              conflictingGroupName: other.name,
+              conflictingClassroomId: other.defaultClassroomId ?? null,
+            });
           }
         }
       }

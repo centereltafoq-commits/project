@@ -73,33 +73,30 @@ function createMockDb(capturedPaymentWheres?: string[]) {
             if (smrCall === 3) {
               return [
                 {
-                  studentId: 'stu-full',
-                  hasPartialRow: false,
+                  paidSubscriptionsCount: 5,
+                  partialSubscriptionsCount: 1,
+                  partialSubscriptionsRemainingAmount: '150.00',
+                  unpaidSubscriptionsCount: 3,
+                  unpaidSubscriptionsRemainingAmount: '850.00',
+                  monthlyActiveStudentsCount: 7,
+                },
+              ];
+            }
+            if (smrCall === 4) {
+              return [
+                {
+                  groupId: 'grp-paid',
+                  totalDue: '1000.00',
+                  totalPaid: '1000.00',
+                  remainingBalance: '0.00',
                   hasUnpaidRow: false,
-                  hasBilledActivity: true,
-                  partialRemainingBalance: '0.00',
                 },
                 {
-                  studentId: 'stu-partial',
-                  hasPartialRow: true,
-                  hasUnpaidRow: false,
-                  hasBilledActivity: true,
-                  partialRemainingBalance: '150.00',
-                },
-                {
-                  studentId: 'stu-unpaid',
-                  hasPartialRow: false,
+                  groupId: 'grp-masked-by-credit',
+                  totalDue: '1000.00',
+                  totalPaid: '1000.00',
+                  remainingBalance: '0.00',
                   hasUnpaidRow: true,
-                  hasBilledActivity: true,
-                  partialRemainingBalance: '0.00',
-                },
-                // Student who paid 1 group in full and 0 on a 2nd group: treated as unpaid (not partial)
-                {
-                  studentId: 'stu-mixed-other-group',
-                  hasPartialRow: false,
-                  hasUnpaidRow: true,
-                  hasBilledActivity: true,
-                  partialRemainingBalance: '0.00',
                 },
               ];
             }
@@ -156,26 +153,32 @@ describe('DashboardRepository - Center Net Profit', () => {
     expect(summary.totalAssistantPaidOut).toBe(1200);
     expect(summary.totalExpenses).toBe(1500);
     expect(summary.netCashFlow).toBe(1300);
+    expect(summary.monthlyActiveStudentsCount).toBe(7);
     expect(summary.monthlyPaymentStats).toMatchObject({
-      paidStudentsCount: 1,
+      paidStudentsCount: 5,
       partialStudentsCount: 1,
       partialStudentsRemainingAmount: 150,
-      unpaidStudentsCount: 2,
-      totalBilledStudentsCount: 4,
+      unpaidStudentsCount: 3,
+      unpaidStudentsRemainingAmount: 850,
+      totalBilledStudentsCount: 9,
+      paidGroupsCount: 1,
+      unpaidGroupsCount: 1,
+      totalBilledGroupsCount: 2,
     });
   });
 
-  it('includes cross-month arrears collected today when viewing the current month cash drawer', async () => {
+  it('scopes todayCollectedPayments strictly to the selected yearMonth even for the current month and excludes reversed receipts', async () => {
     const capturedPaymentWheres: string[] = [];
     const repo = new DashboardRepository(createMockDb(capturedPaymentWheres) as any);
     await repo.fetchExecutiveSummary('2026-11', '2026-11-27', '12:00');
 
     expect(capturedPaymentWheres).toHaveLength(3);
-    expect(capturedPaymentWheres[2]).toContain('payment_date');
-    expect(capturedPaymentWheres[2]).not.toContain('year_month');
     expect(capturedPaymentWheres[1]).toContain('payment_date');
     expect(capturedPaymentWheres[1]).toContain('2026-11-27');
-    expect(capturedPaymentWheres[1]).not.toContain('year_month');
+    expect(capturedPaymentWheres[1]).toContain('year_month');
+    expect(capturedPaymentWheres[1]).toContain('2026-11');
+    expect(capturedPaymentWheres[1]).toContain('> 0');
+    expect(capturedPaymentWheres[1]).toContain('reverses_payment_id');
   });
 
   it('scopes todayCollectedPayments strictly to the requested yearMonth when inspecting a different historical month', async () => {
@@ -184,14 +187,13 @@ describe('DashboardRepository - Center Net Profit', () => {
     await repo.fetchExecutiveSummary('2026-10', '2026-11-27', '12:00');
 
     expect(capturedPaymentWheres).toHaveLength(3);
-    expect(capturedPaymentWheres[2]).toContain('payment_date');
-    expect(capturedPaymentWheres[2]).not.toContain('year_month');
     expect(capturedPaymentWheres[0]).toContain('year_month');
     expect(capturedPaymentWheres[0]).toContain('2026-10');
     expect(capturedPaymentWheres[1]).toContain('payment_date');
     expect(capturedPaymentWheres[1]).toContain('2026-11-27');
     expect(capturedPaymentWheres[1]).toContain('year_month');
     expect(capturedPaymentWheres[1]).toContain('2026-10');
+    expect(capturedPaymentWheres[1]).toContain('reverses_payment_id');
   });
 
   it('derives billable and paid sessions from total_due and session_price_snapshot even before sessions are completed and never counts zero-snapshot rows as paid', async () => {
@@ -228,9 +230,10 @@ describe('DashboardRepository - Center Net Profit', () => {
     expect(capturedSmrSelects[1]).not.toMatch(/ELSE\s+eligible_sessions/);
   });
 
-  it('uses actual attendance/COMPLETED for executedSessions, excludes reversals from todayPaymentsCount, and computes unpaidStudentsRemainingAmount cleanly', async () => {
+  it('uses actual attendance/COMPLETED for executedSessions, excludes reversed receipts from todayPayments, and computes unpaidStudentsRemainingAmount cleanly', async () => {
+    const capturedPaymentWheres: string[] = [];
     const capturedFields: Record<string, string> = {};
-    const baseDb = createMockDb();
+    const baseDb = createMockDb(capturedPaymentWheres);
     const wrappedDb = {
       ...baseDb,
       select: (fields?: Record<string, unknown>) => {
@@ -250,7 +253,8 @@ describe('DashboardRepository - Center Net Profit', () => {
 
     expect(capturedFields.executedSessions).toContain('attendance');
     expect(capturedFields.executedSessions).not.toContain('session_date <=');
-    expect(capturedFields.todayCount).toContain('> 0');
-    expect(summary.monthlyPaymentStats.unpaidStudentsRemainingAmount).toBeDefined();
+    expect(capturedPaymentWheres[1]).toContain('> 0');
+    expect(capturedPaymentWheres[1]).toContain('reverses_payment_id');
+    expect(summary.monthlyPaymentStats.unpaidStudentsRemainingAmount).toBe(850);
   });
 });

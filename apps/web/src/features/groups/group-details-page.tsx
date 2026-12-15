@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import {
   ArrowRight,
@@ -42,6 +42,7 @@ import { FULL_ABSENCE_POLICY_LABELS, GroupDetailData } from './groups.types';
 export function GroupDetailsPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const { hasPermission } = useAuth();
   const canManageGroups = hasPermission(PERMISSIONS.GROUPS_MANAGE);
   const canDeleteGroups = hasPermission(PERMISSIONS.GROUPS_DELETE);
@@ -52,6 +53,15 @@ export function GroupDetailsPage() {
   const [editOpen, setEditOpen] = React.useState(false);
   const [deleteOpen, setDeleteOpen] = React.useState(false);
   const [selectedYearMonth, setSelectedYearMonth] = React.useState(getCurrentYearMonth);
+
+  React.useEffect(() => {
+    if (searchParams.get('edit') === '1' && canManageGroups) {
+      setEditOpen(true);
+      const next = new URLSearchParams(searchParams);
+      next.delete('edit');
+      setSearchParams(next, { replace: true });
+    }
+  }, [searchParams, setSearchParams, canManageGroups]);
 
   const { data: group, isLoading } = useQuery<GroupDetailData>({
     queryKey: ['group-detail', id],

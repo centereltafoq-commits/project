@@ -242,23 +242,27 @@ describe('DashboardPage Bento Executive UX', () => {
     renderPage();
 
     await waitFor(() => {
-      expect(screen.getByText('الطلاب اللي دفعت')).toBeInTheDocument();
+      expect(screen.getByText('الاشتراكات اللي دفعت')).toBeInTheDocument();
     });
 
-    expect(screen.getByText('الطلاب اللي دفعوا أجزاء')).toBeInTheDocument();
-    expect(screen.getByText('الطلاب اللي مدفعتش')).toBeInTheDocument();
+    expect(screen.getByText('اشتراكات مدفوعة جزئياً')).toBeInTheDocument();
+    expect(screen.getByText('الاشتراكات اللي مدفعتش')).toBeInTheDocument();
     expect(screen.getByText('المجموعات اللي دفعت')).toBeInTheDocument();
     expect(screen.getByText('المجموعات اللي مدفعتش')).toBeInTheDocument();
 
-    // Paid/partial/unpaid student & group counts & daily/teacher figures appear clearly at top
+    // Paid/partial/unpaid subscription & group counts & daily/teacher figures appear clearly at top
     expect(screen.getByText('إجمالي التحصيل اليومي للسنتر')).toBeInTheDocument();
+    expect(screen.getByText('عن نوفمبر 2026 فقط')).toBeInTheDocument();
     expect(screen.getByText('إجمالي طلاب نوفمبر 2026')).toBeInTheDocument();
     expect(screen.getByText('124 اشتراك فعّال في 24 مجموعة')).toBeInTheDocument();
     expect(screen.getByText('4,250 ج.م')).toBeInTheDocument();
-    expect(screen.getByText('11 إيصال تحصيل مسجل اليوم')).toBeInTheDocument();
+    expect(screen.getByText('11 إيصال تحصيل فعال مسجل اليوم لحساب نوفمبر 2026')).toBeInTheDocument();
     expect(screen.getByText('85')).toBeInTheDocument();
+    expect(screen.getByText('اشتراك مسدد')).toBeInTheDocument();
     expect(screen.getByText('10')).toBeInTheDocument();
+    expect(screen.getByText('اشتراك دفع جزئي')).toBeInTheDocument();
     expect(screen.getByText('13')).toBeInTheDocument();
+    expect(screen.getByText('اشتراك لم يسدد')).toBeInTheDocument();
     expect(screen.getByText('1,500 ج.م')).toBeInTheDocument();
     expect(screen.getByText('18')).toBeInTheDocument();
     expect(screen.getByText('6')).toBeInTheDocument();
@@ -364,6 +368,9 @@ describe('DashboardPage Bento Executive UX', () => {
       expect(
         screen.getByText(/نصيب السنتر \(من المحصّل الفعلي\) - المنصرف الفعلي للمساعدين - المصروفات التشغيلية/i),
       ).toBeInTheDocument();
+      expect(screen.getByText(/إجمالي المنصرف والمصروفات/i)).toBeInTheDocument();
+      expect(screen.getByText('25,000 ج.م')).toBeInTheDocument();
+      expect(screen.queryByText(/صافي التدفق النقدي/i)).not.toBeInTheDocument();
     });
 
     // Activate Academic Tab
@@ -391,8 +398,8 @@ describe('DashboardPage Bento Executive UX', () => {
     });
 
     expect(screen.queryByText('إجمالي التحصيل اليومي للسنتر')).not.toBeInTheDocument();
-    expect(screen.queryByText('الطلاب اللي دفعت')).not.toBeInTheDocument();
-    expect(screen.queryByText('الطلاب اللي دفعوا أجزاء')).not.toBeInTheDocument();
+    expect(screen.queryByText('الاشتراكات اللي دفعت')).not.toBeInTheDocument();
+    expect(screen.queryByText('اشتراكات مدفوعة جزئياً')).not.toBeInTheDocument();
     expect(screen.queryByText('المجموعات اللي دفعت')).not.toBeInTheDocument();
     expect(screen.queryByRole('tab', { name: /التحليل المالي للشهر/i })).not.toBeInTheDocument();
   });
@@ -443,7 +450,10 @@ describe('DashboardPage Bento Executive UX', () => {
     });
 
     const receiptsLink = screen.getByRole('link', { name: 'سجل الإيصالات' });
-    expect(receiptsLink).toHaveAttribute('href', '/finance?tab=payments-history&yearMonth=2026-10');
+    expect(receiptsLink).toHaveAttribute(
+      'href',
+      '/finance?tab=payments-history&yearMonth=2026-10&date=2026-11-13',
+    );
   });
 
   it('shows daily collections to assistant with FINANCE_COLLECT_PAYMENT while hiding center profit and teacher dues', async () => {
@@ -459,7 +469,7 @@ describe('DashboardPage Bento Executive UX', () => {
       expect(screen.getByText('إجمالي التحصيل اليومي للسنتر')).toBeInTheDocument();
     });
 
-    expect(screen.getByText('الطلاب اللي دفعت')).toBeInTheDocument();
+    expect(screen.getByText('الاشتراكات اللي دفعت')).toBeInTheDocument();
     expect(screen.queryByText('صافي السنتر للشهر')).not.toBeInTheDocument();
     expect(screen.queryByText(/مستحقات المدرسين/)).not.toBeInTheDocument();
     expect(screen.queryByRole('tab', { name: /التحليل المالي للشهر/i })).not.toBeInTheDocument();

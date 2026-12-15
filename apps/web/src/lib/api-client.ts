@@ -147,3 +147,28 @@ export function extractErrorMessage(
   return fallback;
 }
 
+export interface ScheduleConflictInfo {
+  message: string;
+  conflictType?: string;
+  conflictingGroupId?: string;
+  conflictingGroupName?: string;
+  conflictingClassroomId?: string | null;
+}
+
+export function extractScheduleConflict(err: unknown): ScheduleConflictInfo | null {
+  if (!axios.isAxiosError(err) || err.response?.status !== 409) return null;
+  const data = err.response.data as Record<string, unknown> | undefined;
+  if (!data || typeof data.conflictingGroupId !== 'string' || !data.conflictingGroupId) {
+    return null;
+  }
+  return {
+    message: typeof data.message === 'string' ? data.message : extractErrorMessage(err),
+    conflictType: typeof data.conflictType === 'string' ? data.conflictType : undefined,
+    conflictingGroupId: data.conflictingGroupId,
+    conflictingGroupName:
+      typeof data.conflictingGroupName === 'string' ? data.conflictingGroupName : undefined,
+    conflictingClassroomId:
+      typeof data.conflictingClassroomId === 'string' ? data.conflictingClassroomId : null,
+  };
+}
+
