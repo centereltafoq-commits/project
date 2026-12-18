@@ -1,5 +1,5 @@
 import { BadRequestException, Injectable, Optional } from '@nestjs/common';
-import { PaymentMethod } from '@edu-center/shared';
+import { PaymentMethod, PERMISSIONS, SystemRole } from '@edu-center/shared';
 import { AuthenticatedUser } from '../../common/decorators/current-user.decorator';
 import { CacheService } from '../../common/cache/cache.module';
 import { createPaginatedResult } from '../../common/utils/pagination.util';
@@ -29,9 +29,23 @@ export class PaymentsService {
     @Optional() private readonly parentNotifications?: ParentNotificationsService,
   ) {}
 
-  async list(query: PaymentsQueryDto) {
+  async list(query: PaymentsQueryDto, actor?: AuthenticatedUser) {
     const { rows, total, page, limit } = await this.queryRepo.findPaginated(query);
-    return createPaginatedResult(rows, total, page, limit);
+    const canViewFullFinance =
+      !actor ||
+      actor.roleCode === SystemRole.OWNER ||
+      (actor.permissions ?? []).includes(PERMISSIONS.FINANCE_VIEW);
+
+    const sanitizedRows = canViewFullFinance
+      ? rows
+      : rows.map((row) => ({
+          ...row,
+          teacherAmount: null,
+          centerAmount: null,
+          isPerSessionSplit: false,
+        }));
+
+    return createPaginatedResult(sanitizedRows, total, page, limit);
   }
 
   async getGroupCollection(query: GroupCollectionQueryDto) {

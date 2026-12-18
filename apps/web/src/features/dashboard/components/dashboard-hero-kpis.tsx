@@ -332,7 +332,12 @@ export function DashboardHeroKpis({ data }: DashboardHeroKpisProps) {
             </div>
             <div className="flex items-center justify-between text-[11px] text-muted-foreground">
               <span className="truncate">
-                المحصّل: <strong className="text-foreground">{formatCurrency(data.totalCollectedPayments)}</strong>
+                المحصّل:{' '}
+                <strong className="text-foreground">
+                  {formatCurrency(
+                    paymentStats.paidStudentsCollectedAmount ?? data.totalCollectedPayments,
+                  )}
+                </strong>
               </span>
               <Link
                 to={`/finance?tab=payments-history&yearMonth=${data.yearMonth}`}

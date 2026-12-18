@@ -98,8 +98,15 @@ export function buildStudentMonthsOverview(
     bundle.monthGroupPricings ??
     [];
 
+  const maxBoundYm =
+    requestedYearMonth > currentYearMonth ? requestedYearMonth : currentYearMonth;
+
   for (const rec of allMonthlyRecords) {
-    if (rec.yearMonth && YEAR_MONTH_REGEX.test(rec.yearMonth)) {
+    if (
+      rec.yearMonth &&
+      YEAR_MONTH_REGEX.test(rec.yearMonth) &&
+      (rec.yearMonth <= maxBoundYm || Number(rec.totalPaid || 0) > 0.009)
+    ) {
       yearMonthsSet.add(rec.yearMonth);
     }
   }
@@ -122,9 +129,6 @@ export function buildStudentMonthsOverview(
     }
   }
 
-  const maxBoundYm =
-    requestedYearMonth > currentYearMonth ? requestedYearMonth : currentYearMonth;
-
   for (const enr of studentEnrollments) {
     const startYm = enr.startDate ? enr.startDate.slice(0, 7) : '';
     const rawEndYm = enr.endDate ? enr.endDate.slice(0, 7) : maxBoundYm;
@@ -137,6 +141,7 @@ export function buildStudentMonthsOverview(
 
   for (const sess of allGroupSessions) {
     if (!sess.yearMonth || !YEAR_MONTH_REGEX.test(sess.yearMonth)) continue;
+    if (sess.yearMonth > maxBoundYm) continue;
     const isEnrolledInMonth = studentEnrollments.some((enr) => {
       if (enr.groupId !== sess.groupId) return false;
       const startYm = enr.startDate ? enr.startDate.slice(0, 7) : '';

@@ -147,6 +147,9 @@ export interface PaymentRow {
   guardianPhone?: string | null;
   yearMonth: string;
   amount: number;
+  teacherAmount?: number | null;
+  centerAmount?: number | null;
+  isPerSessionSplit?: boolean;
   paymentDate: string;
   paymentMethod: string;
   receivedByName: string | null;

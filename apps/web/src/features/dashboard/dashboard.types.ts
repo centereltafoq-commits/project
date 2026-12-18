@@ -33,6 +33,7 @@ export interface DashboardMonthlySessionsStats {
 
 export interface DashboardMonthlyPaymentStats {
   paidStudentsCount: number;
+  paidStudentsCollectedAmount?: number;
   partialStudentsCount?: number;
   partialStudentsRemainingAmount?: number;
   unpaidStudentsCount: number;

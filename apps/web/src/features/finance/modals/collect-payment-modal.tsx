@@ -26,6 +26,7 @@ import {
   formatCurrency,
   formatDateAr,
   formatYearMonthAr,
+  getCurrentYearMonth,
   getTodayIsoDate,
 } from '@/lib/formatters';
 import {
@@ -179,12 +180,13 @@ export function CollectPaymentModal({
     [liveDues?.monthlyBreakdown],
   );
 
+  const currentYearMonth = getCurrentYearMonth();
   const unpaidMonthsList = React.useMemo(
     () =>
       (liveDues?.monthsOverview ?? [])
-        .filter((m) => Number(m.remaining || 0) > 0.009)
+        .filter((m) => m.yearMonth <= currentYearMonth && Number(m.remaining || 0) > 0.009)
         .sort((a, b) => a.yearMonth.localeCompare(b.yearMonth)),
-    [liveDues?.monthsOverview],
+    [liveDues?.monthsOverview, currentYearMonth],
   );
 
   // When month or student changes and liveDues finishes loading, sync group & amount cleanly

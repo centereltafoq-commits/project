@@ -179,6 +179,7 @@ describe('DashboardService - Financial Metrics Guarding', () => {
     expect(res.monthlySessionsStats.collectionRateSessions).toBe(0);
     expect(res.monthlyPaymentStats).toEqual({
       paidStudentsCount: 0,
+      paidStudentsCollectedAmount: 0,
       partialStudentsCount: 0,
       partialStudentsRemainingAmount: 0,
       unpaidStudentsCount: 0,

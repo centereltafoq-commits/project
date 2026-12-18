@@ -223,7 +223,8 @@ export class DashboardRepository {
       queryClassroomsLiveSnapshot(this.db, todayDate, currentTime),
       this.db
         .select({
-          paidSubscriptionsCount: sql<number>`COUNT(*) FILTER (WHERE ${studentMonthlyRecords.remainingBalance} <= 0 AND (${studentMonthlyRecords.totalDue} > 0 OR ${studentMonthlyRecords.totalPaid} > 0))::int`,
+          paidSubscriptionsCount: sql<number>`COUNT(*) FILTER (WHERE ${studentMonthlyRecords.remainingBalance} <= 0 AND ${studentMonthlyRecords.totalDue} > 0)::int`,
+          paidSubscriptionsCollectedAmount: sql<string>`COALESCE(SUM(CASE WHEN ${studentMonthlyRecords.remainingBalance} <= 0 AND ${studentMonthlyRecords.totalDue} > 0 THEN ${studentMonthlyRecords.totalPaid} ELSE 0 END), 0)::text`,
           partialSubscriptionsCount: sql<number>`COUNT(*) FILTER (WHERE ${studentMonthlyRecords.remainingBalance} > 0 AND ${studentMonthlyRecords.totalPaid} > 0)::int`,
           partialSubscriptionsRemainingAmount: sql<string>`COALESCE(SUM(CASE WHEN ${studentMonthlyRecords.remainingBalance} > 0 AND ${studentMonthlyRecords.totalPaid} > 0 THEN ${studentMonthlyRecords.remainingBalance} ELSE 0 END), 0)::text`,
           unpaidSubscriptionsCount: sql<number>`COUNT(*) FILTER (WHERE ${studentMonthlyRecords.remainingBalance} > 0 AND ${studentMonthlyRecords.totalPaid} <= 0)::int`,
@@ -274,6 +275,9 @@ export class DashboardRepository {
           : 0;
 
     const paidStudentsCount = Number(subscriptionStatsRow?.paidSubscriptionsCount ?? 0);
+    const paidStudentsCollectedAmount = Number(
+      Number(subscriptionStatsRow?.paidSubscriptionsCollectedAmount ?? 0).toFixed(2),
+    );
     const partialStudentsCount = Number(subscriptionStatsRow?.partialSubscriptionsCount ?? 0);
     const partialStudentsRemainingAmount = Number(
       Number(subscriptionStatsRow?.partialSubscriptionsRemainingAmount ?? 0).toFixed(2),
@@ -335,6 +339,7 @@ export class DashboardRepository {
       },
       monthlyPaymentStats: {
         paidStudentsCount,
+        paidStudentsCollectedAmount,
         partialStudentsCount,
         partialStudentsRemainingAmount,
         unpaidStudentsCount,

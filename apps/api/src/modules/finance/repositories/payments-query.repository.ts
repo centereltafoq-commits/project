@@ -6,6 +6,7 @@ import {
   eq,
   ilike,
   inArray,
+  isNull,
   or,
   SQL,
   sql,
@@ -21,7 +22,7 @@ import {
 } from '../../../database/schemas';
 import { normalizePagination } from '../../../common/utils/pagination.util';
 import { PaymentsQueryDto } from '../dto/payments-payouts.dto';
-import { parseMoney } from '../utils/money.util';
+import { parseMoney, roundMoney } from '../utils/money.util';
 
 @Injectable()
 export class PaymentsQueryRepository {
@@ -52,6 +53,12 @@ export class PaymentsQueryRepository {
       conditions.push(eq(payments.paymentMethod, query.paymentMethod));
     }
     if (query.studentId) conditions.push(eq(payments.studentId, query.studentId));
+    if (!query.includeReversals) {
+      conditions.push(isNull(payments.reversesPaymentId));
+      conditions.push(
+        sql`NOT EXISTS (SELECT 1 FROM payments AS rev WHERE rev.reverses_payment_id = ${payments.id})`,
+      );
+    }
     if (query.search) {
       const pattern = `%${query.search.trim()}%`;
       conditions.push(
@@ -112,25 +119,43 @@ export class PaymentsQueryRepository {
               groupName: groups.name,
               groupCode: groups.groupCode,
               allocatedAmount: paymentAllocations.allocatedAmount,
+              teacherAmount: paymentAllocations.teacherAmount,
+              sessionRate: paymentAllocations.sessionRate,
             })
             .from(paymentAllocations)
             .innerJoin(groups, eq(groups.id, paymentAllocations.groupId))
             .where(inArray(paymentAllocations.paymentId, paymentIds))
         : [];
 
-    const mapped = rows.map((r) => ({
-      ...r,
-      amount: parseMoney(r.amount),
-      allocations: allocRows
-        .filter((a) => a.paymentId === r.id)
-        .map((a) => ({
+    const mapped = rows.map((r) => {
+      const rowAllocs = allocRows.filter((a) => a.paymentId === r.id);
+      const paymentAmount = parseMoney(r.amount);
+      const isPerSessionSplit = rowAllocs.some(
+        (a) => a.teacherAmount === null && a.sessionRate !== null,
+      );
+      const hasRecordedTeacherShare =
+        rowAllocs.length > 0 && rowAllocs.every((a) => a.teacherAmount !== null);
+      const teacherAmount = hasRecordedTeacherShare
+        ? roundMoney(rowAllocs.reduce((sum, a) => sum + parseMoney(a.teacherAmount), 0))
+        : null;
+      const centerAmount =
+        teacherAmount !== null ? roundMoney(paymentAmount - teacherAmount) : null;
+
+      return {
+        ...r,
+        amount: paymentAmount,
+        teacherAmount,
+        centerAmount,
+        isPerSessionSplit,
+        allocations: rowAllocs.map((a) => ({
           id: a.id,
           groupId: a.groupId,
           groupName: a.groupName,
           groupCode: a.groupCode,
           allocatedAmount: parseMoney(a.allocatedAmount),
         })),
-    }));
+      };
+    });
 
     return { rows: mapped, total: Number(total), page, limit };
   }

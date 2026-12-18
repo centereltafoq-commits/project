@@ -40,12 +40,14 @@ export function PaymentsHistoryTab({
 }: PaymentsHistoryTabProps) {
   const { hasPermission } = useAuth();
   const canCollect = hasPermission(PERMISSIONS.FINANCE_COLLECT_PAYMENT);
+  const canViewFullFinance = hasPermission(PERMISSIONS.FINANCE_VIEW);
   const [reverseTarget, setReverseTarget] = React.useState<ReversePaymentTarget | null>(null);
   const [page, setPage] = React.useState(1);
   const [limit, setLimit] = React.useState(DEFAULT_PAGE_SIZE);
   const [search, setSearch] = React.useState('');
   const debouncedSearch = useDebounce(search, 300);
   const [paymentMethod, setPaymentMethod] = React.useState('');
+  const [includeReversals, setIncludeReversals] = React.useState(false);
 
   React.useEffect(() => {
     setPage(1);
@@ -61,6 +63,7 @@ export function PaymentsHistoryTab({
       limit,
       debouncedSearch,
       paymentMethod,
+      includeReversals,
     ],
     queryFn: async () => {
       const res = await apiClient.get('/finance/payments', {
@@ -71,6 +74,7 @@ export function PaymentsHistoryTab({
           limit,
           search: debouncedSearch || undefined,
           paymentMethod: paymentMethod || undefined,
+          includeReversals: includeReversals ? 'true' : undefined,
         },
       });
       return res.data;
@@ -147,6 +151,82 @@ export function PaymentsHistoryTab({
         );
       },
     },
+    ...(canViewFullFinance
+      ? ([
+          {
+            key: 'teacherAmount',
+            header: 'نصيب المدرس',
+            className: 'whitespace-nowrap font-bold text-xs',
+            render: (r: PaymentRow) => {
+              if (r.isPerSessionSplit) {
+                return (
+                  <Badge variant="info" className="text-[11px]">
+                    حسب الحصص
+                  </Badge>
+                );
+              }
+              if (typeof r.teacherAmount !== 'number') {
+                return <span className="text-muted-foreground">—</span>;
+              }
+              if (r.amount < 0) {
+                return (
+                  <span className="text-rose-600 dark:text-rose-400">
+                    {formatCurrency(r.teacherAmount)}
+                  </span>
+                );
+              }
+              if (r.isReversed) {
+                return (
+                  <span className="text-muted-foreground line-through">
+                    {formatCurrency(r.teacherAmount)}
+                  </span>
+                );
+              }
+              return (
+                <span className="text-violet-700 dark:text-violet-300">
+                  {formatCurrency(r.teacherAmount)}
+                </span>
+              );
+            },
+          },
+          {
+            key: 'centerAmount',
+            header: 'نصيب السنتر',
+            className: 'whitespace-nowrap font-bold text-xs',
+            render: (r: PaymentRow) => {
+              if (r.isPerSessionSplit) {
+                return (
+                  <Badge variant="info" className="text-[11px]">
+                    حسب الحصص
+                  </Badge>
+                );
+              }
+              if (typeof r.centerAmount !== 'number') {
+                return <span className="text-muted-foreground">—</span>;
+              }
+              if (r.amount < 0) {
+                return (
+                  <span className="text-rose-600 dark:text-rose-400">
+                    {formatCurrency(r.centerAmount)}
+                  </span>
+                );
+              }
+              if (r.isReversed) {
+                return (
+                  <span className="text-muted-foreground line-through">
+                    {formatCurrency(r.centerAmount)}
+                  </span>
+                );
+              }
+              return (
+                <span className="text-primary">
+                  {formatCurrency(r.centerAmount)}
+                </span>
+              );
+            },
+          },
+        ] as TableColumn<PaymentRow>[])
+      : []),
     {
       key: 'method',
       header: 'وسيلة الدفع',
@@ -280,13 +360,26 @@ export function PaymentsHistoryTab({
             options={PAYMENT_METHOD_OPTIONS}
             className="w-48"
           />
-          {(paymentMethod || search) && (
+          <Select
+            value={includeReversals ? 'ALL' : 'ACTIVE'}
+            onChange={(e) => {
+              setIncludeReversals(e.target.value === 'ALL');
+              setPage(1);
+            }}
+            options={[
+              { value: 'ACTIVE', label: 'الإيصالات الفعالة فقط' },
+              { value: 'ALL', label: 'شامل القيود العكسية والملغاة' },
+            ]}
+            className="w-56"
+          />
+          {(paymentMethod || search || includeReversals) && (
             <Button
               variant="ghost"
               size="sm"
               onClick={() => {
                 setPaymentMethod('');
                 setSearch('');
+                setIncludeReversals(false);
                 setPage(1);
               }}
               className="gap-1 text-xs text-muted-foreground hover:text-foreground"

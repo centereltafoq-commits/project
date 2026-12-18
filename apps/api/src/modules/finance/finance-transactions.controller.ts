@@ -65,8 +65,11 @@ export class FinanceTransactionsController {
 
   @Get('payments')
   @RequireAnyPermissions(PERMISSIONS.FINANCE_VIEW, PERMISSIONS.FINANCE_COLLECT_PAYMENT)
-  async listPayments(@Query() query: PaymentsQueryDto) {
-    return this.paymentsService.list(query);
+  async listPayments(
+    @Query() query: PaymentsQueryDto,
+    @CurrentUser() actor: AuthenticatedUser,
+  ) {
+    return this.paymentsService.list(query, actor);
   }
 
   @Post('payments')

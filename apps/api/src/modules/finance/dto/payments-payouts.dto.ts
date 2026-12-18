@@ -1,8 +1,9 @@
-import { Type } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import {
   ArrayMaxSize,
   ArrayMinSize,
   IsArray,
+  IsBoolean,
   IsEnum,
   IsNumber,
   IsOptional,
@@ -85,6 +86,13 @@ export class PaymentsQueryDto extends PaginationQueryDto {
   @IsOptional()
   @IsUUID('4', { message: 'معرف الطالب غير صالح' })
   studentId?: string;
+
+  @IsOptional()
+  @Transform(({ value }: { value: unknown }) =>
+    value === true || value === 'true' || value === '1',
+  )
+  @IsBoolean({ message: 'قيمة عرض القيود العكسية غير صالحة' })
+  includeReversals?: boolean;
 }
 
 export class GroupCollectionQueryDto {
