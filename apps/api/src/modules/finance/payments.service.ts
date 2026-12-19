@@ -5,6 +5,7 @@ import { CacheService } from '../../common/cache/cache.module';
 import { createPaginatedResult } from '../../common/utils/pagination.util';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import { ParentNotificationsService } from '../parent-notifications/parent-notifications.service';
+import { WhatsappAutoHooksService } from '../whatsapp/whatsapp-auto-hooks.service';
 import {
   BatchGroupPaymentDto,
   CreatePaymentDto,
@@ -27,6 +28,7 @@ export class PaymentsService {
     private readonly cache: CacheService,
     @Optional() private readonly groupCollectionRepo?: GroupCollectionRepository,
     @Optional() private readonly parentNotifications?: ParentNotificationsService,
+    @Optional() private readonly whatsappAutoHooks?: WhatsappAutoHooksService,
   ) {}
 
   async list(query: PaymentsQueryDto, actor?: AuthenticatedUser) {
@@ -123,6 +125,17 @@ export class PaymentsService {
       amount: Number(created.amount),
     });
 
+    void this.whatsappAutoHooks?.onPaymentReceipt({
+      paymentId: created.id,
+      receiptNumber: created.receiptNumber,
+      studentId: created.studentId,
+      studentName: created.studentName,
+      yearMonth: created.yearMonth,
+      amount: Number(created.amount),
+      actorUserId: actor.id,
+      operatorChoice: dto.sendWhatsapp,
+    });
+
     return {
       ...created,
       receivedByName: actor.fullName,
@@ -188,6 +201,17 @@ export class PaymentsService {
         studentName: receipt.studentName,
         yearMonth: receipt.yearMonth,
         amount: Number(receipt.amount),
+      });
+
+      void this.whatsappAutoHooks?.onPaymentReceipt({
+        paymentId: receipt.id,
+        receiptNumber: receipt.receiptNumber,
+        studentId: receipt.studentId,
+        studentName: receipt.studentName,
+        yearMonth: receipt.yearMonth,
+        amount: Number(receipt.amount),
+        actorUserId: actor.id,
+        operatorChoice: dto.sendWhatsapp,
       });
     }
 

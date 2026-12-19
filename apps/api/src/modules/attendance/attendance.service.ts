@@ -19,6 +19,7 @@ import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import { MonthlySettlementService } from '../finance/monthly-settlement.service';
 import { getAccountingDate } from '../finance/utils/money.util';
 import { ParentNotificationsService } from '../parent-notifications/parent-notifications.service';
+import { WhatsappAutoHooksService } from '../whatsapp/whatsapp-auto-hooks.service';
 import { AttendanceRepository } from './attendance.repository';
 import { RecordSessionAttendanceDto } from './dto/attendance-record.dto';
 import {
@@ -45,6 +46,7 @@ export class AttendanceService {
     private readonly cache: CacheService,
     @Optional() private readonly settlementService?: MonthlySettlementService,
     @Optional() private readonly parentNotifications?: ParentNotificationsService,
+    @Optional() private readonly whatsappAutoHooks?: WhatsappAutoHooksService,
   ) {}
 
   async getLookups(actor?: AuthenticatedUser) {
@@ -419,6 +421,17 @@ export class AttendanceService {
         sessionDate: session.sessionDate,
         yearMonth: session.yearMonth,
         entries: changedEntries,
+      });
+
+      void this.whatsappAutoHooks?.onAttendanceRecorded({
+        sessionId,
+        groupId: session.groupId,
+        groupName: session.groupName || 'الحصة الدراسية',
+        sessionDate: session.sessionDate,
+        entries: changedEntries,
+        actorUserId: actor.id,
+        sendAbsenceOverride: dto.sendWhatsappAbsence,
+        sendAttendanceOverride: dto.sendWhatsappAttendance,
       });
     }
 

@@ -105,7 +105,32 @@ export function CollectPaymentModal({
   const [paymentDate, setPaymentDate] = React.useState(getTodayIsoDate());
   const [receiptNumber, setReceiptNumber] = React.useState('');
   const [notes, setNotes] = React.useState('');
+  const [sendWhatsapp, setSendWhatsapp] = React.useState<boolean | undefined>(undefined);
   const userEditedAmountRef = React.useRef(false);
+
+  const { data: waSettings } = useQuery<{
+    enabled?: boolean;
+    provider?: string;
+    autoNotifyPayment?: boolean;
+    allowOperatorOverride?: boolean;
+  } | null>({
+    queryKey: ['whatsapp-settings'],
+    enabled: open,
+    staleTime: 60_000,
+    queryFn: async () => {
+      try {
+        return (await apiClient.get('/whatsapp/settings')).data ?? null;
+      } catch {
+        return null;
+      }
+    },
+  });
+  const canToggleWhatsappPayment =
+    Boolean(waSettings?.enabled) &&
+    waSettings?.provider === 'BAILEYS' &&
+    waSettings?.allowOperatorOverride !== false;
+  const effectiveSendWhatsapp =
+    sendWhatsapp !== undefined ? sendWhatsapp : Boolean(waSettings?.autoNotifyPayment);
 
   React.useEffect(() => {
     if (!open) return;
@@ -138,6 +163,7 @@ export function CollectPaymentModal({
     setPaymentDate(getTodayIsoDate());
     setReceiptNumber('');
     setNotes('');
+    setSendWhatsapp(undefined);
   }, [open, presetRecord, presetStudent, yearMonth]);
 
   const { data: liveDues, isFetching: isFetchingDues } = useQuery<StudentDuesPreviewResponse | null>({
@@ -307,6 +333,7 @@ export function CollectPaymentModal({
         receiptNumber: receiptNumber.trim() || undefined,
         notes: notes.trim() || undefined,
         allocations: targetGroupId ? [{ groupId: targetGroupId, amount: numericAmount }] : undefined,
+        ...(canToggleWhatsappPayment ? { sendWhatsapp: effectiveSendWhatsapp } : {}),
       };
       const res = await apiClient.post<PaymentRow>('/finance/payments', payload);
       return res.data;
@@ -696,6 +723,18 @@ export function CollectPaymentModal({
           value={notes}
           onChange={(e) => setNotes(e.target.value)}
         />
+
+        {canToggleWhatsappPayment && (
+          <label className="flex items-center gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/[0.06] px-3 py-2 text-xs font-bold text-emerald-800 dark:text-emerald-300 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={effectiveSendWhatsapp}
+              onChange={(e) => setSendWhatsapp(e.target.checked)}
+              className="h-4 w-4 accent-emerald-600"
+            />
+            <span>إرسال إيصال السداد تلقائياً عبر واتساب لولي الأمر (في الخلفية بدون فتح المتصفح)</span>
+          </label>
+        )}
 
         <div className="flex justify-end gap-2 pt-2">
           <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>

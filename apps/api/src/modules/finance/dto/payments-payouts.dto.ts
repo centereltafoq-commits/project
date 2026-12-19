@@ -68,6 +68,10 @@ export class CreatePaymentDto {
   @ValidateNested({ each: true })
   @Type(() => PaymentAllocationItemDto)
   allocations?: PaymentAllocationItemDto[];
+
+  @IsOptional()
+  @IsBoolean()
+  sendWhatsapp?: boolean;
 }
 
 export class PaymentsQueryDto extends PaginationQueryDto {
@@ -144,6 +148,10 @@ export class BatchGroupPaymentDto {
   @ValidateNested({ each: true })
   @Type(() => BatchGroupPaymentItemDto)
   items: BatchGroupPaymentItemDto[];
+
+  @IsOptional()
+  @IsBoolean()
+  sendWhatsapp?: boolean;
 }
 
 export class ReversePaymentDto {

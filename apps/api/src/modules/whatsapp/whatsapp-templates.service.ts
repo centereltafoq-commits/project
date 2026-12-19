@@ -39,8 +39,28 @@ export const DEFAULT_WHATSAPP_TEMPLATES: ReadonlyArray<WhatsappTemplateRecord> =
     title: 'تذكير بسداد الاشتراك الشهري',
     category: 'SUBSCRIPTION',
     content:
-      'السلام عليكم ولي أمر الطالب {اسم_الطالب}،\nنذكّر سيادتكم بموعد سداد اشتراك مجموعة ({المجموعة}) - مادة {المادة} للصف {الصف_الدراسي}.\nمع تحيات إدارة {اسم_السنتر}.',
+      '{السلام عليكم|أهلاً بحضرتك|تحية طيبة} ولي أمر الطالب {اسم_الطالب}،\nنذكّر سيادتكم بموعد سداد اشتراك مجموعة ({المجموعة}) - مادة {المادة} للصف {الصف_الدراسي}.\nمع تحيات {إدارة|فريق متابعة} {اسم_السنتر}.',
     isDefault: true,
+    createdAt: SEED_TIMESTAMP,
+    updatedAt: SEED_TIMESTAMP,
+  },
+  {
+    id: 'tpl-payment-receipt',
+    title: 'إيصال تأكيد سداد المصروفات',
+    category: 'SUBSCRIPTION',
+    content:
+      '{السلام عليكم|أهلاً بحضرتك} ولي أمر الطالب {اسم_الطالب}،\nتم تأكيد سداد مبلغ {المبلغ} ج.م عن شهر {الشهر} — رقم الإيصال: {رقم_الإيصال}.\nالمتبقي حالياً: {المتبقي} ج.م.\nشكراً لتعاونكم مع {إدارة|فريق} {اسم_السنتر}.',
+    isDefault: false,
+    createdAt: SEED_TIMESTAMP,
+    updatedAt: SEED_TIMESTAMP,
+  },
+  {
+    id: 'tpl-overdue-reminder',
+    title: 'تذكير بمتأخرات الاشتراك',
+    category: 'SUBSCRIPTION',
+    content:
+      '{السلام عليكم|تحية طيبة} ولي أمر الطالب {اسم_الطالب}،\nنود تذكيركم بوجود رصيد متبقٍ قدره {المتبقي} ج.م عن شهر {الشهر} في مجموعة ({المجموعة}).\nنرجو التفضل بالسداد في {إدارة|مقر} {اسم_السنتر}.',
+    isDefault: false,
     createdAt: SEED_TIMESTAMP,
     updatedAt: SEED_TIMESTAMP,
   },
@@ -49,7 +69,7 @@ export const DEFAULT_WHATSAPP_TEMPLATES: ReadonlyArray<WhatsappTemplateRecord> =
     title: 'إشعار غياب الطالب عن الحصة',
     category: 'ABSENCE',
     content:
-      'السلام عليكم ولي أمر الطالب {اسم_الطالب}،\nنحيطكم علماً بتغيّب الطالب عن حصة اليوم ({التاريخ}) في مجموعة ({المجموعة}) - {المادة} مع {المدرس}.\nيرجى المتابعة مع إدارة {اسم_السنتر}.',
+      '{السلام عليكم|أهلاً بحضرتك} ولي أمر الطالب {اسم_الطالب}،\nنحيطكم علماً بتغيّب الطالب عن حصة اليوم ({التاريخ}) في مجموعة ({المجموعة}) - {المادة} مع {المدرس}.\nيرجى المتابعة مع {إدارة|فريق} {اسم_السنتر}.',
     isDefault: false,
     createdAt: SEED_TIMESTAMP,
     updatedAt: SEED_TIMESTAMP,
@@ -59,7 +79,7 @@ export const DEFAULT_WHATSAPP_TEMPLATES: ReadonlyArray<WhatsappTemplateRecord> =
     title: 'تأكيد حضور الحصة',
     category: 'ATTENDANCE',
     content:
-      'السلام عليكم ولي أمر الطالب {اسم_الطالب}،\nتم تسجيل حضور الطالب بنجاح في حصة {المادة} ({المجموعة}) بتاريخ {التاريخ}.\nمع تحيات {اسم_السنتر}.',
+      '{السلام عليكم|أهلاً بحضرتك} ولي أمر الطالب {اسم_الطالب}،\nتم تسجيل حضور الطالب بنجاح في حصة {المادة} ({المجموعة}) بتاريخ {التاريخ}.\nمع تحيات {اسم_السنتر}.',
     isDefault: false,
     createdAt: SEED_TIMESTAMP,
     updatedAt: SEED_TIMESTAMP,

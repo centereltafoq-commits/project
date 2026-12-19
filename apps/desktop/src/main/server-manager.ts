@@ -157,6 +157,13 @@ export class ServerManager {
       if (drizzleDir && !env.API_DRIZZLE_DIR) {
         env.API_DRIZZLE_DIR = drizzleDir;
       }
+      const waSidecarCandidate = path.join(
+        path.dirname(path.resolve(this.apiDistPath)),
+        'whatsapp-baileys-sidecar.mjs',
+      );
+      if (fs.existsSync(waSidecarCandidate) && !env.WHATSAPP_SIDECAR_PATH) {
+        env.WHATSAPP_SIDECAR_PATH = waSidecarCandidate;
+      }
 
       const cloudDefaultsFile = path.join(apiCwd, 'cloud-sync-defaults.json');
       if (fs.existsSync(cloudDefaultsFile)) {

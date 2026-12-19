@@ -15,6 +15,7 @@ import {
   WHATSAPP_TEMPLATE_VARIABLES,
   WhatsappLaunchMode,
   WhatsappTemplateVariables,
+  hasDynamicVariable,
   renderWhatsAppTemplate,
 } from '@/lib/whatsapp.util';
 import {
@@ -369,7 +370,20 @@ export function WhatsappMessageComposer({
                   + {v.label}
                 </button>
               ))}
+              <button
+                type="button"
+                onClick={() => insertVariable('{السلام عليكم|أهلاً بحضرتك|تحية طيبة}')}
+                className="rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-bold text-emerald-700 transition-colors hover:bg-emerald-500/20 dark:text-emerald-300"
+              >
+                + تحية متنوعة (ضد الحظر)
+              </button>
             </div>
+            {messageText.trim().length > 0 && !hasDynamicVariable(messageText) && (
+              <p className="text-[11px] font-semibold text-amber-700 dark:text-amber-300">
+                تنبيه حماية: يُنصح بإدراج متغير مثل {'{اسم_الطالب}'} أو تحية متنوعة عند الإرسال
+                الجماعي لتقليل خطر الحظر.
+              </p>
+            )}
           </div>
         </div>
 

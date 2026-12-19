@@ -17,6 +17,7 @@ import { CacheService } from '../../common/cache/cache.module';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import { MonthlySettlementService } from '../finance/monthly-settlement.service';
 import { ParentNotificationsService } from '../parent-notifications/parent-notifications.service';
+import { WhatsappAutoHooksService } from '../whatsapp/whatsapp-auto-hooks.service';
 import { getAccountingDate } from '../finance/utils/money.util';
 import { StudentsRepository } from '../students/students.repository';
 import { StudentsService } from '../students/students.service';
@@ -110,6 +111,7 @@ export class AttendanceQrService {
     private readonly cache: CacheService,
     @Optional() private readonly settlementService?: MonthlySettlementService,
     @Optional() private readonly parentNotifications?: ParentNotificationsService,
+    @Optional() private readonly whatsappAutoHooks?: WhatsappAutoHooksService,
   ) {}
 
   async lookupStudentByQr(
@@ -314,6 +316,17 @@ export class AttendanceQrService {
         sessionDate: session.sessionDate,
         yearMonth: session.yearMonth,
         entries: [{ studentId: student.id, status: AttendanceStatus.PRESENT }],
+      });
+    }
+
+    if (this.whatsappAutoHooks) {
+      void this.whatsappAutoHooks.onAttendanceRecorded({
+        sessionId: session.id,
+        groupId: session.groupId,
+        groupName: session.groupName,
+        sessionDate: session.sessionDate,
+        entries: [{ studentId: student.id, status: AttendanceStatus.PRESENT }],
+        actorUserId: actor.id,
       });
     }
 

@@ -1,9 +1,9 @@
 import * as React from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router-dom';
-import { MessageCircle, Smartphone } from 'lucide-react';
+import { Ban, ListOrdered, MessageCircle, Send, ShieldCheck, Smartphone } from 'lucide-react';
 import { PaginatedResult, PERMISSIONS, StudentStatus } from '@edu-center/shared';
-import { Button, PageHeader, useToast } from '@/design-system';
+import { Badge, Button, PageHeader, useToast } from '@/design-system';
 import { useAuth } from '@/features/auth/auth-context';
 import { useGradeLevels } from '@/features/grade-levels/use-grade-levels';
 import { GroupRow } from '@/features/groups/groups.types';
@@ -25,10 +25,16 @@ import {
 import { WhatsappMessageComposer } from './components/whatsapp-message-composer';
 import { WhatsappTemplateManagerModal } from './components/whatsapp-template-manager-modal';
 import { ParentAppMessagesPanel } from './components/parent-app-messages-panel';
-import { whatsappTemplatesApi } from './whatsapp.api';
+import { WhatsappConnectionPanel } from './components/whatsapp-connection-panel';
+import { WhatsappAntiBanSettingsCard } from './components/whatsapp-anti-ban-settings-card';
+import { WhatsappQueuePanel } from './components/whatsapp-queue-panel';
+import { WhatsappOptOutsPanel } from './components/whatsapp-opt-outs-panel';
+import { whatsappAutomationApi, whatsappTemplatesApi } from './whatsapp.api';
 import {
+  WhatsappConnectionStatus,
   WhatsappMessageMode,
   WhatsappPhonePreference,
+  WhatsappSettingsData,
   WhatsappTargetMode,
   WhatsappTemplateItem,
 } from './whatsapp.types';
@@ -67,8 +73,16 @@ export function WhatsappPage() {
     hasPermission(PERMISSIONS.GROUPS_MANAGE) ||
     hasPermission(PERMISSIONS.ATTENDANCE_RECORD) ||
     hasPermission(PERMISSIONS.SETTINGS_MANAGE);
+  const canManageWhatsapp =
+    hasPermission(PERMISSIONS.WHATSAPP_MANAGE) || hasPermission(PERMISSIONS.SETTINGS_MANAGE);
+  const canSendWhatsapp =
+    canManageWhatsapp ||
+    hasPermission(PERMISSIONS.WHATSAPP_SEND) ||
+    hasPermission(PERMISSIONS.STUDENTS_VIEW);
 
-  const [channelView, setChannelView] = React.useState<'whatsapp' | 'parent-app'>('whatsapp');
+  const [channelView, setChannelView] = React.useState<
+    'whatsapp' | 'connection' | 'queue' | 'opt-outs' | 'parent-app'
+  >('whatsapp');
   const [targetMode, setTargetMode] = React.useState<WhatsappTargetMode>(
     initialGroupIdParam ? 'group' : 'single',
   );
@@ -97,12 +111,94 @@ export function WhatsappPage() {
     null,
   );
 
-  // 1. Saved message templates
+  // 1. Saved message templates & automation status
   const { data: templates = EMPTY_TEMPLATES, isLoading: isLoadingTemplates } = useQuery<
     WhatsappTemplateItem[]
   >({
     queryKey: ['whatsapp-templates'],
     queryFn: whatsappTemplatesApi.list,
+  });
+
+  const { data: waSettings } = useQuery<WhatsappSettingsData | null>({
+    queryKey: ['whatsapp-settings'],
+    staleTime: 15_000,
+    queryFn: async () => {
+      try {
+        return await whatsappAutomationApi.getSettings();
+      } catch {
+        return null;
+      }
+    },
+  });
+
+  const { data: waConnection } = useQuery<WhatsappConnectionStatus | null>({
+    queryKey: ['whatsapp-connection-status'],
+    refetchInterval: (q) => {
+      const s = q.state.data?.state;
+      return s === 'QR_READY' || s === 'CONNECTING' || channelView === 'connection' ? 3_000 : 15_000;
+    },
+    queryFn: async () => {
+      try {
+        return await whatsappAutomationApi.getConnectionStatus();
+      } catch {
+        return null;
+      }
+    },
+  });
+
+  const enqueueSingleMutation = useMutation({
+    mutationFn: async () => {
+      const renderedText = renderWhatsAppTemplate(activeMessageText, previewVars, {
+        expandSpintax: true,
+      });
+      if (!renderedText) {
+        throw new Error('يرجى كتابة نص الرسالة أولاً قبل الإرسال التلقائي');
+      }
+      return whatsappAutomationApi.enqueueSingle({
+        phone: singlePhone,
+        recipientName: singleRecipientName || singleSelectedStudent?.fullName || undefined,
+        studentId: singleSelectedStudent?.id,
+        category: 'GENERAL',
+        message: renderedText,
+      });
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['whatsapp-messages'] });
+      queryClient.invalidateQueries({ queryKey: ['whatsapp-connection-status'] });
+      notify('تمت إضافة الرسالة لطابور الإرسال التلقائي بدون فتح واتساب', 'success');
+    },
+    onError: (err) => notify(extractErrorMessage(err), 'error'),
+  });
+
+  const enqueueGroupMutation = useMutation({
+    mutationFn: async () => {
+      const targets = groupMembers.filter((m) => selectedIds.has(m.student.id) && m.hasValidPhone);
+      if (targets.length === 0) {
+        throw new Error('يرجى اختيار طالب واحد على الأقل برقم صالح');
+      }
+      const recipients = targets.map((m) => ({
+        phone: m.resolvedPhone,
+        recipientName: m.student.fullName,
+        studentId: m.student.id,
+        message: renderWhatsAppTemplate(activeMessageText, buildVariablesForStudent(m.student), {
+          expandSpintax: true,
+        }),
+      }));
+      return whatsappAutomationApi.enqueueBatch({
+        groupId: selectedGroupId || undefined,
+        category: 'GENERAL',
+        recipients,
+      });
+    },
+    onSuccess: (summary) => {
+      queryClient.invalidateQueries({ queryKey: ['whatsapp-messages'] });
+      queryClient.invalidateQueries({ queryKey: ['whatsapp-connection-status'] });
+      notify(
+        `تمت إضافة ${summary.queuedCount} رسالة للطابور الآمن (المدة التقديرية: ${summary.estimatedMinMinutes}–${summary.estimatedMaxMinutes} دقيقة)`,
+        'success',
+      );
+    },
+    onError: (err) => notify(extractErrorMessage(err), 'error'),
   });
 
   // Select default template automatically once loaded
@@ -432,7 +528,52 @@ export function WhatsappPage() {
           className="gap-1.5 text-xs font-bold"
         >
           <MessageCircle className="h-4 w-4" />
-          رسائل واتساب (WhatsApp Web)
+          إرسال الرسائل
+        </Button>
+        <Button
+          type="button"
+          size="sm"
+          variant={channelView === 'connection' ? 'primary' : 'ghost'}
+          onClick={() => setChannelView('connection')}
+          className="gap-1.5 text-xs font-bold"
+        >
+          <ShieldCheck className="h-4 w-4" />
+          الربط والحماية (QR)
+          {waConnection?.state === 'CONNECTED' && (
+            <Badge variant="success" className="mr-1 px-1.5 py-0 text-[10px]">
+              متصل
+            </Badge>
+          )}
+          {waConnection?.state === 'PAUSED_RISK' && (
+            <Badge variant="danger" className="mr-1 px-1.5 py-0 text-[10px]">
+              متوقف
+            </Badge>
+          )}
+        </Button>
+        <Button
+          type="button"
+          size="sm"
+          variant={channelView === 'queue' ? 'primary' : 'ghost'}
+          onClick={() => setChannelView('queue')}
+          className="gap-1.5 text-xs font-bold"
+        >
+          <ListOrdered className="h-4 w-4" />
+          الطابور والسجل
+          {(waConnection?.queuedCount ?? 0) > 0 && (
+            <Badge variant="info" className="mr-1 px-1.5 py-0 text-[10px]">
+              {waConnection?.queuedCount}
+            </Badge>
+          )}
+        </Button>
+        <Button
+          type="button"
+          size="sm"
+          variant={channelView === 'opt-outs' ? 'primary' : 'ghost'}
+          onClick={() => setChannelView('opt-outs')}
+          className="gap-1.5 text-xs font-bold"
+        >
+          <Ban className="h-4 w-4" />
+          قائمة الإيقاف
         </Button>
         <Button
           type="button"
@@ -442,11 +583,75 @@ export function WhatsappPage() {
           className="gap-1.5 text-xs font-bold"
         >
           <Smartphone className="h-4 w-4" />
-          تطبيق أولياء الأمور (تواصل السنتر — سجل القراءة ✓✓)
+          تطبيق أولياء الأمور
         </Button>
       </div>
 
-      {channelView === 'parent-app' ? (
+      {waConnection?.provider === 'BAILEYS' && waConnection?.enabled && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/[0.06] px-4 py-2.5 text-xs">
+          <div className="flex flex-wrap items-center gap-2 font-semibold">
+            <span>
+              وضع الإرسال التلقائي المجاني مفعّل — مُرسل اليوم:{' '}
+              <strong>
+                {waConnection.sentToday} / {waConnection.effectiveDailyLimit}
+              </strong>
+            </span>
+            {waConnection.warmupStageDays && (
+              <Badge variant="warning" className="text-[10px]">
+                إحماء يوم {waConnection.warmupStageDays}
+              </Badge>
+            )}
+          </div>
+          {canSendWhatsapp && (
+            <div className="flex items-center gap-2">
+              {targetMode === 'single' ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="success"
+                  disabled={!singlePhone.trim() || !activeMessageText.trim()}
+                  isLoading={enqueueSingleMutation.isPending}
+                  onClick={() => enqueueSingleMutation.mutate()}
+                  className="h-8 gap-1.5 text-xs font-bold"
+                >
+                  <Send className="h-3.5 w-3.5" />
+                  إرسال تلقائي للطالب (بدون فتح واتساب)
+                </Button>
+              ) : (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="success"
+                  disabled={selectedIds.size === 0 || !activeMessageText.trim()}
+                  isLoading={enqueueGroupMutation.isPending}
+                  onClick={() => enqueueGroupMutation.mutate()}
+                  className="h-8 gap-1.5 text-xs font-bold"
+                >
+                  <Send className="h-3.5 w-3.5" />
+                  إرسال تلقائي للمجموعة ({selectedIds.size})
+                </Button>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
+      {channelView === 'connection' ? (
+        <div className="space-y-5">
+          <WhatsappConnectionPanel
+            status={waConnection ?? undefined}
+            canManage={canManageWhatsapp}
+          />
+          <WhatsappAntiBanSettingsCard
+            settings={waSettings ?? undefined}
+            canManage={canManageWhatsapp}
+          />
+        </div>
+      ) : channelView === 'queue' ? (
+        <WhatsappQueuePanel canManage={canManageWhatsapp} canSend={canSendWhatsapp} />
+      ) : channelView === 'opt-outs' ? (
+        <WhatsappOptOutsPanel canManage={canManageWhatsapp} />
+      ) : channelView === 'parent-app' ? (
         <ParentAppMessagesPanel groups={groups} students={allStudents} />
       ) : (
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12 lg:items-start">

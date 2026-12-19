@@ -32,6 +32,35 @@ export function SessionSheetModal({ sessionId, onClose }: SessionSheetModalProps
   const [draft, setDraft] = React.useState<
     Record<string, { status: AttendanceStatus; notes: string }>
   >({});
+  const [sendWaAbsence, setSendWaAbsence] = React.useState<boolean | undefined>(undefined);
+  const [sendWaAttendance, setSendWaAttendance] = React.useState<boolean | undefined>(undefined);
+
+  const { data: waSettings } = useQuery<{
+    enabled?: boolean;
+    provider?: string;
+    autoNotifyAbsence?: boolean;
+    autoNotifyAttendance?: boolean;
+    allowOperatorOverride?: boolean;
+  } | null>({
+    queryKey: ['whatsapp-settings'],
+    enabled: Boolean(sessionId),
+    staleTime: 60_000,
+    queryFn: async () => {
+      try {
+        return (await apiClient.get('/whatsapp/settings')).data ?? null;
+      } catch {
+        return null;
+      }
+    },
+  });
+  const canToggleWhatsapp =
+    Boolean(waSettings?.enabled) &&
+    waSettings?.provider === 'BAILEYS' &&
+    waSettings?.allowOperatorOverride !== false;
+  const effectiveSendWaAbsence =
+    sendWaAbsence !== undefined ? sendWaAbsence : Boolean(waSettings?.autoNotifyAbsence);
+  const effectiveSendWaAttendance =
+    sendWaAttendance !== undefined ? sendWaAttendance : Boolean(waSettings?.autoNotifyAttendance);
 
   const { data, isLoading } = useQuery<SessionSheetResponse>({
     queryKey: ['session-sheet', sessionId],
@@ -91,6 +120,12 @@ export function SessionSheetModal({ sessionId, onClose }: SessionSheetModalProps
       return apiClient.post(`/attendance/sessions/${sessionId}/record`, {
         topic: topic.trim(),
         records,
+        ...(canToggleWhatsapp
+          ? {
+              sendWhatsappAbsence: effectiveSendWaAbsence,
+              sendWhatsappAttendance: effectiveSendWaAttendance,
+            }
+          : {}),
       });
     },
     onMutate: () => setSaveError(null),
@@ -277,10 +312,34 @@ export function SessionSheetModal({ sessionId, onClose }: SessionSheetModalProps
             )}
           </div>
 
-          <div className="flex items-center justify-between border-t border-border pt-3">
-            <span className="text-xs text-muted-foreground">
-              تم تحديد حالة {Object.keys(draft).length} من أصل {data.students.length} طالب
-            </span>
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3">
+            <div className="flex flex-col gap-1.5">
+              <span className="text-xs text-muted-foreground">
+                تم تحديد حالة {Object.keys(draft).length} من أصل {data.students.length} طالب
+              </span>
+              {canToggleWhatsapp && isSheetEditable && (
+                <div className="flex flex-wrap items-center gap-3 text-[11px] font-bold">
+                  <label className="flex items-center gap-1.5 cursor-pointer text-rose-700 dark:text-rose-300">
+                    <input
+                      type="checkbox"
+                      checked={effectiveSendWaAbsence}
+                      onChange={(e) => setSendWaAbsence(e.target.checked)}
+                      className="h-3.5 w-3.5 accent-rose-600"
+                    />
+                    إرسال إشعار الغياب واتساب
+                  </label>
+                  <label className="flex items-center gap-1.5 cursor-pointer text-emerald-700 dark:text-emerald-300">
+                    <input
+                      type="checkbox"
+                      checked={effectiveSendWaAttendance}
+                      onChange={(e) => setSendWaAttendance(e.target.checked)}
+                      className="h-3.5 w-3.5 accent-emerald-600"
+                    />
+                    إرسال تأكيد الحضور واتساب
+                  </label>
+                </div>
+              )}
+            </div>
             <div className="flex flex-wrap items-center gap-2">
               <Button
                 type="button"

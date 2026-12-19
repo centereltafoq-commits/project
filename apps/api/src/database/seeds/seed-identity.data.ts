@@ -80,6 +80,10 @@ export const PERMISSION_META_MAP: Record<PermissionCode, { module: string; nameA
   [PERMISSIONS.BACKUPS_VIEW]: { module: 'BACKUPS', nameAr: 'عرض سجلات النسخ الاحتياطي والأمان' },
   [PERMISSIONS.BACKUPS_MANAGE]: { module: 'BACKUPS', nameAr: 'إجراء واستعادة وتنزيل النسخ الاحتياطية' },
 
+  [PERMISSIONS.WHATSAPP_VIEW]: { module: 'WHATSAPP', nameAr: 'عرض سجل وطابور رسائل واتساب' },
+  [PERMISSIONS.WHATSAPP_SEND]: { module: 'WHATSAPP', nameAr: 'إرسال رسائل واتساب وإضافتها للطابور' },
+  [PERMISSIONS.WHATSAPP_MANAGE]: { module: 'WHATSAPP', nameAr: 'إدارة ربط رقم واتساب وإعدادات الحماية من الحظر' },
+
   [PERMISSIONS.SETTINGS_MANAGE]: { module: 'SETTINGS', nameAr: 'إدارة إعدادات النظام وتصفير العام الدراسي' },
 };
 

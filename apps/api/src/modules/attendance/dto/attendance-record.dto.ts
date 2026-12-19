@@ -1,6 +1,7 @@
 import { Type } from 'class-transformer';
 import {
   IsArray,
+  IsBoolean,
   IsEnum,
   IsOptional,
   IsString,
@@ -47,4 +48,12 @@ export class RecordSessionAttendanceDto {
   @IsString()
   @MaxLength(200)
   topic?: string;
+
+  @IsOptional()
+  @IsBoolean()
+  sendWhatsappAbsence?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  sendWhatsappAttendance?: boolean;
 }

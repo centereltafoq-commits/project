@@ -1,6 +1,6 @@
 import * as React from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { Banknote, Lock, PencilLine, RotateCcw, UserSearch } from 'lucide-react';
+import { Banknote, Lock, MessageCircle, PencilLine, RotateCcw, UserSearch } from 'lucide-react';
 import {
   DEFAULT_PAGE_SIZE,
   PaginatedResult,
@@ -119,6 +119,31 @@ export function StudentBillingTab({
           },
         })
       ).data,
+  });
+
+  const overdueWhatsappMutation = useMutation({
+    mutationFn: async () =>
+      (
+        await apiClient.post<{
+          queuedCount: number;
+          estimatedMinMinutes: number;
+          estimatedMaxMinutes: number;
+        }>('/whatsapp/messages/enqueue-overdue', {
+          yearMonth,
+          groupId: groupId || undefined,
+        })
+      ).data,
+    onSuccess: (summary) => {
+      if (summary.queuedCount === 0) {
+        notify('لا توجد رسائل متأخرات جديدة لإضافتها (ربما أُرسلت اليوم بالفعل أو لا توجد أرقام)', 'info');
+        return;
+      }
+      notify(
+        `تمت إضافة ${summary.queuedCount} تذكير متأخرات لطابور واتساب الآمن (${summary.estimatedMinMinutes}–${summary.estimatedMaxMinutes} دقيقة)`,
+        'success',
+      );
+    },
+    onError: (err) => notify(extractErrorMessage(err), 'error'),
   });
 
   const columns = React.useMemo<TableColumn<StudentMonthlyRecordRow>[]>(() => {
@@ -379,18 +404,30 @@ export function StudentBillingTab({
         }
         actions={
           canCollect ? (
-            <Button
-              size="sm"
-              variant="success"
-              className="h-9 gap-1.5 px-3.5 text-xs font-semibold shadow-sm"
-              onClick={() => {
-                setSelectedRecord(null);
-                setCollectOpen(true);
-              }}
-            >
-              <Banknote className="h-4 w-4" />
-              تحصيل مستحقات طالب
-            </Button>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                size="sm"
+                variant="outline"
+                className="h-9 gap-1.5 border-emerald-500/40 px-3 text-xs font-semibold text-emerald-700 hover:bg-emerald-500/10 dark:text-emerald-300"
+                isLoading={overdueWhatsappMutation.isPending}
+                onClick={() => overdueWhatsappMutation.mutate()}
+              >
+                <MessageCircle className="h-4 w-4" />
+                تذكير المتأخرات واتساب
+              </Button>
+              <Button
+                size="sm"
+                variant="success"
+                className="h-9 gap-1.5 px-3.5 text-xs font-semibold shadow-sm"
+                onClick={() => {
+                  setSelectedRecord(null);
+                  setCollectOpen(true);
+                }}
+              >
+                <Banknote className="h-4 w-4" />
+                تحصيل مستحقات طالب
+              </Button>
+            </div>
           ) : null
         }
       />

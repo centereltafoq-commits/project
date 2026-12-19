@@ -1,6 +1,7 @@
 export * from './constants/pagination.constants';
 export * from './constants/permissions.constants';
 export * from './enums/domain.enums';
+export * from './utils/whatsapp.util';
 
 /**
  * Advances a `YYYY-MM` year-month string by one calendar month.

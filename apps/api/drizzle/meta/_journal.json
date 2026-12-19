@@ -71,6 +71,13 @@
       "when": 1796750000000,
       "tag": "0009_group_monthly_pricings",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1797660000000,
+      "tag": "0010_whatsapp_automation",
+      "breakpoints": true
     }
   ]
 }

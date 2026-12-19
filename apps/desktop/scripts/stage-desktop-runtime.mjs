@@ -86,6 +86,15 @@ function resolvePackageDir(pkgName, fromDir) {
         cursor = path.dirname(cursor);
       }
     } catch {
+      // Fallback: walk up node_modules directories directly (handles strict "exports" & ESM-only pkgs like whatsapp-rust-bridge)
+      let cursor = path.resolve(fromDir);
+      while (cursor && cursor !== path.dirname(cursor)) {
+        const candidateDir = path.join(cursor, 'node_modules', pkgName);
+        if (fs.existsSync(path.join(candidateDir, 'package.json'))) {
+          return fs.realpathSync(candidateDir);
+        }
+        cursor = path.dirname(cursor);
+      }
       return null;
     }
   }
@@ -96,12 +105,26 @@ function resolvePackageDir(pkgName, fromDir) {
  * Collects transitive production dependencies for explicit native external packages (e.g. argon2)
  * without staging thousands of JS packages already bundled into dist/main.js by esbuild.
  */
+const SKIPPED_OPTIONAL_PACKAGES = new Set([
+  'sharp',
+  'jimp',
+  'link-preview-js',
+  'canvas',
+  'fluent-ffmpeg',
+  'ffmpeg-static',
+  'fsevents',
+  'audio-decode',
+  'music-metadata',
+  'qrcode-terminal',
+]);
+
 function collectPackageTree(seedPackages, fromDir) {
   const visited = new Map();
   const queue = seedPackages.map((depName) => ({ depName, fromDir }));
 
   while (queue.length > 0) {
     const { depName, fromDir: consumerDir } = queue.shift();
+    if (SKIPPED_OPTIONAL_PACKAGES.has(depName)) continue;
     const resolvedDir = resolvePackageDir(depName, consumerDir);
     if (!resolvedDir) continue;
 
@@ -112,10 +135,7 @@ function collectPackageTree(seedPackages, fromDir) {
     const pkgJsonFile = path.join(resolvedDir, 'package.json');
     if (fs.existsSync(pkgJsonFile)) {
       const pkg = JSON.parse(fs.readFileSync(pkgJsonFile, 'utf8'));
-      const childDeps = [
-        ...Object.keys(pkg.dependencies || {}),
-        ...Object.keys(pkg.optionalDependencies || {}),
-      ];
+      const childDeps = Object.keys(pkg.dependencies || {});
       for (const child of childDeps) {
         queue.push({ depName: child, fromDir: resolvedDir });
       }
@@ -289,12 +309,26 @@ async function stageRuntime() {
     }
   }
 
-  console.log('[Stage] Staging native argon2 dependency tree...');
-  const nativeDeps = collectPackageTree(['argon2'], apiDir);
+  console.log('[Stage] Staging WhatsApp Baileys sidecar worker & external dependencies...');
+  const waSidecarSrc = path.join(
+    apiDir,
+    'src',
+    'modules',
+    'whatsapp',
+    'providers',
+    'baileys-sidecar.mjs',
+  );
+  if (fs.existsSync(waSidecarSrc)) {
+    fs.copyFileSync(waSidecarSrc, path.join(targetApiDir, 'dist', 'whatsapp-baileys-sidecar.mjs'));
+  }
+
+  console.log('[Stage] Staging native argon2 + Baileys sidecar dependency tree...');
+  const nativeDeps = collectPackageTree(['argon2', '@whiskeysockets/baileys', 'pino'], apiDir);
   let copiedCount = 0;
   for (const { depName, resolvedDir } of nativeDeps.values()) {
     const destPkgDir = path.join(targetApiNodeModules, depName);
     if (!fs.existsSync(destPkgDir)) {
+      fs.mkdirSync(path.dirname(destPkgDir), { recursive: true });
       copyDirClean(resolvedDir, destPkgDir);
       copiedCount += 1;
     }
