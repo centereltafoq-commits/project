@@ -3,7 +3,7 @@ import * as crypto from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
 import * as readline from 'readline';
-import { Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
+import { Inject, Injectable, Logger, OnModuleDestroy, Optional } from '@nestjs/common';
 import { WhatsappMessagesRepository } from '../whatsapp-messages.repository';
 import { WhatsappSettingsService } from '../whatsapp-settings.service';
 import {
@@ -30,6 +30,8 @@ interface PendingRequest {
   timer: NodeJS.Timeout;
 }
 
+export const BAILEYS_WORKER_HOST_OPTIONS = 'BAILEYS_WORKER_HOST_OPTIONS';
+
 export interface BaileysWorkerHostOptions {
   spawnFn?: typeof spawn;
   sidecarPath?: string;
@@ -53,6 +55,8 @@ export class BaileysWorkerHostService implements OnModuleDestroy {
   constructor(
     private readonly settingsService: WhatsappSettingsService,
     private readonly messagesRepo: WhatsappMessagesRepository,
+    @Optional()
+    @Inject(BAILEYS_WORKER_HOST_OPTIONS)
     options?: BaileysWorkerHostOptions,
   ) {
     this.spawnFn = options?.spawnFn ?? spawn;
