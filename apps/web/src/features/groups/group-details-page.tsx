@@ -88,7 +88,11 @@ export function GroupDetailsPage() {
     <div className="space-y-6">
       <PageHeader
         title={`${group.name} (${group.groupCode})`}
-        description={`المادة: ${group.subject} • الصف: ${group.gradeLevel} • القاعة: ${group.defaultClassroomName || 'غير محددة'}`}
+        description={`المادة: ${group.subject} • الصف: ${group.gradeLevel} • القاعة: ${
+          group.assignedClassroomNames?.length
+            ? group.assignedClassroomNames.join('، ')
+            : group.defaultClassroomName || 'غير محددة'
+        }`}
         actions={
           <>
             <Link to={`/whatsapp?groupId=${group.id}`}>

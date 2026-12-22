@@ -153,6 +153,7 @@ export interface ScheduleConflictInfo {
   conflictingGroupId?: string;
   conflictingGroupName?: string;
   conflictingClassroomId?: string | null;
+  conflictingClassroomName?: string | null;
 }
 
 export function extractScheduleConflict(err: unknown): ScheduleConflictInfo | null {
@@ -169,6 +170,8 @@ export function extractScheduleConflict(err: unknown): ScheduleConflictInfo | nu
       typeof data.conflictingGroupName === 'string' ? data.conflictingGroupName : undefined,
     conflictingClassroomId:
       typeof data.conflictingClassroomId === 'string' ? data.conflictingClassroomId : null,
+    conflictingClassroomName:
+      typeof data.conflictingClassroomName === 'string' ? data.conflictingClassroomName : null,
   };
 }
 

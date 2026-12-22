@@ -20,6 +20,7 @@ export class GlobalExceptionFilter implements ExceptionFilter {
     let status = HttpStatus.INTERNAL_SERVER_ERROR;
     let message = 'حدث خطأ غير متوقع في الخادم، يرجى المحاولة مرة أخرى';
     let validationErrors: string[] | undefined;
+    const conflictMetadata: Record<string, string | null> = {};
 
     if (exception instanceof HttpException) {
       status = exception.getStatus();
@@ -33,6 +34,21 @@ export class GlobalExceptionFilter implements ExceptionFilter {
           message = validationErrors[0] || 'بيانات المدخلات غير صالحة';
         } else if (typeof body.message === 'string') {
           message = body.message;
+        }
+        // Only allowlist structured schedule-conflict fields so clients can link directly to conflicting groups
+        for (const key of [
+          'conflictType',
+          'conflictingGroupId',
+          'conflictingGroupName',
+        ] as const) {
+          if (typeof body[key] === 'string') {
+            conflictMetadata[key] = body[key];
+          }
+        }
+        for (const key of ['conflictingClassroomId', 'conflictingClassroomName'] as const) {
+          if (typeof body[key] === 'string' || body[key] === null) {
+            conflictMetadata[key] = body[key];
+          }
         }
       }
       if (
@@ -77,6 +93,7 @@ export class GlobalExceptionFilter implements ExceptionFilter {
       statusCode: status,
       message,
       ...(validationErrors ? { errors: validationErrors } : {}),
+      ...conflictMetadata,
       timestamp: new Date().toISOString(),
       path: request.url,
     });

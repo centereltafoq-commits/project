@@ -189,11 +189,16 @@ export function GroupsPage() {
                 {daysText ? `${daysText}${slotsCount > 2 ? ` (+${slotsCount - 2})` : ''}` : 'لم تُحدد'}
               </span>
             </span>
-            {row.defaultClassroomName && (
-              <span className="text-[10px] text-muted-foreground block truncate" title={row.defaultClassroomName}>
-                {row.defaultClassroomName}
-              </span>
-            )}
+            {(() => {
+              const roomLabel = row.assignedClassroomNames?.length
+                ? row.assignedClassroomNames.join('، ')
+                : row.defaultClassroomName;
+              return roomLabel ? (
+                <span className="text-[10px] text-muted-foreground block truncate" title={roomLabel}>
+                  {roomLabel}
+                </span>
+              ) : null;
+            })()}
           </div>
         );
       },

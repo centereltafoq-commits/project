@@ -35,6 +35,17 @@ describe('DashboardService - Financial Metrics Guarding', () => {
       unpaidGroupsCount: 6,
       totalBilledGroupsCount: 20,
     },
+    uniqueStudentPaymentStats: {
+      fullyPaidStudentsCount: 60,
+      fullyPaidStudentsCollectedAmount: 30000,
+      partialStudentsCount: 12,
+      partialStudentsRemainingAmount: 1500,
+      unpaidStudentsCount: 8,
+      unpaidStudentsRemainingAmount: 6500,
+      owingStudentsCount: 20,
+      owingStudentsRemainingAmount: 8000,
+      totalBilledStudentsCount: 80,
+    },
     monthlySessionProgress: {
       totalTrackedEnrollments: 12,
       nearLastTotalCount: 4,
@@ -187,6 +198,17 @@ describe('DashboardService - Financial Metrics Guarding', () => {
       paidGroupsCount: 0,
       unpaidGroupsCount: 0,
       totalBilledGroupsCount: 0,
+    });
+    expect(res.uniqueStudentPaymentStats).toEqual({
+      fullyPaidStudentsCount: 0,
+      fullyPaidStudentsCollectedAmount: 0,
+      partialStudentsCount: 0,
+      partialStudentsRemainingAmount: 0,
+      unpaidStudentsCount: 0,
+      unpaidStudentsRemainingAmount: 0,
+      owingStudentsCount: 0,
+      owingStudentsRemainingAmount: 0,
+      totalBilledStudentsCount: 0,
     });
     expect(res.classroomsSummary).toEqual({
       total: 0,

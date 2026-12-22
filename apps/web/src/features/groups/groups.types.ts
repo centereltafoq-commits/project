@@ -29,6 +29,7 @@ export interface GroupRow {
   primaryTeacherName: string;
   defaultClassroomId: string | null;
   defaultClassroomName: string | null;
+  assignedClassroomNames?: string[];
   monthlySessionsCount: number;
   monthlyPrice: string;
   calculatedSessionPrice: string;

@@ -31,6 +31,7 @@ export function buildGroupFinancialQueryKeys(
     ['reports'],
     ['attendance-sessions'],
     ['group-policy-preview'],
+    ['cloud-sync-status'],
   ];
 
   if (options.groupId) {

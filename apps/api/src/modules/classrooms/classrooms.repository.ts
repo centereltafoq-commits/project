@@ -12,7 +12,15 @@ import {
   teachers,
 } from '../../database/schemas';
 import { normalizePagination } from '../../common/utils/pagination.util';
+import {
+  deleteFutureEmptySessionsForRemovedSlots,
+  findRemovedScheduleSlots,
+} from '../../database/helpers/schedule-sessions-cleanup.helper';
+import { getAccountingDate } from '../finance/utils/money.util';
 import { ClassroomQueryDto } from './dto/classroom.dto';
+
+const UUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 @Injectable()
 export class ClassroomsRepository {
@@ -68,6 +76,7 @@ export class ClassroomsRepository {
   }
 
   async findById(id: string) {
+    if (!UUID_PATTERN.test(id)) return null;
     const [row] = await this.db.select().from(classrooms).where(eq(classrooms.id, id)).limit(1);
     return row ?? null;
   }
@@ -295,10 +304,50 @@ export class ClassroomsRepository {
       countMap.set(ec.groupId, Number(ec.count));
     }
 
-    return rawGroups.map((g) => ({
-      ...g,
-      enrolledCount: countMap.get(g.id) ?? 0,
-    }));
+    const roomNameById = new Map<string, string>();
+    const missingRoomIds = new Set<string>();
+    for (const g of rawGroups) {
+      if (g.defaultClassroomId && g.defaultClassroomName) {
+        roomNameById.set(g.defaultClassroomId, g.defaultClassroomName);
+      }
+    }
+    for (const g of rawGroups) {
+      for (const slot of g.scheduleSlots ?? []) {
+        const rid = typeof slot.classroomId === 'string' ? slot.classroomId.trim() : '';
+        if (UUID_PATTERN.test(rid) && !roomNameById.has(rid)) {
+          missingRoomIds.add(rid);
+        }
+      }
+    }
+    if (missingRoomIds.size > 0) {
+      const extraRooms = await this.db
+        .select({ id: classrooms.id, name: classrooms.name })
+        .from(classrooms)
+        .where(inArray(classrooms.id, Array.from(missingRoomIds)));
+      for (const rm of extraRooms) {
+        roomNameById.set(rm.id, rm.name);
+      }
+    }
+
+    return rawGroups.map((g) => {
+      const roomNames = new Set<string>();
+      if (g.defaultClassroomId && roomNameById.has(g.defaultClassroomId)) {
+        roomNames.add(roomNameById.get(g.defaultClassroomId)!);
+      }
+      for (const slot of g.scheduleSlots ?? []) {
+        const rid = typeof slot.classroomId === 'string' ? slot.classroomId.trim() : '';
+        if (rid && roomNameById.has(rid)) {
+          roomNames.add(roomNameById.get(rid)!);
+        }
+      }
+      const assignedClassroomNames = Array.from(roomNames);
+      return {
+        ...g,
+        defaultClassroomName: g.defaultClassroomName ?? assignedClassroomNames[0] ?? null,
+        assignedClassroomNames,
+        enrolledCount: countMap.get(g.id) ?? 0,
+      };
+    });
   }
 
   async findGroupById(groupId: string) {
@@ -357,7 +406,16 @@ export class ClassroomsRepository {
       .where(eq(groups.id, groupId));
 
     if (updateUpcomingSessions) {
-      const todayIso = new Date().toISOString().slice(0, 10);
+      const todayIso = getAccountingDate();
+      const removedSlots = findRemovedScheduleSlots(group.scheduleSlots, updatedSlots);
+      if (removedSlots.length > 0) {
+        await deleteFutureEmptySessionsForRemovedSlots(this.db, {
+          groupId,
+          removedSlots,
+          todayIso,
+        });
+      }
+
       const upcomingSessions = await this.db
         .select({
           id: sessions.id,
@@ -382,8 +440,9 @@ export class ClassroomsRepository {
       for (const sess of upcomingSessions) {
         const [y, m, d] = sess.sessionDate.split('-').map(Number);
         const dayOfWeek = new Date(Date.UTC(y, m - 1, d)).getUTCDay();
+        const sessStart = sess.startTime.slice(0, 5);
         const matchesSlot = targetSlotsForThisRoom.some(
-          (s) => Number(s.dayOfWeek) === dayOfWeek && s.startTime === sess.startTime,
+          (s) => Number(s.dayOfWeek) === dayOfWeek && s.startTime.slice(0, 5) === sessStart,
         );
         if (targetSlotsForThisRoom.length === 0 || matchesSlot) {
           matchingSessionIds.push(sess.id);
@@ -393,7 +452,7 @@ export class ClassroomsRepository {
       if (matchingSessionIds.length > 0) {
         await this.db
           .update(sessions)
-          .set({ classroomId })
+          .set({ classroomId, updatedAt: new Date() })
           .where(inArray(sessions.id, matchingSessionIds));
       }
     }
@@ -420,14 +479,30 @@ export class ClassroomsRepository {
       if (!group) return null;
 
       const hadDefaultRoom = group.defaultClassroomId === classroomId;
-      const hadSlotInRoom = (group.scheduleSlots ?? []).some(
-        (s) => s.classroomId === classroomId,
-      );
+      const existingSlots = group.scheduleSlots ?? [];
+      const hadSlotInRoom = existingSlots.some((s) => s.classroomId === classroomId);
 
-      const nextDefaultRoom = hadDefaultRoom ? null : group.defaultClassroomId;
-      const updatedSlots = (group.scheduleSlots ?? []).map((s) =>
-        s.classroomId === classroomId ? { ...s, classroomId: null } : s,
-      );
+      // Remove schedule slots belonging to the released classroom so the group no longer
+      // occupies the teacher's timetable or reappears in the Calendar after release.
+      const belongsToReleasedRoom = (s: GroupScheduleSlot) => {
+        const normalizedRoomId =
+          typeof s.classroomId === 'string' ? s.classroomId.trim() : '';
+        return (
+          normalizedRoomId === classroomId ||
+          (!normalizedRoomId && hadDefaultRoom)
+        );
+      };
+      const removedSlots = existingSlots.filter(belongsToReleasedRoom);
+      const updatedSlots = existingSlots.filter((s) => !belongsToReleasedRoom(s));
+
+      const remainingRoomId =
+        updatedSlots
+          .map((s) => (typeof s.classroomId === 'string' ? s.classroomId.trim() : ''))
+          .find((id) => UUID_PATTERN.test(id)) ?? null;
+      const nextDefaultRoom =
+        hadDefaultRoom || !group.defaultClassroomId
+          ? remainingRoomId
+          : group.defaultClassroomId;
 
       await tx
         .update(groups)
@@ -440,9 +515,17 @@ export class ClassroomsRepository {
 
       let clearedSessionsCount = 0;
       if (updateUpcomingSessions) {
+        const todayIso = getAccountingDate();
+        if (removedSlots.length > 0) {
+          clearedSessionsCount += await deleteFutureEmptySessionsForRemovedSlots(tx, {
+            groupId,
+            removedSlots,
+            todayIso,
+          });
+        }
         const cleared = await tx
           .update(sessions)
-          .set({ classroomId: null })
+          .set({ classroomId: null, updatedAt: new Date() })
           .where(
             and(
               eq(sessions.groupId, groupId),
@@ -451,7 +534,7 @@ export class ClassroomsRepository {
             ),
           )
           .returning({ id: sessions.id });
-        clearedSessionsCount = cleared.length;
+        clearedSessionsCount += cleared.length;
       }
 
       const [updatedGroup] = await tx

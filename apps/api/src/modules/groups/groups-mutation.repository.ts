@@ -3,6 +3,11 @@ import { and, count, eq, gte, inArray, or, sql } from 'drizzle-orm';
 import { EnrollmentStatus, FullMonthAbsencePolicy, SessionStatus } from '@edu-center/shared';
 import { DRIZZLE_DB, DrizzleDatabase } from '../../database/database.module';
 import {
+  deleteFutureEmptySessionsForRemovedSlots,
+  findRemovedScheduleSlots,
+} from '../../database/helpers/schedule-sessions-cleanup.helper';
+import { getAccountingDate } from '../finance/utils/money.util';
+import {
   enrollments,
   financialPolicies,
   groupAssistants,
@@ -132,6 +137,7 @@ export class GroupsMutationRepository {
           monthlyPrice: groups.monthlyPrice,
           monthlySessionsCount: groups.monthlySessionsCount,
           calculatedSessionPrice: groups.calculatedSessionPrice,
+          scheduleSlots: groups.scheduleSlots,
         })
         .from(groups)
         .where(eq(groups.id, id))
@@ -162,6 +168,20 @@ export class GroupsMutationRepository {
           .update(groups)
           .set({ ...groupUpdates, updatedAt: new Date() })
           .where(eq(groups.id, id));
+      }
+
+      if (Array.isArray(groupUpdates.scheduleSlots)) {
+        const removedSlots = findRemovedScheduleSlots(
+          lockedGroup.scheduleSlots,
+          groupUpdates.scheduleSlots as GroupScheduleSlot[],
+        );
+        if (removedSlots.length > 0) {
+          await deleteFutureEmptySessionsForRemovedSlots(tx, {
+            groupId: id,
+            removedSlots,
+            todayIso: getAccountingDate(),
+          });
+        }
       }
 
       const applyToAll = Boolean(pricingOptions?.applyPriceToCustomEnrollments);

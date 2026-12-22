@@ -189,12 +189,17 @@ describe('GroupsService - Classroom Unassigned Rule, Conflict Validation & RBAC 
       {
         id: 'grp-existing',
         name: 'مجموعة الفيزياء أ',
-        scheduleSlots: [{ dayOfWeek: 6, startTime: '15:00', endTime: '17:00' }],
+        defaultClassroomId: 'room-5',
+        defaultClassroomName: 'قاعة الهدى',
+        scheduleSlots: [
+          { dayOfWeek: 6, startTime: '15:00', endTime: '17:00', classroomId: 'room-5' },
+        ],
       },
     ]);
 
-    await expect(
-      service.create(
+    let caughtError: unknown;
+    try {
+      await service.create(
         {
           name: 'مجموعة الفيزياء ب',
           subject: 'فيزياء',
@@ -206,8 +211,20 @@ describe('GroupsService - Classroom Unassigned Rule, Conflict Validation & RBAC 
           financialPolicy: samplePolicy,
         },
         ownerActor,
-      ),
-    ).rejects.toThrow(ConflictException);
+      );
+    } catch (err) {
+      caughtError = err;
+    }
+
+    expect(caughtError).toBeInstanceOf(ConflictException);
+    expect((caughtError as ConflictException).getResponse()).toMatchObject({
+      conflictType: 'TEACHER_SCHEDULE_CONFLICT',
+      conflictingGroupId: 'grp-existing',
+      conflictingGroupName: 'مجموعة الفيزياء أ',
+      conflictingClassroomId: 'room-5',
+      conflictingClassroomName: 'قاعة الهدى',
+      message: expect.stringContaining('قاعة الهدى'),
+    });
   });
 
   it('masks revenue split fields and assistant rates for users without FINANCE_VIEW or GROUPS_MANAGE', async () => {

@@ -45,6 +45,21 @@ function createMockDb(capturedPaymentWheres?: string[]) {
   const executeResults = [
     { rows: [{ total_dues: '5000.00', total_center_share: '2750.25' }] },
     { rows: [{ total_dues: '1800.00' }] },
+    {
+      rows: [
+        {
+          fully_paid_students_count: 4,
+          fully_paid_students_collected_amount: '1600.00',
+          partial_paid_students_count: 1,
+          partial_paid_students_remaining_amount: '150.00',
+          unpaid_students_count: 2,
+          unpaid_students_remaining_amount: '850.00',
+          owing_students_count: 3,
+          owing_students_remaining_amount: '1000.00',
+          total_billed_students_count: 7,
+        },
+      ],
+    },
   ];
 
   let paymentsCall = 0;
@@ -164,6 +179,17 @@ describe('DashboardRepository - Center Net Profit', () => {
       paidGroupsCount: 1,
       unpaidGroupsCount: 1,
       totalBilledGroupsCount: 2,
+    });
+    expect(summary.uniqueStudentPaymentStats).toEqual({
+      fullyPaidStudentsCount: 4,
+      fullyPaidStudentsCollectedAmount: 1600,
+      partialStudentsCount: 1,
+      partialStudentsRemainingAmount: 150,
+      unpaidStudentsCount: 2,
+      unpaidStudentsRemainingAmount: 850,
+      owingStudentsCount: 3,
+      owingStudentsRemainingAmount: 1000,
+      totalBilledStudentsCount: 7,
     });
   });
 

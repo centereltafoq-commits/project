@@ -391,20 +391,25 @@ export class ClassroomsService {
     );
 
     for (const slotA of slotsForThisRoom) {
+      const slotAStart = slotA.startTime.slice(0, 5);
+      const slotAEnd = slotA.endTime.slice(0, 5);
       for (const other of otherGroups) {
         for (const slotB of other.slotsForThisRoom) {
+          const slotBStart = slotB.startTime.slice(0, 5);
+          const slotBEnd = slotB.endTime.slice(0, 5);
           if (
             Number(slotA.dayOfWeek) === Number(slotB.dayOfWeek) &&
-            slotA.startTime < slotB.endTime &&
-            slotA.endTime > slotB.startTime
+            slotAStart < slotBEnd &&
+            slotAEnd > slotBStart
           ) {
             const dayName = ARABIC_DAYS[slotA.dayOfWeek] ?? String(slotA.dayOfWeek);
             throw new ConflictException({
-              message: `تعارض في جدول القاعة: القاعة مشغولة بالفعل بالمجموعة (${other.name}) يوم (${dayName}) من ${slotB.startTime} إلى ${slotB.endTime}`,
+              message: `تعارض في جدول القاعة: القاعة (${room.name}) مشغولة بالفعل بالمجموعة (${other.name}) يوم (${dayName}) من ${slotBStart} إلى ${slotBEnd}`,
               conflictType: 'CLASSROOM_SCHEDULE_CONFLICT',
               conflictingGroupId: other.id,
               conflictingGroupName: other.name,
               conflictingClassroomId: classroomId,
+              conflictingClassroomName: room.name,
             });
           }
         }
@@ -415,21 +420,52 @@ export class ClassroomsService {
     const otherTeacherGroups = allActiveGroups.filter(
       (g) => g.id !== dto.groupId && g.primaryTeacherId === group.primaryTeacherId,
     );
+    const classroomNameById = new Map<string, string>([[classroomId, room.name]]);
+    for (const activeGroup of allActiveGroups) {
+      if (activeGroup.defaultClassroomId && activeGroup.defaultClassroomName) {
+        classroomNameById.set(activeGroup.defaultClassroomId, activeGroup.defaultClassroomName);
+      }
+    }
+
     for (const slotA of targetSlots) {
+      const slotAStart = slotA.startTime.slice(0, 5);
+      const slotAEnd = slotA.endTime.slice(0, 5);
       for (const other of otherTeacherGroups) {
         for (const slotB of other.scheduleSlots ?? []) {
+          const slotBStart = slotB.startTime.slice(0, 5);
+          const slotBEnd = slotB.endTime.slice(0, 5);
           if (
             Number(slotA.dayOfWeek) === Number(slotB.dayOfWeek) &&
-            slotA.startTime < slotB.endTime &&
-            slotA.endTime > slotB.startTime
+            slotAStart < slotBEnd &&
+            slotAEnd > slotBStart
           ) {
             const dayName = ARABIC_DAYS[slotA.dayOfWeek] ?? String(slotA.dayOfWeek);
+            const rawSlotRoomId =
+              typeof slotB.classroomId === 'string' && slotB.classroomId.trim().length > 0
+                ? slotB.classroomId.trim()
+                : null;
+            const effectiveClassroomId = rawSlotRoomId ?? other.defaultClassroomId ?? null;
+            let effectiveClassroomName: string | null = null;
+            if (effectiveClassroomId) {
+              effectiveClassroomName = classroomNameById.get(effectiveClassroomId) ?? null;
+              if (!effectiveClassroomName) {
+                const conflictRoom = await this.repository.findById(effectiveClassroomId);
+                effectiveClassroomName = conflictRoom?.name ?? null;
+              }
+            }
+            const locationLabel = effectiveClassroomId
+              ? effectiveClassroomName
+                ? `في قاعة (${effectiveClassroomName})`
+                : 'في قاعة أخرى'
+              : '(بدون قاعة مسكنة)';
+
             throw new ConflictException({
-              message: `تعارض في جدول المدرس: المدرس مرتبط بالفعل بالمجموعة (${other.name}) يوم (${dayName}) من ${slotB.startTime} إلى ${slotB.endTime}`,
+              message: `تعارض في جدول المدرس: المدرس مرتبط بالفعل بالمجموعة (${other.name}) ${locationLabel} يوم (${dayName}) من ${slotBStart} إلى ${slotBEnd}`,
               conflictType: 'TEACHER_SCHEDULE_CONFLICT',
               conflictingGroupId: other.id,
               conflictingGroupName: other.name,
-              conflictingClassroomId: other.defaultClassroomId ?? null,
+              conflictingClassroomId: effectiveClassroomId,
+              conflictingClassroomName: effectiveClassroomName,
             });
           }
         }

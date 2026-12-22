@@ -103,6 +103,12 @@ export function CloudSyncModal({
 
   React.useEffect(() => {
     if (open) {
+      void refetch();
+    }
+  }, [open, refetch]);
+
+  React.useEffect(() => {
+    if (open) {
       setActiveTab(
         defaultTab === 'config' || (status && !status.configured)
           ? 'config'

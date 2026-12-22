@@ -170,6 +170,89 @@ describe('ClassroomsService - Flexible Allocation & Conflict Prevention', () => 
         conflictingGroupId: 'group-2',
         conflictingGroupName: 'مجموعة الكيمياء',
         conflictingClassroomId: 'room-1',
+        conflictingClassroomName: 'قاعة الفردوس',
+      });
+    });
+
+    it('reports TEACHER_SCHEDULE_CONFLICT with slot classroom name even when defaultClassroomId is null', async () => {
+      mockRepo.findAllActiveGroups.mockResolvedValueOnce([
+        {
+          id: 'group-2',
+          name: 'مجموعه تانيه اعدادى 1 انجليزى احمد ع',
+          primaryTeacherId: 'teacher-1',
+          defaultClassroomId: null,
+          defaultClassroomName: null,
+          scheduleSlots: [
+            { dayOfWeek: 6, startTime: '13:00', endTime: '15:00', classroomId: 'room-9' },
+          ],
+        },
+      ]);
+      mockRepo.findById.mockImplementation(async (id: string) =>
+        id === 'room-9'
+          ? { ...sampleClassroom, id: 'room-9', name: 'قاعة النور' }
+          : sampleClassroom,
+      );
+
+      let caughtError: unknown;
+      try {
+        await service.allocateGroup(
+          'room-1',
+          {
+            groupId: 'group-1',
+            slots: [{ dayOfWeek: 6, startTime: '13:00', endTime: '15:00', classroomId: 'room-1' }],
+          },
+          mockActor,
+        );
+      } catch (err) {
+        caughtError = err;
+      }
+
+      expect(caughtError).toBeInstanceOf(ConflictException);
+      expect((caughtError as ConflictException).getResponse()).toMatchObject({
+        conflictType: 'TEACHER_SCHEDULE_CONFLICT',
+        conflictingGroupId: 'group-2',
+        conflictingGroupName: 'مجموعه تانيه اعدادى 1 انجليزى احمد ع',
+        conflictingClassroomId: 'room-9',
+        conflictingClassroomName: 'قاعة النور',
+        message: expect.stringContaining('قاعة النور'),
+      });
+    });
+
+    it('reports TEACHER_SCHEDULE_CONFLICT clearly when conflicting group has no classroom', async () => {
+      mockRepo.findAllActiveGroups.mockResolvedValueOnce([
+        {
+          id: 'group-3',
+          name: 'مجموعة بدون قاعة',
+          primaryTeacherId: 'teacher-1',
+          defaultClassroomId: null,
+          defaultClassroomName: null,
+          scheduleSlots: [
+            { dayOfWeek: 6, startTime: '13:00', endTime: '15:00', classroomId: null },
+          ],
+        },
+      ]);
+
+      let caughtError: unknown;
+      try {
+        await service.allocateGroup(
+          'room-1',
+          {
+            groupId: 'group-1',
+            slots: [{ dayOfWeek: 6, startTime: '13:00', endTime: '15:00', classroomId: 'room-1' }],
+          },
+          mockActor,
+        );
+      } catch (err) {
+        caughtError = err;
+      }
+
+      expect(caughtError).toBeInstanceOf(ConflictException);
+      expect((caughtError as ConflictException).getResponse()).toMatchObject({
+        conflictType: 'TEACHER_SCHEDULE_CONFLICT',
+        conflictingGroupId: 'group-3',
+        conflictingClassroomId: null,
+        conflictingClassroomName: null,
+        message: expect.stringContaining('بدون قاعة مسكنة'),
       });
     });
 

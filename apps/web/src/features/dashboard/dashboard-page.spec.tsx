@@ -83,6 +83,17 @@ const MOCK_SUMMARY: DashboardSummaryData = {
     unpaidGroupsCount: 6,
     totalBilledGroupsCount: 24,
   },
+  uniqueStudentPaymentStats: {
+    fullyPaidStudentsCount: 68,
+    fullyPaidStudentsCollectedAmount: 31000,
+    partialStudentsCount: 12,
+    partialStudentsRemainingAmount: 1800,
+    unpaidStudentsCount: 9,
+    unpaidStudentsRemainingAmount: 3200,
+    owingStudentsCount: 21,
+    owingStudentsRemainingAmount: 5000,
+    totalBilledStudentsCount: 89,
+  },
   monthlySessionProgress: {
     totalTrackedEnrollments: 19,
     nearLastTotalCount: 7,
@@ -250,6 +261,35 @@ describe('DashboardPage Bento Executive UX', () => {
     expect(screen.getByText('المجموعات اللي دفعت')).toBeInTheDocument();
     expect(screen.getByText('المجموعات اللي مدفعتش')).toBeInTheDocument();
 
+    // Unique student payment KPIs (deduplicated across multiple groups)
+    expect(screen.getByText('حالة سداد الطلاب الفعليين')).toBeInTheDocument();
+    expect(screen.getByText('الطلاب اللي دفعت')).toBeInTheDocument();
+    expect(screen.getByText('طلاب دفع جزئي')).toBeInTheDocument();
+    expect(screen.getByText('الطلاب اللي مدفعتش')).toBeInTheDocument();
+    expect(screen.getByText('الطلاب اللي عليها فلوس')).toBeInTheDocument();
+    expect(screen.getByText('68')).toBeInTheDocument();
+    expect(screen.getByText('12')).toBeInTheDocument();
+    expect(screen.getByText('9')).toBeInTheDocument();
+    expect(screen.getByText('21')).toBeInTheDocument();
+    expect(screen.getByText('31,000 ج.م')).toBeInTheDocument();
+    expect(screen.getByText('5,000 ج.م')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'عرض المسددين' })).toHaveAttribute(
+      'href',
+      '/finance?tab=student-billing&yearMonth=2026-11&paymentStatus=PAID',
+    );
+    expect(screen.getByRole('link', { name: 'استكمال الطلاب' })).toHaveAttribute(
+      'href',
+      '/finance?tab=student-billing&yearMonth=2026-11&paymentStatus=PARTIAL',
+    );
+    expect(screen.getByRole('link', { name: 'تحصيل الطلاب' })).toHaveAttribute(
+      'href',
+      '/finance?tab=student-billing&yearMonth=2026-11&paymentStatus=UNPAID',
+    );
+    expect(screen.getByRole('link', { name: 'متابعة الكل' })).toHaveAttribute(
+      'href',
+      '/finance?tab=student-billing&yearMonth=2026-11&paymentStatus=ALL_DUE',
+    );
+
     // Paid/partial/unpaid subscription & group counts & daily/teacher figures appear clearly at top
     expect(screen.getByText('إجمالي التحصيل اليومي للسنتر')).toBeInTheDocument();
     expect(screen.getByText('عن نوفمبر 2026 فقط')).toBeInTheDocument();
@@ -401,6 +441,8 @@ describe('DashboardPage Bento Executive UX', () => {
     expect(screen.queryByText('الاشتراكات اللي دفعت')).not.toBeInTheDocument();
     expect(screen.queryByText('اشتراكات مدفوعة جزئياً')).not.toBeInTheDocument();
     expect(screen.queryByText('المجموعات اللي دفعت')).not.toBeInTheDocument();
+    expect(screen.queryByText('الطلاب اللي دفعت')).not.toBeInTheDocument();
+    expect(screen.queryByText('الطلاب اللي عليها فلوس')).not.toBeInTheDocument();
     expect(screen.queryByRole('tab', { name: /التحليل المالي للشهر/i })).not.toBeInTheDocument();
   });
 

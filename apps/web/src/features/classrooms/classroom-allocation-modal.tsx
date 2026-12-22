@@ -50,6 +50,7 @@ interface UnallocatedGroup {
   teacherName: string;
   defaultClassroomId?: string | null;
   defaultClassroomName?: string | null;
+  assignedClassroomNames?: string[];
   maxStudents: number;
   enrolledCount: number;
   scheduleSlots: Array<{
@@ -243,6 +244,7 @@ export function ClassroomAllocationModal({
     queryClient.invalidateQueries({ queryKey: ['attendance-sessions'] });
     queryClient.invalidateQueries({ queryKey: ['dashboard-summary'] });
     queryClient.invalidateQueries({ queryKey: ['calendar-events'] });
+    queryClient.invalidateQueries({ queryKey: ['cloud-sync-status'] });
   }, [queryClient]);
 
   const allocateMutation = useMutation({
@@ -532,9 +534,9 @@ export function ClassroomAllocationModal({
                           onClick={async () => {
                             const confirmed = await confirmAction({
                               title: 'إخراج المجموعة من القاعة',
-                              text: `هل أنت متأكد من إخراج المجموعة "${group.name}" من هذه القاعة؟`,
+                              text: `هل أنت متأكد من إخراج المجموعة "${group.name}" من هذه القاعة وإزالة مواعيدها المرتبطة بها من الجدول؟`,
                               isDestructive: true,
-                              confirmButtonText: 'نعم، إخراج المجموعة',
+                              confirmButtonText: 'نعم، إخراج وإزالة المواعيد',
                             });
                             if (confirmed) {
                               releaseMutation.mutate(group.id);
@@ -602,12 +604,17 @@ export function ClassroomAllocationModal({
                   setSelectedGroupId(e.target.value);
                   setAllowOverCapacity(false);
                 }}
-                options={(unallocatedGroups ?? []).map((g) => ({
-                  value: g.id,
-                  label: `${g.name} (${g.groupCode}) — أ/ ${g.teacherName} [${g.enrolledCount} طالب]${
-                    g.defaultClassroomName ? ` • حالياً: ${g.defaultClassroomName}` : ''
-                  }`,
-                }))}
+                options={(unallocatedGroups ?? []).map((g) => {
+                  const roomLabel = g.assignedClassroomNames?.length
+                    ? g.assignedClassroomNames.join('، ')
+                    : g.defaultClassroomName;
+                  return {
+                    value: g.id,
+                    label: `${g.name} (${g.groupCode}) — أ/ ${g.teacherName} [${g.enrolledCount} طالب]${
+                      roomLabel ? ` • حالياً: ${roomLabel}` : ''
+                    }`,
+                  };
+                })}
               />
             </div>
 

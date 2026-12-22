@@ -57,6 +57,18 @@ export interface DashboardMonthlyPaymentStats {
   totalBilledGroupsCount: number;
 }
 
+export interface DashboardUniqueStudentPaymentStats {
+  fullyPaidStudentsCount: number;
+  fullyPaidStudentsCollectedAmount: number;
+  partialStudentsCount: number;
+  partialStudentsRemainingAmount: number;
+  unpaidStudentsCount: number;
+  unpaidStudentsRemainingAmount: number;
+  owingStudentsCount: number;
+  owingStudentsRemainingAmount: number;
+  totalBilledStudentsCount: number;
+}
+
 export type SessionProgressStatus =
   | 'NOT_STARTED'
   | 'IN_PROGRESS'
@@ -125,6 +137,7 @@ export interface DashboardSummaryResponse {
   todayAttendance: DashboardTodayAttendance;
   monthlySessionsStats: DashboardMonthlySessionsStats;
   monthlyPaymentStats: DashboardMonthlyPaymentStats;
+  uniqueStudentPaymentStats?: DashboardUniqueStudentPaymentStats;
   monthlySessionProgress: DashboardSessionProgressSummary;
   totalRevenue: number;
   totalCollectedPayments: number;

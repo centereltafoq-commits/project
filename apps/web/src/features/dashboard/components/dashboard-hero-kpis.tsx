@@ -15,6 +15,7 @@ import { Badge, Card } from '@/design-system';
 import { useAuth } from '@/features/auth/auth-context';
 import { formatCurrency, formatDateAr, formatYearMonthAr } from '@/lib/formatters';
 import { DashboardSummaryData } from '../dashboard.types';
+import { DashboardStudentPaymentRow } from './dashboard-student-payment-row';
 
 interface DashboardHeroKpisProps {
   data: DashboardSummaryData;
@@ -299,7 +300,15 @@ export function DashboardHeroKpis({ data }: DashboardHeroKpisProps) {
       </div>
 
       {/* الصف الرئيسي: 5 مؤشرات أساسية لحالة سداد الاشتراكات (كامل / جزئي / لم يسدد) والمجموعات للشهر */}
-      <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5">
+      <div className="space-y-2">
+        <div className="flex items-center gap-2 px-1 text-xs font-bold text-foreground">
+          <Layers className="h-3.5 w-3.5 text-primary" />
+          <span>حالة سداد الاشتراكات والمجموعات</span>
+          <span className="text-[11px] font-normal text-muted-foreground">
+            (كل اشتراك في مجموعة يُحسب منفصلاً)
+          </span>
+        </div>
+        <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5">
         {/* 1. الاشتراكات اللي دفعت */}
         <Card className="border-emerald-500/25 bg-emerald-500/[0.03] p-4 transition-all hover:border-emerald-500/45 hover:shadow-sm">
           <div className="flex items-start justify-between gap-2">
@@ -539,7 +548,11 @@ export function DashboardHeroKpis({ data }: DashboardHeroKpisProps) {
             </div>
           </div>
         </Card>
+        </div>
       </div>
+
+      {/* صف الطلاب الفعليين (بدون تكرار الطالب المشترك في أكتر من مجموعة) */}
+      <DashboardStudentPaymentRow data={data} />
 
       {/* شريط خلاصة رفيع للتشغيل اليومي وصافي الربح (الأرباح تظهر لحاملي صلاحية أرباح السنتر فقط) */}
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card/70 px-4 py-2.5 text-xs">

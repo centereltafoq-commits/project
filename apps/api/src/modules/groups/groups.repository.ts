@@ -20,6 +20,9 @@ import { normalizePagination } from '../../common/utils/pagination.util';
 import { GroupExportQueryDto } from './dto/group-excel.dto';
 import { GroupQueryDto } from './dto/group.dto';
 
+const UUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 @Injectable()
 export class GroupsRepository {
   constructor(@Inject(DRIZZLE_DB) private readonly db: DrizzleDatabase) {}
@@ -118,8 +121,10 @@ export class GroupsRepository {
         .where(eq(enrollments.status, 'ACTIVE')),
     ]);
 
+    const rowsWithRooms = await this.attachAssignedClassroomNames(rows);
+
     return {
-      rows,
+      rows: rowsWithRooms,
       total: Number(total),
       page,
       limit,
@@ -217,12 +222,78 @@ export class GroupsRepository {
         .where(eq(groupAssistants.groupId, id)),
     ]);
 
+    const [enrichedGroup] = await this.attachAssignedClassroomNames([groupRow]);
     return {
-      ...groupRow,
+      ...enrichedGroup,
       financialPolicy: policy ?? null,
       teachers: linkedTeachers,
       assistants: linkedAssistants,
     };
+  }
+
+  private async attachAssignedClassroomNames<
+    T extends {
+      defaultClassroomId: string | null;
+      defaultClassroomName: string | null;
+      scheduleSlots: Array<{ classroomId?: string | null }> | null;
+    },
+  >(rows: T[]): Promise<Array<T & { assignedClassroomNames: string[] }>> {
+    if (rows.length === 0) return [];
+
+    const roomNameById = new Map<string, string>();
+    const missingRoomIds = new Set<string>();
+    for (const row of rows) {
+      if (row.defaultClassroomId && row.defaultClassroomName) {
+        roomNameById.set(row.defaultClassroomId, row.defaultClassroomName);
+      }
+    }
+    for (const row of rows) {
+      for (const slot of row.scheduleSlots ?? []) {
+        const rid = typeof slot.classroomId === 'string' ? slot.classroomId.trim() : '';
+        if (UUID_PATTERN.test(rid) && !roomNameById.has(rid)) {
+          missingRoomIds.add(rid);
+        }
+      }
+    }
+
+    if (missingRoomIds.size > 0) {
+      const extraRooms = await this.db
+        .select({ id: classrooms.id, name: classrooms.name })
+        .from(classrooms)
+        .where(inArray(classrooms.id, Array.from(missingRoomIds)));
+      for (const rm of extraRooms) {
+        roomNameById.set(rm.id, rm.name);
+      }
+    }
+
+    return rows.map((row) => {
+      const names = new Set<string>();
+      if (row.defaultClassroomId && roomNameById.has(row.defaultClassroomId)) {
+        names.add(roomNameById.get(row.defaultClassroomId)!);
+      }
+      for (const slot of row.scheduleSlots ?? []) {
+        const rid = typeof slot.classroomId === 'string' ? slot.classroomId.trim() : '';
+        if (rid && roomNameById.has(rid)) {
+          names.add(roomNameById.get(rid)!);
+        }
+      }
+      const assignedClassroomNames = Array.from(names);
+      return {
+        ...row,
+        defaultClassroomName: row.defaultClassroomName ?? assignedClassroomNames[0] ?? null,
+        assignedClassroomNames,
+      };
+    });
+  }
+
+  async findClassroomNameById(classroomId: string): Promise<string | null> {
+    if (!UUID_PATTERN.test(classroomId)) return null;
+    const [row] = await this.db
+      .select({ name: classrooms.name })
+      .from(classrooms)
+      .where(eq(classrooms.id, classroomId))
+      .limit(1);
+    return row?.name ?? null;
   }
 
   async findOpenMonthsFrom(groupId: string, fromYearMonth: string): Promise<string[]> {
@@ -332,9 +403,12 @@ export class GroupsRepository {
       .select({
         id: groups.id,
         name: groups.name,
+        defaultClassroomId: groups.defaultClassroomId,
+        defaultClassroomName: classrooms.name,
         scheduleSlots: groups.scheduleSlots,
       })
       .from(groups)
+      .leftJoin(classrooms, eq(groups.defaultClassroomId, classrooms.id))
       .where(and(...conditions));
   }
 

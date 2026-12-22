@@ -378,8 +378,12 @@ export function GroupFormModal({ open, onOpenChange, group }: GroupFormModalProp
                 <Building2 className="h-3.5 w-3.5 text-primary" />
                 القاعة والتسكين:
               </span>
-              {isEdit && group?.defaultClassroomName ? (
-                <Badge variant="info">{group.defaultClassroomName}</Badge>
+              {isEdit && (group?.assignedClassroomNames?.length || group?.defaultClassroomName) ? (
+                <Badge variant="info">
+                  {group.assignedClassroomNames?.length
+                    ? group.assignedClassroomNames.join('، ')
+                    : group.defaultClassroomName}
+                </Badge>
               ) : (
                 <span className="text-muted-foreground">تُنظم يدوياً من «إدارة القاعات»</span>
               )}

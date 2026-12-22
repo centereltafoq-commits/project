@@ -22,6 +22,7 @@ import {
 } from '../../database/schemas';
 import { queryClassroomsLiveSnapshot } from './dashboard-classrooms.helper';
 import { queryStudentSessionProgress } from './dashboard-session-progress.helper';
+import { queryUniqueStudentPaymentStats } from './dashboard-student-payments.helper';
 import { DashboardSummaryResponse } from './dashboard.types';
 
 @Injectable()
@@ -54,6 +55,7 @@ export class DashboardRepository {
       [subscriptionStatsRow],
       groupPaymentRows,
       sessionProgressSummary,
+      uniqueStudentPaymentStats,
     ] = await Promise.all([
       this.db
         .select({
@@ -245,6 +247,7 @@ export class DashboardRepository {
         .where(eq(studentMonthlyRecords.yearMonth, yearMonth))
         .groupBy(studentMonthlyRecords.groupId),
       queryStudentSessionProgress(this.db, yearMonth),
+      queryUniqueStudentPaymentStats(this.db, yearMonth),
     ]);
 
     const totalRevenue = Number(studentFinRow?.totalRevenue ?? 0);
@@ -349,6 +352,7 @@ export class DashboardRepository {
         unpaidGroupsCount,
         totalBilledGroupsCount,
       },
+      uniqueStudentPaymentStats,
       monthlySessionProgress: sessionProgressSummary,
       totalRevenue,
       totalCollectedPayments,
