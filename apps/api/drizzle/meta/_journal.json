@@ -78,6 +78,13 @@
       "when": 1797660000000,
       "tag": "0010_whatsapp_automation",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1798050000000,
+      "tag": "0011_center_revenues",
+      "breakpoints": true
     }
   ]
 }

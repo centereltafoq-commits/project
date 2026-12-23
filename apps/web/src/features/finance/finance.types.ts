@@ -1,5 +1,6 @@
 import {
   AssistantCalculationMethod,
+  CenterRevenueCategory,
   ExpenseCategory,
   PaymentMethod,
 } from '@edu-center/shared';
@@ -29,6 +30,19 @@ export const EXPENSE_CATEGORY_LABELS: Record<string, string> = {
 export const EXPENSE_CATEGORY_OPTIONS = Object.entries(EXPENSE_CATEGORY_LABELS).map(
   ([value, label]) => ({ value, label }),
 );
+
+export const OTHER_REVENUE_CATEGORY_LABELS: Record<string, string> = {
+  [CenterRevenueCategory.NOTEBOOKS]: 'مذكرات وملازم',
+  [CenterRevenueCategory.BOOKS]: 'كتب ومراجع',
+  [CenterRevenueCategory.REVIEWS]: 'مراجعات ومحاضرات',
+  [CenterRevenueCategory.PRINTING]: 'تصوير وطباعة',
+  [CenterRevenueCategory.ROOM_RENTAL]: 'إيجار قاعات',
+  [CenterRevenueCategory.OTHER]: 'إيرادات أخرى',
+};
+
+export const OTHER_REVENUE_CATEGORY_OPTIONS = Object.entries(
+  OTHER_REVENUE_CATEGORY_LABELS,
+).map(([value, label]) => ({ value, label }));
 
 export const ASSISTANT_METHOD_LABELS: Record<string, string> = {
   [AssistantCalculationMethod.SESSION_COMMISSION_PERCENT]: 'عمولة % من المحصّل الفعلي',
@@ -98,6 +112,9 @@ export interface MonthExecutiveSummary {
   expenses: {
     totalAmount: number;
   };
+  otherRevenues?: {
+    totalAmount: number;
+  };
   centerDues?: number;
   netCenterProfit?: number;
   netProfitAfterExpenses?: number;
@@ -124,6 +141,11 @@ export interface StudentMonthlyRecordRow {
   totalDue: number;
   totalPaid: number;
   remainingBalance: number;
+  teacherAmount?: number | null;
+  centerAmount?: number | null;
+  shareSource?: 'ACTUAL' | 'EXPECTED' | 'PER_SESSION';
+  sessionRate?: number | null;
+  isPerSessionSplit?: boolean;
   isClosed: boolean;
 }
 
@@ -337,16 +359,29 @@ export interface ExpenseRow {
   notes: string | null;
 }
 
+export interface OtherRevenueRow {
+  id: string;
+  category: string;
+  title: string;
+  amount: number;
+  revenueDate: string;
+  yearMonth: string;
+  paymentMethod: string;
+  recordedByName: string | null;
+  notes: string | null;
+}
+
 export type DailyLedgerEntryType =
   | 'ALL'
   | 'PAYMENT'
+  | 'OTHER_REVENUE'
   | 'TEACHER_PAYOUT'
   | 'ASSISTANT_PAYOUT'
   | 'EXPENSE';
 
 export interface DailyLedgerEntry {
   id: string;
-  type: 'PAYMENT' | 'TEACHER_PAYOUT' | 'ASSISTANT_PAYOUT' | 'EXPENSE';
+  type: 'PAYMENT' | 'OTHER_REVENUE' | 'TEACHER_PAYOUT' | 'ASSISTANT_PAYOUT' | 'EXPENSE';
   direction: 'INFLOW' | 'OUTFLOW';
   date: string;
   yearMonth: string;
@@ -365,6 +400,8 @@ export interface DailyLedgerDaySummary {
   date: string;
   paymentsCount: number;
   paymentsTotal: number;
+  otherRevenuesCount?: number;
+  otherRevenuesTotal?: number;
   teacherPayoutsCount: number;
   teacherPayoutsTotal: number;
   assistantPayoutsCount: number;
@@ -380,6 +417,8 @@ export interface DailyLedgerDaySummary {
 export interface DailyLedgerSummary {
   paymentsCount: number;
   paymentsTotal: number;
+  otherRevenuesCount?: number;
+  otherRevenuesTotal?: number;
   teacherPayoutsCount: number;
   teacherPayoutsTotal: number;
   assistantPayoutsCount: number;

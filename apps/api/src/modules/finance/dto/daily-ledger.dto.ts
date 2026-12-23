@@ -5,6 +5,7 @@ import { YEAR_MONTH_REGEX } from './settlement.dto';
 export const DAILY_LEDGER_ENTRY_TYPES = [
   'ALL',
   'PAYMENT',
+  'OTHER_REVENUE',
   'TEACHER_PAYOUT',
   'ASSISTANT_PAYOUT',
   'EXPENSE',

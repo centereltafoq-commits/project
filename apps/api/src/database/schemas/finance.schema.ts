@@ -305,6 +305,28 @@ export const expenses = pgTable(
   ],
 );
 
+export const centerRevenues = pgTable(
+  'center_revenues',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    category: varchar('category', { length: 48 }).notNull(),
+    title: varchar('title', { length: 180 }).notNull(),
+    amount: numeric('amount', { precision: 12, scale: 2 }).notNull(),
+    revenueDate: date('revenue_date').notNull(),
+    yearMonth: varchar('year_month', { length: 7 }).notNull(),
+    paymentMethod: varchar('payment_method', { length: 32 }).default('CASH').notNull(),
+    recordedByUserId: uuid('recorded_by_user_id').references(() => users.id, {
+      onDelete: 'set null',
+    }),
+    notes: text('notes'),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    index('idx_center_revenues_month_category').on(t.yearMonth, t.category),
+    index('idx_center_revenues_date').on(t.revenueDate),
+  ],
+);
+
 export const studentMonthBillings = pgTable(
   'student_month_billings',
   {

@@ -147,6 +147,7 @@ export interface DashboardSummaryResponse {
   totalTeacherDues: number;
   totalAssistantDues: number;
   totalExpenses: number;
+  totalOtherRevenues?: number;
   totalCenterShare?: number;
   netCenterResult: number;
   netCashFlow?: number;

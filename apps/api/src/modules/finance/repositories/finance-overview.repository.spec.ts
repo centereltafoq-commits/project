@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   assistantMonthlyRecords,
   assistantPayouts,
+  centerRevenues,
   expenses,
   payments,
   studentMonthlyRecords,
@@ -87,5 +88,37 @@ describe('FinanceOverviewRepository - fetchMonthExecutiveSummary', () => {
     expect(summary.assistants.totalPaidOut).toBe(50);
     // 600 collected - 200 teacher - 50 assistant - 100 expense = 250
     expect(summary.netCashFlow).toBe(250);
+  });
+
+  it('adds centerRevenues directly into netProfitAfterExpenses and netCashFlow', async () => {
+    const byTable = new Map<unknown, unknown[]>([
+      [
+        studentMonthlyRecords,
+        [{ totalDue: '2000.00', totalPaid: '2000.00', remaining: '0.00', closedCount: 0, openCount: 2 }],
+      ],
+      [payments, [{ totalCollected: '2000.00' }]],
+      [
+        teacherMonthlyRecords,
+        [{ totalDues: '1400.00', totalPaidOut: '1000.00', remaining: '400.00', closedCount: 0, openCount: 1 }],
+      ],
+      [teacherPayouts, [{ totalPaidOut: '1000.00' }]],
+      [
+        assistantMonthlyRecords,
+        [{ totalDues: '200.00', totalPaidOut: '200.00', remaining: '0.00', closedCount: 0, openCount: 1 }],
+      ],
+      [assistantPayouts, [{ totalPaidOut: '200.00' }]],
+      [expenses, [{ totalExpenses: '150.00' }]],
+      [teacherDues, [{ totalCenterShare: '600.00' }]],
+      [centerRevenues, [{ totalOtherRevenues: '500.00' }]],
+    ]);
+
+    const repo = new FinanceOverviewRepository(createMockDb(byTable) as any);
+    const summary = await repo.fetchMonthExecutiveSummary('2026-12');
+
+    expect(summary.otherRevenues.totalAmount).toBe(500);
+    // 600 centerDues + 500 otherRevenues - 200 assistantPaidOut - 150 expenses = 750
+    expect(summary.netProfitAfterExpenses).toBe(750);
+    // (2000 student + 500 other) - 1000 teacher - 200 assistant - 150 expenses = 1150
+    expect(summary.netCashFlow).toBe(1150);
   });
 });

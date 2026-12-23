@@ -25,6 +25,7 @@ import {
 import { normalizePagination } from '../../../common/utils/pagination.util';
 import { StudentRecordsQueryDto } from '../dto/settlement.dto';
 import { parseMoney } from '../utils/money.util';
+import { attachStudentRecordShares } from './student-record-shares.helper';
 
 /**
  * Builds a student-level aggregate SQL predicate matching the Dashboard's
@@ -212,6 +213,8 @@ export class StudentRecordsRepository {
       remainingBalance: parseMoney(r.remainingBalance),
     }));
 
-    return { rows: mapped, total: Number(total), page, limit };
+    const enriched = await attachStudentRecordShares(this.db, mapped);
+
+    return { rows: enriched, total: Number(total), page, limit };
   }
 }

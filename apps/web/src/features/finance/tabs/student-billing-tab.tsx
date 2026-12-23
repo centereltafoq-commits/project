@@ -295,6 +295,88 @@ export function StudentBillingTab({
         },
       },
       {
+        key: 'teacherShare',
+        header: 'نصيب المدرس',
+        className: 'whitespace-nowrap text-xs',
+        render: (r) => {
+          if (r.isPerSessionSplit || r.shareSource === 'PER_SESSION') {
+            return (
+              <Badge
+                variant="purple"
+                className="text-[10px]"
+                title="توزيع هذه المجموعة بمبلغ ثابت لكل حصة منفذة"
+              >
+                بالحصة{r.sessionRate ? ` (${formatCurrency(r.sessionRate)})` : ''}
+              </Badge>
+            );
+          }
+          if (r.teacherAmount === null || r.teacherAmount === undefined) {
+            return <span className="text-muted-foreground">—</span>;
+          }
+          const isExpected = r.shareSource === 'EXPECTED';
+          return (
+            <div
+              title={
+                isExpected
+                  ? 'نصيب المدرس المتوقع عند سداد المستحق بالكامل حسب سياسة المجموعة'
+                  : 'نصيب المدرس الفعلي من المبلغ المدفوع'
+              }
+            >
+              <span
+                className={
+                  isExpected
+                    ? 'font-bold text-violet-600/80 dark:text-violet-400/80'
+                    : 'font-extrabold text-violet-700 dark:text-violet-300'
+                }
+              >
+                {formatCurrency(r.teacherAmount)}
+              </span>
+              {isExpected && r.totalDue > 0 && (
+                <div className="text-[10px] text-muted-foreground">متوقع</div>
+              )}
+            </div>
+          );
+        },
+      },
+      {
+        key: 'centerShare',
+        header: 'نصيب السنتر',
+        className: 'whitespace-nowrap text-xs',
+        render: (r) => {
+          if (r.isPerSessionSplit || r.shareSource === 'PER_SESSION') {
+            return (
+              <span className="text-[11px] text-muted-foreground">حسب الحصص</span>
+            );
+          }
+          if (r.centerAmount === null || r.centerAmount === undefined) {
+            return <span className="text-muted-foreground">—</span>;
+          }
+          const isExpected = r.shareSource === 'EXPECTED';
+          return (
+            <div
+              title={
+                isExpected
+                  ? 'نصيب السنتر المتوقع عند سداد المستحق بالكامل حسب سياسة المجموعة'
+                  : 'نصيب السنتر الفعلي من المبلغ المدفوع'
+              }
+            >
+              <span
+                className={
+                  isExpected
+                    ? 'font-bold text-primary/80'
+                    : 'font-extrabold text-primary'
+                }
+              >
+                {formatCurrency(r.centerAmount)}
+              </span>
+              {isExpected && r.totalDue > 0 && (
+                <div className="text-[10px] text-muted-foreground">متوقع</div>
+              )}
+            </div>
+          );
+        },
+      },
+      {
         key: 'state',
         header: 'الحالة',
         render: (r) =>

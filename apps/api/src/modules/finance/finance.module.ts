@@ -4,6 +4,7 @@ import { FinanceSettlementController } from './finance-settlement.controller';
 import { FinanceTransactionsController } from './finance-transactions.controller';
 import { MonthBillingsService } from './month-billings.service';
 import { MonthlySettlementService } from './monthly-settlement.service';
+import { OtherRevenuesService } from './other-revenues.service';
 import { PaymentsService } from './payments.service';
 import { PayoutsService } from './payouts.service';
 import { AssistantPayoutsRepository } from './repositories/assistant-payouts.repository';
@@ -14,6 +15,7 @@ import { GroupCollectionRepository } from './repositories/group-collection.repos
 import { MonthBillingsRepository } from './repositories/month-billings.repository';
 import { MonthlySettlementReadRepository } from './repositories/monthly-settlement-read.repository';
 import { MonthlySettlementWriteRepository } from './repositories/monthly-settlement-write.repository';
+import { OtherRevenuesRepository } from './repositories/other-revenues.repository';
 import { PaymentsQueryRepository } from './repositories/payments-query.repository';
 import { PaymentsRepository } from './repositories/payments.repository';
 import { StaffRecordsRepository } from './repositories/staff-records.repository';
@@ -34,6 +36,7 @@ import { TeacherPayoutsRepository } from './repositories/teacher-payouts.reposit
     TeacherPayoutsRepository,
     AssistantPayoutsRepository,
     ExpensesRepository,
+    OtherRevenuesRepository,
     DailyLedgerRepository,
     MonthBillingsRepository,
     MonthlySettlementService,
@@ -41,6 +44,7 @@ import { TeacherPayoutsRepository } from './repositories/teacher-payouts.reposit
     PaymentsService,
     PayoutsService,
     ExpensesService,
+    OtherRevenuesService,
   ],
   exports: [
     PaymentsRepository,
@@ -50,6 +54,7 @@ import { TeacherPayoutsRepository } from './repositories/teacher-payouts.reposit
     PaymentsService,
     PayoutsService,
     ExpensesService,
+    OtherRevenuesService,
   ],
 })
 export class FinanceModule {}

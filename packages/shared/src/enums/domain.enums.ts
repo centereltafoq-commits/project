@@ -83,6 +83,15 @@ export enum ExpenseCategory {
   OTHER = 'OTHER',
 }
 
+export enum CenterRevenueCategory {
+  NOTEBOOKS = 'NOTEBOOKS',
+  BOOKS = 'BOOKS',
+  REVIEWS = 'REVIEWS',
+  PRINTING = 'PRINTING',
+  ROOM_RENTAL = 'ROOM_RENTAL',
+  OTHER = 'OTHER',
+}
+
 export enum StudentBillingPaymentStatus {
   PARTIAL = 'PARTIAL',
   UNPAID = 'UNPAID',

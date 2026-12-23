@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { PERMISSIONS, SystemRole } from '@edu-center/shared';
 import {
   assistantPayouts,
+  centerRevenues,
   expenses,
   payments,
   teacherPayouts,
@@ -21,7 +22,7 @@ function serializeSqlNodes(node: unknown): string {
 }
 
 describe('DailyLedgerRepository - Strict Month Isolation', () => {
-  it('always isolates all 4 ledger tables strictly by year_month for both monthly and daily queries', async () => {
+  it('always isolates all 5 ledger tables strictly by year_month for both monthly and daily queries', async () => {
     const capturedWheres: Array<{ table: unknown; whereText: string }> = [];
 
     const mockDb = {
@@ -48,7 +49,7 @@ describe('DailyLedgerRepository - Strict Month Isolation', () => {
     const repo = new DailyLedgerRepository(mockDb as any);
     await repo.getDailyLedger({ yearMonth: '2026-10' });
 
-    expect(capturedWheres).toHaveLength(4);
+    expect(capturedWheres).toHaveLength(5);
     for (const entry of capturedWheres) {
       expect(entry.whereText).toContain('year_month');
       expect(entry.whereText).toContain('2026-10');
@@ -60,7 +61,7 @@ describe('DailyLedgerRepository - Strict Month Isolation', () => {
     // year_month MUST remain enforced so cross-month receipts (e.g. 2026-11) never leak into 2026-12.
     capturedWheres.length = 0;
     await repo.getDailyLedger({ yearMonth: '2026-12', date: '2026-12-15' });
-    expect(capturedWheres).toHaveLength(4);
+    expect(capturedWheres).toHaveLength(5);
     for (const entry of capturedWheres) {
       expect(entry.whereText).toContain('year_month');
       expect(entry.whereText).toContain('2026-12');
@@ -69,13 +70,14 @@ describe('DailyLedgerRepository - Strict Month Isolation', () => {
 
     capturedWheres.length = 0;
     await repo.getDailyLedger({ yearMonth: '2026-11', date: '2026-12-15' });
-    expect(capturedWheres).toHaveLength(4);
+    expect(capturedWheres).toHaveLength(5);
     expect(capturedWheres.find((c) => c.table === payments)?.whereText).toContain('year_month');
     expect(capturedWheres.find((c) => c.table === payments)?.whereText).toContain('2026-11');
     expect(capturedWheres.find((c) => c.table === payments)?.whereText).toContain('2026-12-15');
     expect(capturedWheres.find((c) => c.table === teacherPayouts)?.whereText).toContain('year_month');
     expect(capturedWheres.find((c) => c.table === assistantPayouts)?.whereText).toContain('year_month');
     expect(capturedWheres.find((c) => c.table === expenses)?.whereText).toContain('year_month');
+    expect(capturedWheres.find((c) => c.table === centerRevenues)?.whereText).toContain('year_month');
   });
 
   it('restricts ledger queries to student payments and masks netCashFlow for FINANCE_COLLECT_PAYMENT without FINANCE_VIEW', async () => {
@@ -129,7 +131,7 @@ describe('DailyLedgerRepository - Strict Month Isolation', () => {
       },
     );
 
-    expect(queriedTables).toEqual([payments]);
+    expect(queriedTables).toEqual([payments, centerRevenues]);
     expect(ledger.summary.paymentsTotal).toBe(600);
     expect(ledger.summary.totalInflow).toBe(600);
     expect(ledger.summary.totalOutflow).toBe(0);

@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Building2,
   CalendarDays,
+  Coins,
   GraduationCap,
   Layers,
   Lock,
@@ -53,6 +54,7 @@ import { AssistantDuesTab } from './tabs/assistant-dues-tab';
 import { DailyLedgerTab } from './tabs/daily-ledger-tab';
 import { ExpensesTab } from './tabs/expenses-tab';
 import { GroupCollectionTab } from './tabs/group-collection-tab';
+import { OtherRevenuesTab } from './tabs/other-revenues-tab';
 import { PaymentsHistoryTab } from './tabs/payments-history-tab';
 import { StudentBillingTab } from './tabs/student-billing-tab';
 import { TeacherDuesTab } from './tabs/teacher-dues-tab';
@@ -64,6 +66,7 @@ const VALID_FINANCE_TABS = new Set([
   'payments-history',
   'teacher-dues',
   'assistant-dues',
+  'other-revenues',
   'expenses',
 ]);
 
@@ -80,6 +83,7 @@ export function FinancePage() {
     canViewFullFinance || hasPermission(PERMISSIONS.FINANCE_COLLECT_PAYMENT);
   const canViewPayouts = canViewFullFinance || hasPermission(PERMISSIONS.FINANCE_PAYOUTS);
   const canViewExpenses = canViewFullFinance || hasPermission(PERMISSIONS.FINANCE_EXPENSES);
+  const canViewOtherRevenues = canViewCollections || canViewExpenses;
   const canViewDailyLedger = canViewCollections || canViewPayouts || canViewExpenses;
   const canCloseMonth = hasPermission(PERMISSIONS.FINANCE_CLOSE_MONTH);
 
@@ -95,9 +99,10 @@ export function FinancePage() {
       list.push('teacher-dues');
       list.push('assistant-dues');
     }
+    if (canViewOtherRevenues) list.push('other-revenues');
     if (canViewExpenses) list.push('expenses');
     return list;
-  }, [canViewCollections, canViewDailyLedger, canViewExpenses, canViewPayouts]);
+  }, [canViewCollections, canViewDailyLedger, canViewExpenses, canViewOtherRevenues, canViewPayouts]);
 
   const rawTab = searchParams.get('tab');
   const activeTab =
@@ -265,6 +270,7 @@ export function FinancePage() {
     (summary?.teachers.remainingBalance ?? 0) +
     (summary?.assistants.remainingBalance ?? 0);
   const centerDuesAmount = summary?.centerDues ?? summary?.netCenterProfit ?? 0;
+  const otherRevenuesAmount = summary?.otherRevenues?.totalAmount ?? 0;
   const expensesAmount = summary?.expenses.totalAmount ?? 0;
   const teachersPaidOutAmount = summary?.teachers.totalPaidOut ?? 0;
   const assistantsPaidOutAmount = summary?.assistants.totalPaidOut ?? 0;
@@ -273,7 +279,7 @@ export function FinancePage() {
   );
   const netProfitAmount =
     summary?.netProfitAfterExpenses ??
-    centerDuesAmount - expensesAmount - assistantsPaidOutAmount;
+    centerDuesAmount + otherRevenuesAmount - expensesAmount - assistantsPaidOutAmount;
 
   return (
     <div className="space-y-6">
@@ -458,7 +464,11 @@ export function FinancePage() {
           <StatCard
             title="صافي ربح السنتر"
             value={formatCurrency(netProfitAmount)}
-            subtitle={`نصيب السنتر ${formatCurrency(centerDuesAmount)} − صرف مساعدين ${formatCurrency(assistantsPaidOutAmount)} − مصروفات ${formatCurrency(expensesAmount)}`}
+            subtitle={
+              otherRevenuesAmount > 0
+                ? `نصيب السنتر ${formatCurrency(centerDuesAmount)} + إيرادات إضافية ${formatCurrency(otherRevenuesAmount)} − صرف مساعدين ${formatCurrency(assistantsPaidOutAmount)} − مصروفات ${formatCurrency(expensesAmount)}`
+                : `نصيب السنتر ${formatCurrency(centerDuesAmount)} − صرف مساعدين ${formatCurrency(assistantsPaidOutAmount)} − مصروفات ${formatCurrency(expensesAmount)}`
+            }
             icon={TrendingUp}
             tone={netProfitAmount >= 0 ? 'success' : 'danger'}
           />
@@ -502,6 +512,12 @@ export function FinancePage() {
                 مستحقات وصرفيات المساعدين
               </TabsTrigger>
             </>
+          )}
+          {canViewOtherRevenues && (
+            <TabsTrigger value="other-revenues">
+              <Coins className="h-4 w-4" />
+              إيرادات إضافية
+            </TabsTrigger>
           )}
           {canViewExpenses && (
             <TabsTrigger value="expenses">
@@ -583,6 +599,16 @@ export function FinancePage() {
               />
             </TabsContent>
           </>
+        )}
+        {canViewOtherRevenues && (
+          <TabsContent value="other-revenues">
+            <OtherRevenuesTab
+              yearMonth={yearMonth}
+              selectedDate={selectedDate}
+              onClearDate={() => handleDateChange('')}
+              isMonthClosed={Boolean(summary?.isMonthClosed)}
+            />
+          </TabsContent>
         )}
         {canViewExpenses && (
           <TabsContent value="expenses">

@@ -5,6 +5,7 @@ import {
   assistantMonthlyRecords,
   assistantPayouts,
   assistants,
+  centerRevenues,
   expenses,
   financialPolicies,
   groups,
@@ -150,6 +151,12 @@ export class FinanceOverviewRepository {
         })
         .from(teacherDues)
         .where(eq(teacherDues.yearMonth, yearMonth)),
+      () => executor
+        .select({
+          totalOtherRevenues: sql<string>`COALESCE(SUM(${centerRevenues.amount}), 0)`,
+        })
+        .from(centerRevenues)
+        .where(eq(centerRevenues.yearMonth, yearMonth)),
     ] as const;
     const [
       [studentAgg],
@@ -160,6 +167,7 @@ export class FinanceOverviewRepository {
       [assistantPayoutAgg],
       [expenseAgg],
       [teacherDuesAgg],
+      [otherRevenueAgg],
     ] = tx
       ? await runQueriesSequentially(summaryQueries)
       : await runQueriesInParallel(summaryQueries);
@@ -197,13 +205,14 @@ export class FinanceOverviewRepository {
         )
       : parseMoney(assistantPayoutAgg?.totalPaidOut);
     const totalExpenses = parseMoney(expenseAgg?.totalExpenses);
+    const totalOtherRevenues = parseMoney(otherRevenueAgg?.totalOtherRevenues);
 
     // مستحقات السنتر = إجمالي نصيب السنتر من اشتراكات الطلاب بالمجموعات
     const centerDues = roundMoney(parseMoney(teacherDuesAgg?.totalCenterShare));
     const netCenterProfit = centerDues;
-    // صافي ربح السنتر = مستحقات السنتر - المنصرف الفعلي للمساعدين (عند الصرف فقط) - المصروفات التشغيلية
+    // صافي ربح السنتر = نصيب السنتر من الاشتراكات + الإيرادات الإضافية (مذكرات وغيرها) - المنصرف الفعلي للمساعدين - المصروفات التشغيلية
     const netProfitAfterExpenses = roundMoney(
-      centerDues - assistantTotalPaidOut - totalExpenses,
+      centerDues + totalOtherRevenues - assistantTotalPaidOut - totalExpenses,
     );
     const { netCashFlow } = await fetchCalendarCashFlow(executor, yearMonth, Boolean(tx));
 
@@ -227,6 +236,9 @@ export class FinanceOverviewRepository {
       },
       expenses: {
         totalAmount: totalExpenses,
+      },
+      otherRevenues: {
+        totalAmount: totalOtherRevenues,
       },
       centerDues,
       netCenterProfit,

@@ -93,6 +93,8 @@ export class MonthlySettlementService {
         ? summary.assistants
         : { totalDues: 0, totalPaidOut: 0, remainingBalance: 0 },
       expenses: canViewExpenses ? summary.expenses : { totalAmount: 0 },
+      otherRevenues:
+        canViewCollections || canViewExpenses ? summary.otherRevenues : { totalAmount: 0 },
       centerDues: 0,
       netCenterProfit: 0,
       netProfitAfterExpenses: 0,

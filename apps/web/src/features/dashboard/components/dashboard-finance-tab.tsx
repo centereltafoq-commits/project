@@ -37,6 +37,7 @@ export function DashboardFinanceTab({ data }: DashboardFinanceTabProps) {
     totalObligations > 0 ? Math.round((amount / totalObligations) * 100) : 0;
 
   const isProfitable = data.netCenterResult >= 0;
+  const otherRevenuesTotal = data.totalOtherRevenues ?? 0;
   const teacherPaidOut = data.totalTeacherPaidOut ?? 0;
   const assistantPaidOut = data.totalAssistantPaidOut ?? 0;
   const totalOutflow = Number(
@@ -75,7 +76,9 @@ export function DashboardFinanceTab({ data }: DashboardFinanceTabProps) {
                   {formatCurrency(data.netCenterResult)}
                 </p>
                 <p className="mt-1.5 text-xs text-muted-foreground">
-                  نصيب السنتر (من المحصّل الفعلي) - المنصرف الفعلي للمساعدين - المصروفات التشغيلية
+                  {otherRevenuesTotal > 0
+                    ? `نصيب السنتر (من المحصّل) + إيرادات إضافية (${formatCurrency(otherRevenuesTotal)}) - المنصرف الفعلي للمساعدين - المصروفات التشغيلية`
+                    : 'نصيب السنتر (من المحصّل الفعلي) - المنصرف الفعلي للمساعدين - المصروفات التشغيلية'}
                 </p>
               </div>
               <div

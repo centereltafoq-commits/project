@@ -50,6 +50,7 @@ interface DailyLedgerTabProps {
 const LEDGER_TYPE_PILLS: Array<{ value: DailyLedgerEntryType; label: string }> = [
   { value: 'ALL', label: 'الكل' },
   { value: 'PAYMENT', label: 'تحصيلات الطلاب' },
+  { value: 'OTHER_REVENUE', label: 'إيرادات إضافية' },
   { value: 'TEACHER_PAYOUT', label: 'صرف المدرسين' },
   { value: 'ASSISTANT_PAYOUT', label: 'صرف المساعدين' },
   { value: 'EXPENSE', label: 'المصروفات التشغيلية' },
@@ -60,6 +61,7 @@ const ENTRY_TYPE_BADGES: Record<
   { label: string; variant: 'success' | 'purple' | 'info' | 'warning' }
 > = {
   PAYMENT: { label: 'تحصيل طالب', variant: 'success' },
+  OTHER_REVENUE: { label: 'إيراد إضافي', variant: 'info' },
   TEACHER_PAYOUT: { label: 'صرف مدرس', variant: 'purple' },
   ASSISTANT_PAYOUT: { label: 'صرف مساعد', variant: 'info' },
   EXPENSE: { label: 'مصروف تشغيلي', variant: 'warning' },
@@ -88,6 +90,7 @@ export function DailyLedgerTab({
       LEDGER_TYPE_PILLS.filter((pill) => {
         if (pill.value === 'ALL') return true;
         if (pill.value === 'PAYMENT') return canViewCollections;
+        if (pill.value === 'OTHER_REVENUE') return canViewCollections || canViewExpenses;
         if (pill.value === 'TEACHER_PAYOUT' || pill.value === 'ASSISTANT_PAYOUT') {
           return canViewPayouts;
         }

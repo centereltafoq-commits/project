@@ -8,6 +8,7 @@ import {
   assistantPayouts,
   assistants,
   attendance,
+  centerRevenues,
   classrooms,
   expenses,
   groups,
@@ -51,6 +52,7 @@ export class DashboardRepository {
       [teacherPaidRow],
       [assistantPaidRow],
       [expensesRow],
+      [otherRevenuesRow],
       roomsSnapshot,
       [subscriptionStatsRow],
       groupPaymentRows,
@@ -222,6 +224,12 @@ export class DashboardRepository {
         })
         .from(expenses)
         .where(eq(expenses.yearMonth, yearMonth)),
+      this.db
+        .select({
+          totalOtherRevenues: sql<string>`COALESCE(SUM(${centerRevenues.amount}), 0)::text`,
+        })
+        .from(centerRevenues)
+        .where(eq(centerRevenues.yearMonth, yearMonth)),
       queryClassroomsLiveSnapshot(this.db, todayDate, currentTime),
       this.db
         .select({
@@ -261,9 +269,10 @@ export class DashboardRepository {
     const totalTeacherPaidOut = Number(teacherPaidRow?.totalPaidOut ?? 0);
     const totalAssistantPaidOut = Number(assistantPaidRow?.totalPaidOut ?? 0);
     const totalExpenses = Number(expensesRow?.totalExpenses ?? 0);
-    // صافي ربح السنتر = نصيب السنتر من المحصّل الفعلي - المنصرف الفعلي للمساعدين (عند الصرف فقط) - المصروفات التشغيلية
+    const totalOtherRevenues = Number(otherRevenuesRow?.totalOtherRevenues ?? 0);
+    // صافي ربح السنتر = نصيب السنتر من الاشتراكات + الإيرادات الإضافية (مذكرات وغيرها) - المنصرف الفعلي للمساعدين - المصروفات التشغيلية
     const netCenterResult = Number(
-      (totalCenterShare - totalAssistantPaidOut - totalExpenses).toFixed(2),
+      (totalCenterShare + totalOtherRevenues - totalAssistantPaidOut - totalExpenses).toFixed(2),
     );
     const { netCashFlow } = await fetchCalendarCashFlow(this.db, yearMonth);
 
@@ -364,6 +373,7 @@ export class DashboardRepository {
       totalTeacherPaidOut,
       totalAssistantPaidOut,
       totalExpenses,
+      totalOtherRevenues,
       totalCenterShare,
       netCenterResult,
       netCashFlow,

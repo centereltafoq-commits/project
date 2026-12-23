@@ -182,3 +182,67 @@ it('forwards paymentScope=STUDENT when filtering at student level and lets user 
     vi.restoreAllMocks();
   }
 });
+
+it('displays inline teacher share and center share columns for paid, unpaid (expected), and per-session rows', async () => {
+  const get = vi.spyOn(apiClient, 'get').mockResolvedValue({
+    data: {
+      data: [
+        {
+          id: 'bill-unpaid',
+          studentId: 'stu-1',
+          studentCode: '694',
+          studentName: 'محمد حمدي',
+          groupId: 'grp-1',
+          groupCode: 'GRP-3134',
+          groupName: 'مجموعه سادسه ابتدائي 1 رياضه',
+          yearMonth: '2026-12',
+          totalDue: 1600,
+          totalPaid: 0,
+          remainingBalance: 1600,
+          teacherAmount: 1200,
+          centerAmount: 400,
+          shareSource: 'EXPECTED',
+          isPerSessionSplit: false,
+          isClosed: false,
+        },
+        {
+          id: 'bill-paid',
+          studentId: 'stu-2',
+          studentCode: '701',
+          studentName: 'سارة علي',
+          groupId: 'grp-2',
+          groupCode: 'GRP-200',
+          groupName: 'إنجليزي',
+          yearMonth: '2026-12',
+          totalDue: 200,
+          totalPaid: 200,
+          remainingBalance: 0,
+          teacherAmount: 160,
+          centerAmount: 40,
+          shareSource: 'ACTUAL',
+          isPerSessionSplit: false,
+          isClosed: false,
+        },
+      ],
+      meta: { page: 1, limit: 20, total: 2, totalPages: 1 },
+    },
+  } as any);
+
+  try {
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <StudentBillingTab yearMonth="2026-12" onShowReceipt={vi.fn()} />
+      </QueryClientProvider>,
+    );
+
+    expect(await screen.findByText('محمد حمدي')).toBeInTheDocument();
+    expect(screen.getByText('نصيب المدرس')).toBeInTheDocument();
+    expect(screen.getByText('نصيب السنتر')).toBeInTheDocument();
+    expect(screen.getByText('1,200 ج.م')).toBeInTheDocument();
+    expect(screen.getByText('160 ج.م')).toBeInTheDocument();
+    expect(screen.getByText('40 ج.م')).toBeInTheDocument();
+    expect(screen.getAllByText('متوقع').length).toBeGreaterThanOrEqual(2);
+  } finally {
+    get.mockRestore();
+  }
+});

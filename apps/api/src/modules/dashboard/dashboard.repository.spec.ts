@@ -3,6 +3,7 @@ import {
   assistantPayouts,
   assistants,
   attendance,
+  centerRevenues,
   expenses,
   groups,
   payments,
@@ -40,7 +41,7 @@ function serializeSqlNodes(node: unknown): string {
   return '';
 }
 
-function createMockDb(capturedPaymentWheres?: string[]) {
+function createMockDb(capturedPaymentWheres?: string[], otherRevenuesAmount = '0.00') {
   let executeIdx = 0;
   const executeResults = [
     { rows: [{ total_dues: '5000.00', total_center_share: '2750.25' }] },
@@ -126,6 +127,7 @@ function createMockDb(capturedPaymentWheres?: string[]) {
           if (table === teacherPayouts) return [{ totalPaidOut: '4000.00' }];
           if (table === assistantPayouts) return [{ totalPaidOut: '1200.00' }];
           if (table === expenses) return [{ totalExpenses: '1500.00' }];
+          if (table === centerRevenues) return [{ totalOtherRevenues: otherRevenuesAmount }];
           return [];
         };
 
@@ -282,5 +284,16 @@ describe('DashboardRepository - Center Net Profit', () => {
     expect(capturedPaymentWheres[1]).toContain('> 0');
     expect(capturedPaymentWheres[1]).toContain('reverses_payment_id');
     expect(summary.monthlyPaymentStats.unpaidStudentsRemainingAmount).toBe(850);
+  });
+
+  it('adds totalOtherRevenues directly to netCenterResult and netCashFlow', async () => {
+    const repo = new DashboardRepository(createMockDb(undefined, '750.00') as any);
+    const summary = await repo.fetchExecutiveSummary('2026-12', '2026-12-23', '12:00');
+
+    expect(summary.totalOtherRevenues).toBe(750);
+    // 2750.25 centerShare + 750.00 otherRevenues - 1200.00 assistantPaidOut - 1500.00 expenses = 800.25
+    expect(summary.netCenterResult).toBe(800.25);
+    // (8000 + 750) - 4000 - 1200 - 1500 = 2050
+    expect(summary.netCashFlow).toBe(2050);
   });
 });

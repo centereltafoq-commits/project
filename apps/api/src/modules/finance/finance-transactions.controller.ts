@@ -35,7 +35,13 @@ import {
   ReversePaymentDto,
   TeacherPayoutsQueryDto,
 } from './dto/payments-payouts.dto';
+import {
+  CreateOtherRevenueDto,
+  OtherRevenuesQueryDto,
+  UpdateOtherRevenueDto,
+} from './dto/other-revenues.dto';
 import { ExpensesService } from './expenses.service';
+import { OtherRevenuesService } from './other-revenues.service';
 import { PaymentsService } from './payments.service';
 import { PayoutsService } from './payouts.service';
 import { DailyLedgerRepository } from './repositories/daily-ledger.repository';
@@ -46,6 +52,7 @@ export class FinanceTransactionsController {
     private readonly paymentsService: PaymentsService,
     private readonly payoutsService: PayoutsService,
     private readonly expensesService: ExpensesService,
+    private readonly otherRevenuesService: OtherRevenuesService,
     private readonly dailyLedgerRepository: DailyLedgerRepository,
   ) {}
 
@@ -188,5 +195,55 @@ export class FinanceTransactionsController {
     @CurrentUser() actor: AuthenticatedUser,
   ) {
     return this.expensesService.remove(id, actor);
+  }
+
+  @Get('other-revenues')
+  @RequireAnyPermissions(
+    PERMISSIONS.FINANCE_VIEW,
+    PERMISSIONS.FINANCE_COLLECT_PAYMENT,
+    PERMISSIONS.FINANCE_EXPENSES,
+  )
+  async listOtherRevenues(@Query() query: OtherRevenuesQueryDto) {
+    return this.otherRevenuesService.list(query);
+  }
+
+  @Post('other-revenues')
+  @RequireAnyPermissions(
+    PERMISSIONS.FINANCE_VIEW,
+    PERMISSIONS.FINANCE_COLLECT_PAYMENT,
+    PERMISSIONS.FINANCE_EXPENSES,
+  )
+  async createOtherRevenue(
+    @Body() dto: CreateOtherRevenueDto,
+    @CurrentUser() actor: AuthenticatedUser,
+  ) {
+    return this.otherRevenuesService.create(dto, actor);
+  }
+
+  @Patch('other-revenues/:id')
+  @RequireAnyPermissions(
+    PERMISSIONS.FINANCE_VIEW,
+    PERMISSIONS.FINANCE_COLLECT_PAYMENT,
+    PERMISSIONS.FINANCE_EXPENSES,
+  )
+  async updateOtherRevenue(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: UpdateOtherRevenueDto,
+    @CurrentUser() actor: AuthenticatedUser,
+  ) {
+    return this.otherRevenuesService.update(id, dto, actor);
+  }
+
+  @Delete('other-revenues/:id')
+  @RequireAnyPermissions(
+    PERMISSIONS.FINANCE_VIEW,
+    PERMISSIONS.FINANCE_COLLECT_PAYMENT,
+    PERMISSIONS.FINANCE_EXPENSES,
+  )
+  async removeOtherRevenue(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() actor: AuthenticatedUser,
+  ) {
+    return this.otherRevenuesService.remove(id, actor);
   }
 }
