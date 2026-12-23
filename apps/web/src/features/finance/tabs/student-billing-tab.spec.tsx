@@ -1,7 +1,10 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
-import { StudentBillingPaymentStatus } from '@edu-center/shared';
+import {
+  StudentBillingPaymentScope,
+  StudentBillingPaymentStatus,
+} from '@edu-center/shared';
 import { apiClient } from '@/lib/api-client';
 import { StudentBillingTab } from './student-billing-tab';
 
@@ -108,6 +111,73 @@ it('forwards paymentStatus filter to /finance/student-records and allows switchi
 
     fireEvent.change(filterSelect, { target: { value: 'UNPAID' } });
     expect(onPaymentStatusChange).toHaveBeenCalledWith('UNPAID');
+  } finally {
+    vi.restoreAllMocks();
+  }
+});
+
+it('forwards paymentScope=STUDENT when filtering at student level and lets user switch back', async () => {
+  const onPaymentScopeChange = vi.fn();
+  const get = vi.spyOn(apiClient, 'get').mockResolvedValue({
+    data: {
+      data: [
+        {
+          id: 'bill-s1-a',
+          studentId: 'stu-s1',
+          studentCode: '201',
+          studentName: 'أحمد محمود',
+          groupId: 'grp-1',
+          groupCode: 'GRP-1',
+          groupName: 'إنجليزي',
+          yearMonth: '2026-12',
+          totalDue: 200,
+          totalPaid: 200,
+          remainingBalance: 0,
+          isClosed: false,
+        },
+        {
+          id: 'bill-s1-b',
+          studentId: 'stu-s1',
+          studentCode: '201',
+          studentName: 'أحمد محمود',
+          groupId: 'grp-2',
+          groupCode: 'GRP-2',
+          groupName: 'علوم',
+          yearMonth: '2026-12',
+          totalDue: 250,
+          totalPaid: 0,
+          remainingBalance: 250,
+          isClosed: false,
+        },
+      ],
+      meta: { page: 1, limit: 20, total: 2, totalPages: 1 },
+    },
+  } as any);
+
+  try {
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <StudentBillingTab
+          yearMonth="2026-12"
+          paymentStatus={StudentBillingPaymentStatus.PARTIAL}
+          paymentScope={StudentBillingPaymentScope.STUDENT}
+          onPaymentScopeChange={onPaymentScopeChange}
+          onShowReceipt={vi.fn()}
+        />
+      </QueryClientProvider>,
+    );
+
+    await screen.findByText('نطاق التصفية: على مستوى الطالب ككل');
+    expect(get).toHaveBeenCalledWith('/finance/student-records', {
+      params: expect.objectContaining({
+        yearMonth: '2026-12',
+        paymentStatus: 'PARTIAL',
+        paymentScope: 'STUDENT',
+      }),
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'التبديل لفلتر الاشتراك الفردي' }));
+    expect(onPaymentScopeChange).toHaveBeenCalledWith(undefined);
   } finally {
     vi.restoreAllMocks();
   }

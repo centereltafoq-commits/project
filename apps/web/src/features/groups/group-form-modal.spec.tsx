@@ -106,4 +106,44 @@ describe('GroupFormModal - monthly price transition safeguard', () => {
       patchSpy.mockRestore();
     }
   });
+
+  it('sends applyPolicySplitToCurrentMonthPayments when retroactive split checkbox is checked', async () => {
+    const getSpy = vi.spyOn(apiClient, 'get').mockResolvedValue({
+      data: {
+        teachers: [{ id: 'tea-1', fullName: 'أ. أحمد' }],
+        assistants: [],
+      },
+    } as any);
+    const patchSpy = vi.spyOn(apiClient, 'patch').mockResolvedValue({ data: {} } as any);
+
+    try {
+      const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      render(
+        <MemoryRouter>
+          <QueryClientProvider client={qc}>
+            <GroupFormModal open={true} onOpenChange={vi.fn()} group={SAMPLE_GROUP} />
+          </QueryClientProvider>
+        </MemoryRouter>,
+      );
+
+      const resyncCheckbox = await screen.findByRole('checkbox', {
+        name: /تطبيق تقسيمة المدرس والسنتر على إيصالات الشهر الحالي المفتوح/,
+      });
+      fireEvent.click(resyncCheckbox);
+
+      fireEvent.click(screen.getByRole('button', { name: 'حفظ تعديلات المجموعة' }));
+
+      await waitFor(() => {
+        expect(patchSpy).toHaveBeenCalledWith(
+          '/groups/grp-1',
+          expect.objectContaining({
+            applyPolicySplitToCurrentMonthPayments: true,
+          }),
+        );
+      });
+    } finally {
+      getSpy.mockRestore();
+      patchSpy.mockRestore();
+    }
+  });
 });

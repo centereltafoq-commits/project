@@ -6,7 +6,10 @@ import {
   IsUUID,
   Matches,
 } from 'class-validator';
-import { StudentBillingPaymentStatus } from '@edu-center/shared';
+import {
+  StudentBillingPaymentScope,
+  StudentBillingPaymentStatus,
+} from '@edu-center/shared';
 import { PaginationQueryDto } from '../../../common/dto/pagination-query.dto';
 
 export const YEAR_MONTH_REGEX = /^\d{4}-(0[1-9]|1[0-2])$/;
@@ -53,6 +56,12 @@ export class StudentRecordsQueryDto extends PaginationQueryDto {
     message: 'حالة السداد غير صالحة',
   })
   paymentStatus?: StudentBillingPaymentStatus;
+
+  @IsOptional()
+  @IsEnum(StudentBillingPaymentScope, {
+    message: 'نطاق تصفية السداد غير صالح',
+  })
+  paymentScope?: StudentBillingPaymentScope;
 }
 
 export class TeacherRecordsQueryDto extends PaginationQueryDto {

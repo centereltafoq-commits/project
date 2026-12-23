@@ -529,4 +529,51 @@ describe('GroupsService - Classroom Unassigned Rule, Conflict Validation & RBAC 
       expect.not.stringMatching(new RegExp(`^${recalcCalls[0]}$`)),
     );
   });
+
+  it('forwards resyncCurrentMonthPolicySplits and recalculates current month even when policy values were already saved', async () => {
+    mockRepo.findOpenMonthsFrom = vi.fn().mockResolvedValue(['2026-12']);
+
+    await service.update(
+      'grp-1',
+      {
+        applyPolicySplitToCurrentMonthPayments: true,
+      },
+      ownerActor,
+    );
+
+    expect(mockMutationRepo.updateWithRelations).toHaveBeenCalledWith(
+      'grp-1',
+      expect.any(Object),
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      expect.objectContaining({
+        resyncCurrentMonthPolicySplits: expect.objectContaining({
+          primaryTeacherId: 'tch-1',
+          monthlyPrice: 320,
+          policy: expect.objectContaining({
+            teacherSharePerStudent: 240,
+            centerSharePerStudent: 80,
+          }),
+        }),
+      }),
+    );
+    expect(mockSettlement.recalculateMonth).toHaveBeenCalledWith('2026-12');
+  });
+
+  it('rejects conflicting priceEffectiveNextMonth and applyPolicySplitToCurrentMonthPayments flags', async () => {
+    await expect(
+      service.update(
+        'grp-1',
+        {
+          monthlyPrice: 360,
+          priceEffectiveNextMonth: true,
+          applyPolicySplitToCurrentMonthPayments: true,
+        },
+        ownerActor,
+      ),
+    ).rejects.toThrow(/لا يمكن تفعيل تثبيت الشهر الحالي وإعادة توزيع إيصالاته/);
+    expect(mockMutationRepo.updateWithRelations).not.toHaveBeenCalled();
+  });
 });

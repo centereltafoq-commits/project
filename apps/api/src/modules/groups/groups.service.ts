@@ -508,6 +508,11 @@ export class GroupsService {
     if (dto.notes !== undefined) groupUpdates.notes = dto.notes;
 
     const currentYm = getAccountingDate().slice(0, 7);
+    if (dto.priceEffectiveNextMonth && dto.applyPolicySplitToCurrentMonthPayments) {
+      throw new BadRequestException(
+        'لا يمكن تفعيل تثبيت الشهر الحالي وإعادة توزيع إيصالاته في نفس الوقت',
+      );
+    }
     const effectivePricingYm =
       dto.priceEffectiveNextMonth && shouldSyncEnrollmentPricing
         ? getNextYearMonth(currentYm)
@@ -534,6 +539,16 @@ export class GroupsService {
         currentYm: effectivePricingYm,
         ...(dto.priceEffectiveNextMonth && shouldSyncEnrollmentPricing
           ? { freezePolicyForMonthYm: currentYm }
+          : {}),
+        ...(dto.applyPolicySplitToCurrentMonthPayments && !dto.priceEffectiveNextMonth
+          ? {
+              resyncCurrentMonthPolicySplits: {
+                yearMonth: currentYm,
+                primaryTeacherId: targetPrimaryTeacher,
+                monthlyPrice: nextMonthlyPrice,
+                policy: mergedPolicy,
+              },
+            }
           : {}),
       },
     );
@@ -597,11 +612,17 @@ export class GroupsService {
     const isNonPriceFinanceChanged =
       isStructuralOrAbsenceFinanceChanged || isPolicySplitChanged;
 
-    if (this.settlementService && (shouldSyncEnrollmentPricing || isNonPriceFinanceChanged)) {
+    if (
+      this.settlementService &&
+      (shouldSyncEnrollmentPricing ||
+        isNonPriceFinanceChanged ||
+        Boolean(dto.applyPolicySplitToCurrentMonthPayments))
+    ) {
       const recalcFromYm =
         dto.priceEffectiveNextMonth &&
         shouldSyncEnrollmentPricing &&
-        !isStructuralOrAbsenceFinanceChanged
+        !isStructuralOrAbsenceFinanceChanged &&
+        !dto.applyPolicySplitToCurrentMonthPayments
           ? effectivePricingYm
           : currentYm;
       const openMonths = (await this.repository.findOpenMonthsFrom?.(id, recalcFromYm)) ?? [recalcFromYm];

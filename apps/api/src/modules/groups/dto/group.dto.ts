@@ -159,6 +159,10 @@ export class UpdateGroupDto {
   priceEffectiveNextMonth?: boolean;
 
   @IsOptional()
+  @IsBoolean()
+  applyPolicySplitToCurrentMonthPayments?: boolean;
+
+  @IsOptional()
   @IsArray()
   @ValidateNested({ each: true })
   @Type(() => GroupScheduleSlotDto)

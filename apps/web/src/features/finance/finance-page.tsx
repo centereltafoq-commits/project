@@ -27,7 +27,11 @@ import {
   TabsTrigger,
   useToast,
 } from '@/design-system';
-import { PERMISSIONS, StudentBillingPaymentStatus } from '@edu-center/shared';
+import {
+  PERMISSIONS,
+  StudentBillingPaymentScope,
+  StudentBillingPaymentStatus,
+} from '@edu-center/shared';
 import { useAuth } from '@/features/auth/auth-context';
 import { apiClient, extractErrorMessage } from '@/lib/api-client';
 import {
@@ -64,6 +68,7 @@ const VALID_FINANCE_TABS = new Set([
 ]);
 
 const VALID_PAYMENT_FILTERS = new Set<string>(Object.values(StudentBillingPaymentStatus));
+const VALID_PAYMENT_SCOPES = new Set<string>(Object.values(StudentBillingPaymentScope));
 
 export function FinancePage() {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -109,6 +114,11 @@ export function FinancePage() {
     rawPaymentStatus && VALID_PAYMENT_FILTERS.has(rawPaymentStatus)
       ? (rawPaymentStatus as StudentBillingPaymentStatus)
       : undefined;
+  const rawPaymentScope = searchParams.get('paymentScope');
+  const paymentScopeFilter =
+    rawPaymentScope && VALID_PAYMENT_SCOPES.has(rawPaymentScope)
+      ? (rawPaymentScope as StudentBillingPaymentScope)
+      : undefined;
 
   const handlePaymentStatusChange = (nextStatus?: StudentBillingPaymentStatus) => {
     setSearchParams(
@@ -118,6 +128,22 @@ export function FinancePage() {
           next.set('paymentStatus', nextStatus);
         } else {
           next.delete('paymentStatus');
+          next.delete('paymentScope');
+        }
+        return next;
+      },
+      { replace: true },
+    );
+  };
+
+  const handlePaymentScopeChange = (nextScope?: StudentBillingPaymentScope) => {
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        if (nextScope && nextScope !== StudentBillingPaymentScope.SUBSCRIPTION) {
+          next.set('paymentScope', nextScope);
+        } else {
+          next.delete('paymentScope');
         }
         return next;
       },
@@ -494,6 +520,8 @@ export function FinancePage() {
                 lookups={lookups}
                 paymentStatus={paymentStatusFilter}
                 onPaymentStatusChange={handlePaymentStatusChange}
+                paymentScope={paymentScopeFilter}
+                onPaymentScopeChange={handlePaymentScopeChange}
                 onShowReceipt={(r) => setActiveReceipt(r)}
                 onInspectStudent={(studentId) => {
                   setAuditStudentId(studentId);

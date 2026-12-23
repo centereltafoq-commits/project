@@ -90,3 +90,8 @@ export enum StudentBillingPaymentStatus {
   ALL_DUE = 'ALL_DUE',
 }
 
+export enum StudentBillingPaymentScope {
+  SUBSCRIPTION = 'SUBSCRIPTION',
+  STUDENT = 'STUDENT',
+}
+

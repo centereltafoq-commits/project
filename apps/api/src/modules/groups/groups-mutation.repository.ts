@@ -27,6 +27,7 @@ import {
   preservePriorGroupPolicyInTx,
   preservePriorPaidMonthsInTx,
 } from './enrollment-pricing-sync.helper';
+import { resyncOpenMonthPaymentSplitsInTx } from './group-policy-split-resync.helper';
 
 export interface CreateGroupWithRelationsInput {
   groupData: {
@@ -127,6 +128,17 @@ export class GroupsMutationRepository {
       actorUserId?: string;
       currentYm?: string;
       freezePolicyForMonthYm?: string;
+      resyncCurrentMonthPolicySplits?: {
+        yearMonth: string;
+        primaryTeacherId: string;
+        monthlyPrice: number;
+        policy: {
+          revenueSplitMethod: string;
+          teacherSharePerStudent: number;
+          centerSharePerStudent: number;
+          teacherPercentage?: number | null;
+        };
+      };
     },
   ) {
     return this.db.transaction(async (tx) => {
@@ -258,6 +270,13 @@ export class GroupsMutationRepository {
             target: financialPolicies.groupId,
             set: { ...policyValues, updatedAt: new Date() },
           });
+      }
+
+      if (pricingOptions?.resyncCurrentMonthPolicySplits) {
+        await resyncOpenMonthPaymentSplitsInTx(tx, {
+          groupId: id,
+          ...pricingOptions.resyncCurrentMonthPolicySplits,
+        });
       }
 
       if (primaryTeacherIdForSync && coTeacherIds !== undefined) {

@@ -1,6 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import {
   and,
+  asc,
   count,
   desc,
   eq,
@@ -11,7 +12,10 @@ import {
   SQL,
   sql,
 } from 'drizzle-orm';
-import { StudentBillingPaymentStatus } from '@edu-center/shared';
+import {
+  StudentBillingPaymentScope,
+  StudentBillingPaymentStatus,
+} from '@edu-center/shared';
 import { DRIZZLE_DB, DrizzleDatabase } from '../../../database/database.module';
 import {
   groups,
@@ -23,19 +27,76 @@ import { StudentRecordsQueryDto } from '../dto/settlement.dto';
 import { parseMoney } from '../utils/money.util';
 
 /**
- * Builds subscription-row SQL predicates matching Dashboard payment buckets:
- * - PARTIAL: paid part of the subscription (`total_paid > 0`) with positive remaining balance.
- * - UNPAID: zero paid (`total_paid <= 0`) with positive remaining balance.
- * - ALL_DUE: any positive remaining balance (`PARTIAL ∪ UNPAID`).
- * - PAID: settled (`remaining_balance <= 0`) with billed or paid activity.
+ * Builds a student-level aggregate SQL predicate matching the Dashboard's
+ * deduplicated unique-student payment buckets (`queryUniqueStudentPaymentStats`).
  */
-function buildPaymentStatusConditions(
+function buildStudentScopePaymentCondition(
+  paymentStatus: StudentBillingPaymentStatus,
+  yearMonth?: string,
+): SQL {
+  const monthFilter = yearMonth
+    ? sql`WHERE smr_agg.year_month = ${yearMonth}`
+    : sql``;
+
+  let bucketHaving: SQL;
+  switch (paymentStatus) {
+    case StudentBillingPaymentStatus.PAID:
+      bucketHaving = sql`
+        COALESCE(SUM(GREATEST(smr_agg.remaining_balance, 0)), 0) <= 0
+        AND COALESCE(SUM(smr_agg.total_due), 0) > 0
+      `;
+      break;
+    case StudentBillingPaymentStatus.PARTIAL:
+      bucketHaving = sql`
+        COALESCE(SUM(GREATEST(smr_agg.remaining_balance, 0)), 0) > 0
+        AND COALESCE(SUM(smr_agg.total_paid), 0) > 0
+      `;
+      break;
+    case StudentBillingPaymentStatus.UNPAID:
+      bucketHaving = sql`
+        COALESCE(SUM(GREATEST(smr_agg.remaining_balance, 0)), 0) > 0
+        AND COALESCE(SUM(smr_agg.total_paid), 0) <= 0
+      `;
+      break;
+    case StudentBillingPaymentStatus.ALL_DUE:
+    default:
+      bucketHaving = sql`
+        COALESCE(SUM(GREATEST(smr_agg.remaining_balance, 0)), 0) > 0
+      `;
+      break;
+  }
+
+  return sql`${studentMonthlyRecords.studentId} IN (
+    SELECT smr_agg.student_id
+    FROM student_monthly_records AS smr_agg
+    ${monthFilter}
+    GROUP BY smr_agg.student_id
+    HAVING (
+      COALESCE(SUM(smr_agg.total_due), 0) > 0
+      OR COALESCE(SUM(GREATEST(smr_agg.remaining_balance, 0)), 0) > 0
+    ) AND (${bucketHaving})
+  )`;
+}
+
+/**
+ * Builds payment-status SQL predicates matching Dashboard payment buckets:
+ * - In `SUBSCRIPTION` scope (default): filters individual enrollment rows.
+ * - In `STUDENT` scope: filters all rows belonging to students whose combined
+ *   monthly totals match the requested bucket (matching the unique-student KPI row).
+ */
+export function buildPaymentStatusConditions(
   paymentStatus?: StudentBillingPaymentStatus,
   onlyUnpaid?: boolean,
+  paymentScope?: StudentBillingPaymentScope,
+  yearMonth?: string,
 ): SQL[] {
   const effectiveStatus =
     paymentStatus ?? (onlyUnpaid ? StudentBillingPaymentStatus.ALL_DUE : undefined);
   if (!effectiveStatus) return [];
+
+  if (paymentScope === StudentBillingPaymentScope.STUDENT) {
+    return [buildStudentScopePaymentCondition(effectiveStatus, yearMonth)];
+  }
 
   if (effectiveStatus === StudentBillingPaymentStatus.PAID) {
     return [
@@ -76,7 +137,12 @@ export class StudentRecordsRepository {
       conditions.push(eq(studentMonthlyRecords.studentId, query.studentId));
     }
     conditions.push(
-      ...buildPaymentStatusConditions(query.paymentStatus, query.onlyUnpaid),
+      ...buildPaymentStatusConditions(
+        query.paymentStatus,
+        query.onlyUnpaid,
+        query.paymentScope,
+        query.yearMonth,
+      ),
     );
     if (query.search) {
       const pattern = `%${query.search.trim()}%`;
@@ -123,7 +189,11 @@ export class StudentRecordsRepository {
         .innerJoin(students, eq(students.id, studentMonthlyRecords.studentId))
         .innerJoin(groups, eq(groups.id, studentMonthlyRecords.groupId))
         .where(whereClause)
-        .orderBy(desc(studentMonthlyRecords.remainingBalance), students.fullName)
+        .orderBy(
+          ...(query.paymentScope === StudentBillingPaymentScope.STUDENT
+            ? [asc(students.fullName), desc(studentMonthlyRecords.remainingBalance)]
+            : [desc(studentMonthlyRecords.remainingBalance), students.fullName]),
+        )
         .limit(limit)
         .offset(offset),
       this.db

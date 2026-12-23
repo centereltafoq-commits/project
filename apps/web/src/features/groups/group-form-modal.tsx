@@ -95,6 +95,8 @@ export function GroupFormModal({ open, onOpenChange, group }: GroupFormModalProp
   const [assistantLinks, setAssistantLinks] = React.useState<AssistantDraftLink[]>([]);
   const [applyPriceToCustomEnrollments, setApplyPriceToCustomEnrollments] = React.useState(false);
   const [priceEffectiveNextMonth, setPriceEffectiveNextMonth] = React.useState(false);
+  const [applyPolicySplitToCurrentMonthPayments, setApplyPolicySplitToCurrentMonthPayments] =
+    React.useState(false);
 
   const { data: lookupsData } = useQuery<{
     teachers: Array<{ id: string; fullName: string; specialization?: string }>;
@@ -128,6 +130,7 @@ export function GroupFormModal({ open, onOpenChange, group }: GroupFormModalProp
       setAssistantLinks([]);
       setApplyPriceToCustomEnrollments(false);
       setPriceEffectiveNextMonth(false);
+      setApplyPolicySplitToCurrentMonthPayments(false);
       return;
     }
     const pol = group.financialPolicy;
@@ -156,6 +159,7 @@ export function GroupFormModal({ open, onOpenChange, group }: GroupFormModalProp
     setSlots(group.scheduleSlots ?? []);
     setApplyPriceToCustomEnrollments(false);
     setPriceEffectiveNextMonth(false);
+    setApplyPolicySplitToCurrentMonthPayments(false);
     setAssistantLinks(
       (group.assistants ?? []).map((a) => ({
         assistantId: a.assistantId,
@@ -205,6 +209,24 @@ export function GroupFormModal({ open, onOpenChange, group }: GroupFormModalProp
     (Math.abs(Number(policyForm.monthlyPrice || 0) - Number(group.monthlyPrice)) > 0.01 ||
       Number(policyForm.monthlySessionsCount || 0) !== Number(group.monthlySessionsCount));
 
+  const isPolicySplitModifiedInEdit =
+    isEdit &&
+    group != null &&
+    (policyForm.revenueSplitMethod !==
+      (group.financialPolicy?.revenueSplitMethod ?? DEFAULT_POLICY.revenueSplitMethod) ||
+      Math.abs(
+        Number(policyForm.teacherSharePerStudent || 0) -
+          Number(group.financialPolicy?.teacherSharePerStudent ?? 0),
+      ) > 0.009 ||
+      Math.abs(
+        Number(policyForm.centerSharePerStudent || 0) -
+          Number(group.financialPolicy?.centerSharePerStudent ?? 0),
+      ) > 0.009 ||
+      Math.abs(
+        Number(policyForm.teacherPercentage || 0) -
+          Number(group.financialPolicy?.teacherPercentage ?? 0),
+      ) > 0.009);
+
   const currentYm = getCurrentYearMonth();
   const nextYm = getNextYearMonth(currentYm);
 
@@ -224,6 +246,9 @@ export function GroupFormModal({ open, onOpenChange, group }: GroupFormModalProp
           : {}),
         ...(isPriceModifiedInEdit && priceEffectiveNextMonth
           ? { priceEffectiveNextMonth: true }
+          : {}),
+        ...(isEdit && !priceEffectiveNextMonth && applyPolicySplitToCurrentMonthPayments
+          ? { applyPolicySplitToCurrentMonthPayments: true }
           : {}),
         maxStudents: Number(form.maxStudents),
         isActive: form.isActive,
@@ -399,7 +424,11 @@ export function GroupFormModal({ open, onOpenChange, group }: GroupFormModalProp
             <input
               type="checkbox"
               checked={priceEffectiveNextMonth}
-              onChange={(e) => setPriceEffectiveNextMonth(e.target.checked)}
+              onChange={(e) => {
+                const checked = e.target.checked;
+                setPriceEffectiveNextMonth(checked);
+                if (checked) setApplyPolicySplitToCurrentMonthPayments(false);
+              }}
               className="mt-0.5 h-4 w-4 shrink-0"
             />
             <div className="space-y-0.5">
@@ -408,6 +437,30 @@ export function GroupFormModal({ open, onOpenChange, group }: GroupFormModalProp
               </span>
               <span className="block text-[11px] text-muted-foreground">
                 مفيد عند تجهيز زيادة أو تعديل الشهر القادم قبل نهايته — الشهور السابقة المفتوحة تُحفظ تلقائياً في كل الأحوال.
+              </span>
+            </div>
+          </label>
+        )}
+        {isEdit && !priceEffectiveNextMonth && (
+          <label
+            className={`flex cursor-pointer items-start gap-2.5 rounded-xl border p-3 text-xs ${
+              isPolicySplitModifiedInEdit || applyPolicySplitToCurrentMonthPayments
+                ? 'border-emerald-500/45 bg-emerald-500/10 text-emerald-950 dark:text-emerald-100'
+                : 'border-border bg-muted/35 text-foreground'
+            }`}
+          >
+            <input
+              type="checkbox"
+              checked={applyPolicySplitToCurrentMonthPayments}
+              onChange={(e) => setApplyPolicySplitToCurrentMonthPayments(e.target.checked)}
+              className="mt-0.5 h-4 w-4 shrink-0"
+            />
+            <div className="space-y-0.5">
+              <span className="block font-extrabold">
+                تطبيق تقسيمة المدرس والسنتر على إيصالات الشهر الحالي المفتوح ({formatYearMonthAr(currentYm)}) بأثر رجعي
+              </span>
+              <span className="block text-[11px] opacity-85">
+                عند التحديد، سيتم إعادة حساب نصيب المدرس ونصيب السنتر في جميع إيصالات {formatYearMonthAr(currentYm)} المفتوحة لهذه المجموعة ومستحقات المدرس تلقائياً (الشهور المغلقة لا تتأثر). بدون التحديد، تُطبق التقسيمة على الدفعات الجديدة فقط.
               </span>
             </div>
           </label>

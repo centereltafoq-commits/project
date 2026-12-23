@@ -6,7 +6,10 @@ import {
   UserX,
   Users,
 } from 'lucide-react';
-import { StudentBillingPaymentStatus } from '@edu-center/shared';
+import {
+  StudentBillingPaymentScope,
+  StudentBillingPaymentStatus,
+} from '@edu-center/shared';
 import { Badge, Card } from '@/design-system';
 import { formatCurrency } from '@/lib/formatters';
 import { DashboardSummaryData } from '../dashboard.types';
@@ -85,7 +88,7 @@ export function DashboardStudentPaymentRow({ data }: DashboardStudentPaymentRowP
                 </strong>
               </span>
               <Link
-                to={`/finance?tab=student-billing&yearMonth=${data.yearMonth}&paymentStatus=${StudentBillingPaymentStatus.PAID}`}
+                to={`/finance?tab=student-billing&yearMonth=${data.yearMonth}&paymentStatus=${StudentBillingPaymentStatus.PAID}&paymentScope=${StudentBillingPaymentScope.STUDENT}`}
                 className="font-bold text-primary hover:underline shrink-0"
               >
                 عرض المسددين
@@ -100,7 +103,7 @@ export function DashboardStudentPaymentRow({ data }: DashboardStudentPaymentRowP
             <div className="space-y-1 min-w-0">
               <div className="flex items-center gap-1.5">
                 <span className="text-xs font-semibold text-orange-800 dark:text-orange-300">
-                  طلاب دفع جزئي
+                  طلاب سددوا جزءاً
                 </span>
                 <Badge
                   variant={uniqueStats.partialStudentsCount > 0 ? 'warning' : 'neutral'}
@@ -112,7 +115,7 @@ export function DashboardStudentPaymentRow({ data }: DashboardStudentPaymentRowP
               <p className="text-2xl font-black tracking-tight text-orange-600 dark:text-orange-400 tabular-nums">
                 {uniqueStats.partialStudentsCount.toLocaleString('en-US')}{' '}
                 <span className="text-sm font-bold text-orange-700/80 dark:text-orange-300/80">
-                  طالب دفع جزئياً
+                  طالب (جزئي / بعض المجموعات)
                 </span>
               </p>
             </div>
@@ -135,7 +138,7 @@ export function DashboardStudentPaymentRow({ data }: DashboardStudentPaymentRowP
                 </strong>
               </span>
               <Link
-                to={`/finance?tab=student-billing&yearMonth=${data.yearMonth}&paymentStatus=${StudentBillingPaymentStatus.PARTIAL}`}
+                to={`/finance?tab=student-billing&yearMonth=${data.yearMonth}&paymentStatus=${StudentBillingPaymentStatus.PARTIAL}&paymentScope=${StudentBillingPaymentScope.STUDENT}`}
                 className="font-bold text-primary hover:underline shrink-0"
               >
                 استكمال الطلاب
@@ -185,7 +188,7 @@ export function DashboardStudentPaymentRow({ data }: DashboardStudentPaymentRowP
                 </strong>
               </span>
               <Link
-                to={`/finance?tab=student-billing&yearMonth=${data.yearMonth}&paymentStatus=${StudentBillingPaymentStatus.UNPAID}`}
+                to={`/finance?tab=student-billing&yearMonth=${data.yearMonth}&paymentStatus=${StudentBillingPaymentStatus.UNPAID}&paymentScope=${StudentBillingPaymentScope.STUDENT}`}
                 className="font-bold text-primary hover:underline shrink-0"
               >
                 تحصيل الطلاب
@@ -236,7 +239,7 @@ export function DashboardStudentPaymentRow({ data }: DashboardStudentPaymentRowP
                 (جزئي + لم يدفع)
               </span>
               <Link
-                to={`/finance?tab=student-billing&yearMonth=${data.yearMonth}&paymentStatus=${StudentBillingPaymentStatus.ALL_DUE}`}
+                to={`/finance?tab=student-billing&yearMonth=${data.yearMonth}&paymentStatus=${StudentBillingPaymentStatus.ALL_DUE}&paymentScope=${StudentBillingPaymentScope.STUDENT}`}
                 className="font-bold text-primary hover:underline shrink-0"
               >
                 متابعة الكل

@@ -5,6 +5,7 @@ import {
   DEFAULT_PAGE_SIZE,
   PaginatedResult,
   PERMISSIONS,
+  StudentBillingPaymentScope,
   StudentBillingPaymentStatus,
 } from '@edu-center/shared';
 import {
@@ -35,15 +36,30 @@ interface StudentBillingTabProps {
   lookups?: FinanceLookups;
   paymentStatus?: StudentBillingPaymentStatus;
   onPaymentStatusChange?: (status?: StudentBillingPaymentStatus) => void;
+  paymentScope?: StudentBillingPaymentScope;
+  onPaymentScopeChange?: (scope?: StudentBillingPaymentScope) => void;
   onShowReceipt: (receipt: PaymentRow) => void;
   onInspectStudent?: (studentId: string) => void;
 }
+
+const STUDENT_SCOPE_DESCRIPTIONS: Record<StudentBillingPaymentStatus, string> = {
+  [StudentBillingPaymentStatus.PARTIAL]:
+    'تُعرض جميع اشتراكات الطلاب الذين سددوا جزءاً من إجمالي مستحقات الشهر (سواء بدفع جزئي لاشتراك أو بسداد بعض مجموعاتهم فقط) ولا يزال عليهم باقي، مرتّبة حسب الطالب.',
+  [StudentBillingPaymentStatus.UNPAID]:
+    'تُعرض جميع اشتراكات الطلاب الذين لم يسددوا أي مبلغ خلال هذا الشهر بعد، مرتّبة حسب الطالب.',
+  [StudentBillingPaymentStatus.PAID]:
+    'تُعرض جميع اشتراكات الطلاب المسددين لكل مجموعاتهم بالكامل في هذا الشهر، مرتّبة حسب الطالب.',
+  [StudentBillingPaymentStatus.ALL_DUE]:
+    'تُعرض جميع اشتراكات الطلاب الذين عليهم مبالغ متبقية (دفع جزئي أو لم يسدد)، مرتّبة حسب الطالب.',
+};
 
 export function StudentBillingTab({
   yearMonth,
   lookups,
   paymentStatus,
   onPaymentStatusChange,
+  paymentScope,
+  onPaymentScopeChange,
   onShowReceipt,
   onInspectStudent,
 }: StudentBillingTabProps) {
@@ -58,19 +74,44 @@ export function StudentBillingTab({
   const [internalPaymentStatus, setInternalPaymentStatus] = React.useState<
     StudentBillingPaymentStatus | undefined
   >(paymentStatus);
+  const [internalPaymentScope, setInternalPaymentScope] = React.useState<
+    StudentBillingPaymentScope | undefined
+  >(paymentScope);
 
   React.useEffect(() => {
     setInternalPaymentStatus(paymentStatus);
     setPage(1);
   }, [paymentStatus]);
 
+  React.useEffect(() => {
+    setInternalPaymentScope(paymentScope);
+    setPage(1);
+  }, [paymentScope]);
+
   const activePaymentStatus = onPaymentStatusChange ? paymentStatus : internalPaymentStatus;
+  const activePaymentScope = onPaymentScopeChange ? paymentScope : internalPaymentScope;
 
   const updatePaymentStatus = (nextStatus?: StudentBillingPaymentStatus) => {
     if (onPaymentStatusChange) {
       onPaymentStatusChange(nextStatus);
     } else {
       setInternalPaymentStatus(nextStatus);
+      if (!nextStatus) {
+        setInternalPaymentScope(undefined);
+      }
+    }
+    setPage(1);
+  };
+
+  const updatePaymentScope = (nextScope?: StudentBillingPaymentScope) => {
+    const normalized =
+      nextScope === StudentBillingPaymentScope.STUDENT
+        ? StudentBillingPaymentScope.STUDENT
+        : undefined;
+    if (onPaymentScopeChange) {
+      onPaymentScopeChange(normalized);
+    } else {
+      setInternalPaymentScope(normalized);
     }
     setPage(1);
   };
@@ -105,7 +146,17 @@ export function StudentBillingTab({
   }, [yearMonth]);
 
   const { data, isLoading } = useQuery<PaginatedResult<StudentMonthlyRecordRow>>({
-    queryKey: ['finance', 'student-records', yearMonth, page, limit, debouncedSearch, groupId, activePaymentStatus],
+    queryKey: [
+      'finance',
+      'student-records',
+      yearMonth,
+      page,
+      limit,
+      debouncedSearch,
+      groupId,
+      activePaymentStatus,
+      activePaymentScope,
+    ],
     queryFn: async () =>
       (
         await apiClient.get('/finance/student-records', {
@@ -116,6 +167,10 @@ export function StudentBillingTab({
             search: debouncedSearch || undefined,
             groupId: groupId || undefined,
             paymentStatus: activePaymentStatus || undefined,
+            paymentScope:
+              activePaymentStatus && activePaymentScope === StudentBillingPaymentScope.STUDENT
+                ? StudentBillingPaymentScope.STUDENT
+                : undefined,
           },
         })
       ).data,
@@ -321,6 +376,25 @@ export function StudentBillingTab({
 
   return (
     <div className="space-y-4">
+      {activePaymentStatus && activePaymentScope === StudentBillingPaymentScope.STUDENT && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-primary/25 bg-primary/5 px-3.5 py-2.5 text-xs text-foreground">
+          <div className="space-y-0.5">
+            <span className="font-extrabold text-primary">نطاق التصفية: على مستوى الطالب ككل</span>
+            <p className="text-[11px] text-muted-foreground">
+              {STUDENT_SCOPE_DESCRIPTIONS[activePaymentStatus]}
+            </p>
+          </div>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="h-7 px-2.5 text-[11px]"
+            onClick={() => updatePaymentScope(StudentBillingPaymentScope.SUBSCRIPTION)}
+          >
+            التبديل لفلتر الاشتراك الفردي
+          </Button>
+        </div>
+      )}
       <ServerDataTable
         columns={columns}
         data={data?.data ?? []}
@@ -384,6 +458,21 @@ export function StudentBillingTab({
               ]}
               className="w-52"
             />
+            {activePaymentStatus && (
+              <Select
+                aria-label="نطاق تصفية السداد"
+                value={activePaymentScope ?? StudentBillingPaymentScope.SUBSCRIPTION}
+                onChange={(e) => {
+                  const nextScope = e.target.value as StudentBillingPaymentScope;
+                  updatePaymentScope(nextScope);
+                }}
+                options={[
+                  { value: StudentBillingPaymentScope.SUBSCRIPTION, label: 'نطاق: حسب الاشتراك' },
+                  { value: StudentBillingPaymentScope.STUDENT, label: 'نطاق: حسب الطالب ككل' },
+                ]}
+                className="w-44"
+              />
+            )}
             {(groupId || activePaymentStatus || search) && (
               <Button
                 variant="ghost"
@@ -391,6 +480,7 @@ export function StudentBillingTab({
                 onClick={() => {
                   setGroupId('');
                   updatePaymentStatus(undefined);
+                  updatePaymentScope(undefined);
                   setSearch('');
                   setPage(1);
                 }}
