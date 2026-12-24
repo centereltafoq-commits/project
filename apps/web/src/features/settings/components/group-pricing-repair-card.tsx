@@ -33,6 +33,14 @@ interface GroupPricingRepairGroupPreview {
   maxOldPrice: number;
 }
 
+interface MismatchedPaymentSplitGroupPreview {
+  groupId: string;
+  groupCode: string;
+  groupName: string;
+  affectedReceiptsCount: number;
+  policySummaryLabel: string;
+}
+
 interface GroupPricingRepairPreviewResponse {
   currentYearMonth: string;
   alreadySynced: boolean;
@@ -40,6 +48,16 @@ interface GroupPricingRepairPreviewResponse {
   mismatchedEnrollmentsCount: number;
   priorOpenRecordsToFreezeCount: number;
   affectedGroups: GroupPricingRepairGroupPreview[];
+  mismatchedSplitGroupsCount?: number;
+  mismatchedSplitReceiptsCount?: number;
+  affectedSplitGroups?: MismatchedPaymentSplitGroupPreview[];
+}
+
+interface SkippedSplitGroupItem {
+  groupId: string;
+  groupCode: string;
+  groupName: string;
+  reason: string;
 }
 
 interface GroupPricingRepairRunResponse {
@@ -49,6 +67,9 @@ interface GroupPricingRepairRunResponse {
   updatedGroupsCount: number;
   updatedEnrollmentsCount: number;
   preservedPriorRecordsCount: number;
+  updatedSplitGroupsCount?: number;
+  updatedSplitReceiptsCount?: number;
+  skippedSplitGroups?: SkippedSplitGroupItem[];
   recalculatedMonths: string[];
   message: string;
 }
@@ -108,11 +129,11 @@ export function GroupPricingRepairCard() {
                 className={`h-4.5 w-4.5 ${alreadySynced ? 'text-emerald-600' : 'text-amber-600'}`}
               />
               <CardTitle className="text-sm font-extrabold">
-                مزامنة وتصحيح أسعار اشتراكات المجموعات
+                مزامنة وتصحيح أسعار اشتراكات المجموعات وتقسيمة الإيصالات
               </CardTitle>
             </div>
             <Badge variant={alreadySynced ? 'success' : 'warning'} className="text-[10px]">
-              {alreadySynced ? 'متطابق بالكامل' : 'أداة تصحيح مؤقتة'}
+              {alreadySynced ? 'متطابق بالكامل' : 'توجد فروق للتصحيح'}
             </Badge>
           </div>
         </CardHeader>
@@ -125,29 +146,46 @@ export function GroupPricingRepairCard() {
               <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
               <div className="space-y-1">
                 <p className="font-bold">
-                  جميع أسعار اشتراكات الطلاب متطابقة مع أسعار المجموعات الحالية ({currentMonthLabel}).
+                  جميع أسعار اشتراكات الطلاب وتقسيمات المدرس/السنتر في الإيصالات متطابقة مع سياسات المجموعات الحالية ({currentMonthLabel}).
                 </p>
                 <p className="text-[11px] opacity-85">
-                  لا توجد أي فروق أسعار تاريخية تحتاج إلى تصحيح.
+                  لا توجد أي فروق أسعار أو تقسيمات إيصالات تحتاج إلى تصحيح.
                 </p>
               </div>
             </div>
           ) : (
             <>
-              <div className="flex items-start gap-2.5 rounded-lg border border-amber-500/35 bg-background/85 p-3 text-amber-900 dark:text-amber-200">
-                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
-                <div className="space-y-1">
-                  <p className="font-bold">
-                    تم رصد {preview?.mismatchedEnrollmentsCount ?? 0} اشتراك نشط في{' '}
-                    {preview?.mismatchedGroupsCount ?? 0} مجموعة بأسعار قديمة تختلف عن السعر الحالي للمجموعة.
-                  </p>
-                  <p className="text-[11px] opacity-85">
-                    سيتم إنشاء نسخة احتياطية تلقائية أولاً، وتثبيت حسابات الشهور السابقة كما هي (
-                    {preview?.priorOpenRecordsToFreezeCount ?? 0} سجل مفتوح)، ثم توحيد أسعار{' '}
-                    {currentMonthLabel} والشهور القادمة فوراً.
-                  </p>
+              {(preview?.mismatchedEnrollmentsCount ?? 0) > 0 && (
+                <div className="flex items-start gap-2.5 rounded-lg border border-amber-500/35 bg-background/85 p-3 text-amber-900 dark:text-amber-200">
+                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+                  <div className="space-y-1">
+                    <p className="font-bold">
+                      تم رصد {preview?.mismatchedEnrollmentsCount ?? 0} اشتراك نشط في{' '}
+                      {preview?.mismatchedGroupsCount ?? 0} مجموعة بأسعار قديمة تختلف عن السعر الحالي للمجموعة.
+                    </p>
+                    <p className="text-[11px] opacity-85">
+                      سيتم إنشاء نسخة احتياطية تلقائية أولاً، وتثبيت حسابات الشهور السابقة كما هي (
+                      {preview?.priorOpenRecordsToFreezeCount ?? 0} سجل مفتوح)، ثم توحيد أسعار{' '}
+                      {currentMonthLabel} والشهور القادمة فوراً.
+                    </p>
+                  </div>
                 </div>
-              </div>
+              )}
+
+              {(preview?.mismatchedSplitReceiptsCount ?? 0) > 0 && (
+                <div className="flex items-start gap-2.5 rounded-lg border border-violet-500/35 bg-background/85 p-3 text-violet-950 dark:text-violet-200">
+                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-violet-600" />
+                  <div className="space-y-1">
+                    <p className="font-bold">
+                      تم رصد {preview?.mismatchedSplitReceiptsCount ?? 0} إيصال في{' '}
+                      {preview?.mismatchedSplitGroupsCount ?? 0} مجموعة بتقسيمة مدرس/سنتر قديمة لا تطابق السياسة المالية الحالية ({currentMonthLabel}).
+                    </p>
+                    <p className="text-[11px] opacity-85">
+                      عند التصحيح سيتم تحديث نصيب المدرس ونصيب السنتر في هذه الإيصالات وإعادة احتساب مستحقات المدرسين وصافي السنتر تلقائياً.
+                    </p>
+                  </div>
+                </div>
+              )}
 
               {(preview?.affectedGroups.length ?? 0) > 0 && (
                 <div className="max-h-40 overflow-y-auto rounded-lg border border-border bg-background/80 divide-y divide-border text-[11px]">
@@ -184,6 +222,35 @@ export function GroupPricingRepairCard() {
                   )}
                 </div>
               )}
+
+              {(preview?.affectedSplitGroups?.length ?? 0) > 0 && (
+                <div className="max-h-40 overflow-y-auto rounded-lg border border-violet-500/25 bg-background/80 divide-y divide-border text-[11px]">
+                  {preview!.affectedSplitGroups!.slice(0, 10).map((grp) => (
+                    <div
+                      key={grp.groupId}
+                      className="flex flex-wrap items-center justify-between gap-2 px-3 py-2"
+                    >
+                      <div className="min-w-0">
+                        <span className="font-bold text-foreground">{grp.groupName}</span>{' '}
+                        <span className="font-mono text-muted-foreground">({grp.groupCode})</span>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <Badge variant="purple" className="text-[10px]">
+                          {grp.affectedReceiptsCount} إيصال
+                        </Badge>
+                        <span className="font-extrabold text-violet-700 dark:text-violet-300">
+                          ← {grp.policySummaryLabel}
+                        </span>
+                      </div>
+                    </div>
+                  ))}
+                  {preview!.affectedSplitGroups!.length > 10 && (
+                    <div className="px-3 py-1.5 text-center text-muted-foreground">
+                      وعدد {preview!.affectedSplitGroups!.length - 10} مجموعة أخرى متأثرة بتقسيمة الإيصالات
+                    </div>
+                  )}
+                </div>
+              )}
             </>
           )}
 
@@ -194,6 +261,16 @@ export function GroupPricingRepairCard() {
                 <p className="font-mono text-[10px] opacity-85">
                   ملف النسخة الاحتياطية: {lastResult.backupFileName}
                 </p>
+              )}
+              {(lastResult.skippedSplitGroups?.length ?? 0) > 0 && (
+                <div className="mt-2 rounded border border-amber-500/40 bg-amber-500/10 p-2 text-amber-900 dark:text-amber-200 space-y-1">
+                  <p className="font-bold">مجموعات تم تخطيها لحماية الصرفيات المسجلة:</p>
+                  {lastResult.skippedSplitGroups!.map((sk) => (
+                    <p key={sk.groupId} className="text-[10px]">
+                      • <strong>{sk.groupName}</strong> ({sk.groupCode}): {sk.reason}
+                    </p>
+                  ))}
+                </div>
               )}
             </div>
           )}
@@ -248,11 +325,21 @@ export function GroupPricingRepairCard() {
               <li>
                 سيتم <strong className="text-foreground">تثبيت وحماية حسابات الشهور السابقة</strong> كما هي بدون أي تغيير على المسدّد أو المتأخرات السابقة.
               </li>
-              <li>
-                سيتم توحيد <strong className="text-foreground">{preview?.mismatchedEnrollmentsCount ?? 0} اشتراك نشط</strong> في{' '}
-                <strong className="text-foreground">{preview?.mismatchedGroupsCount ?? 0} مجموعة</strong> لتطابق سعر المجموعة الحالي في{' '}
-                <strong className="text-foreground">{currentMonthLabel}</strong> والشهور القادمة، مع إعادة احتساب وتحديث كامل الكاش.
-              </li>
+              {(preview?.mismatchedEnrollmentsCount ?? 0) > 0 && (
+                <li>
+                  سيتم توحيد <strong className="text-foreground">{preview?.mismatchedEnrollmentsCount ?? 0} اشتراك نشط</strong> في{' '}
+                  <strong className="text-foreground">{preview?.mismatchedGroupsCount ?? 0} مجموعة</strong> لتطابق سعر المجموعة الحالي في{' '}
+                  <strong className="text-foreground">{currentMonthLabel}</strong> والشهور القادمة.
+                </li>
+              )}
+              {(preview?.mismatchedSplitReceiptsCount ?? 0) > 0 && (
+                <li>
+                  سيتم إعادة حساب نصيب المدرس ونصيب السنتر في{' '}
+                  <strong className="text-foreground">{preview?.mismatchedSplitReceiptsCount ?? 0} إيصال</strong> داخل{' '}
+                  <strong className="text-foreground">{preview?.mismatchedSplitGroupsCount ?? 0} مجموعة</strong> في{' '}
+                  <strong className="text-foreground">{currentMonthLabel}</strong> وتحديث مستحقات المدرسين وصافي السنتر تلقائياً.
+                </li>
+              )}
             </ul>
           </div>
 

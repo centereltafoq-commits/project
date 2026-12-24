@@ -1,4 +1,4 @@
-import { Inject, Injectable, Logger } from '@nestjs/common';
+import { ConflictException, Inject, Injectable, Logger } from '@nestjs/common';
 import { and, eq, gte, inArray, lt, sql } from 'drizzle-orm';
 import { EnrollmentStatus } from '@edu-center/shared';
 import { CacheService } from '../../common/cache/cache.module';
@@ -15,6 +15,11 @@ import { BackupsService } from '../backups/backups.service';
 import { MonthlySettlementService } from '../finance/monthly-settlement.service';
 import { getAccountingDate } from '../finance/utils/money.util';
 import { preservePriorPaidMonthsInTx } from '../groups/enrollment-pricing-sync.helper';
+import { resyncOpenMonthPaymentSplitsInTx } from '../groups/group-policy-split-resync.helper';
+import {
+  auditOpenMonthPaymentSplits,
+  MismatchedPaymentSplitGroupPreview,
+} from './group-payment-splits-audit.helper';
 
 export interface GroupPricingRepairGroupPreview {
   groupId: string;
@@ -34,6 +39,16 @@ export interface GroupPricingRepairPreviewResponse {
   mismatchedEnrollmentsCount: number;
   priorOpenRecordsToFreezeCount: number;
   affectedGroups: GroupPricingRepairGroupPreview[];
+  mismatchedSplitGroupsCount: number;
+  mismatchedSplitReceiptsCount: number;
+  affectedSplitGroups: MismatchedPaymentSplitGroupPreview[];
+}
+
+export interface SkippedSplitGroupItem {
+  groupId: string;
+  groupCode: string;
+  groupName: string;
+  reason: string;
 }
 
 export interface GroupPricingRepairRunResponse {
@@ -43,6 +58,9 @@ export interface GroupPricingRepairRunResponse {
   updatedGroupsCount: number;
   updatedEnrollmentsCount: number;
   preservedPriorRecordsCount: number;
+  updatedSplitGroupsCount: number;
+  updatedSplitReceiptsCount: number;
+  skippedSplitGroups: SkippedSplitGroupItem[];
   recalculatedMonths: string[];
   message: string;
 }
@@ -109,9 +127,12 @@ export class GroupPricingRepairService {
 
   async previewRepair(): Promise<GroupPricingRepairPreviewResponse> {
     const currentYearMonth = getAccountingDate().slice(0, 7);
-    const mismatchedRows = await this.fetchMismatchedActiveEnrollments();
+    const [mismatchedRows, splitAudit] = await Promise.all([
+      this.fetchMismatchedActiveEnrollments(),
+      auditOpenMonthPaymentSplits(this.db, currentYearMonth),
+    ]);
 
-    if (mismatchedRows.length === 0) {
+    if (mismatchedRows.length === 0 && splitAudit.mismatchedSplitReceiptsCount === 0) {
       return {
         currentYearMonth,
         alreadySynced: true,
@@ -119,6 +140,9 @@ export class GroupPricingRepairService {
         mismatchedEnrollmentsCount: 0,
         priorOpenRecordsToFreezeCount: 0,
         affectedGroups: [],
+        mismatchedSplitGroupsCount: 0,
+        mismatchedSplitReceiptsCount: 0,
+        affectedSplitGroups: [],
       };
     }
 
@@ -149,47 +173,49 @@ export class GroupPricingRepairService {
       }
     }
 
-    const [priorOpenRows, existingBillingRows] = await Promise.all([
-      this.db
-        .select({
-          groupId: studentMonthlyRecords.groupId,
-          studentId: studentMonthlyRecords.studentId,
-          yearMonth: studentMonthlyRecords.yearMonth,
-        })
-        .from(studentMonthlyRecords)
-        .where(
-          and(
-            inArray(studentMonthlyRecords.groupId, Array.from(groupIds)),
-            lt(studentMonthlyRecords.yearMonth, currentYearMonth),
-            eq(studentMonthlyRecords.isClosed, false),
-            sql`(CAST(${studentMonthlyRecords.totalDue} AS numeric) > 0 OR CAST(${studentMonthlyRecords.totalPaid} AS numeric) > 0)`,
-          ),
-        ),
-      this.db
-        .select({
-          groupId: studentMonthBillings.groupId,
-          studentId: studentMonthBillings.studentId,
-          yearMonth: studentMonthBillings.yearMonth,
-        })
-        .from(studentMonthBillings)
-        .where(
-          and(
-            inArray(studentMonthBillings.groupId, Array.from(groupIds)),
-            lt(studentMonthBillings.yearMonth, currentYearMonth),
-          ),
-        ),
-    ]);
-
-    const existingBillingSet = new Set(
-      existingBillingRows.map((b) => `${b.groupId}:${b.studentId}:${b.yearMonth}`),
-    );
     let priorOpenRecordsToFreezeCount = 0;
-    for (const r of priorOpenRows) {
-      if (
-        mismatchedKeys.has(`${r.groupId}:${r.studentId}`) &&
-        !existingBillingSet.has(`${r.groupId}:${r.studentId}:${r.yearMonth}`)
-      ) {
-        priorOpenRecordsToFreezeCount += 1;
+    if (groupIds.size > 0) {
+      const [priorOpenRows, existingBillingRows] = await Promise.all([
+        this.db
+          .select({
+            groupId: studentMonthlyRecords.groupId,
+            studentId: studentMonthlyRecords.studentId,
+            yearMonth: studentMonthlyRecords.yearMonth,
+          })
+          .from(studentMonthlyRecords)
+          .where(
+            and(
+              inArray(studentMonthlyRecords.groupId, Array.from(groupIds)),
+              lt(studentMonthlyRecords.yearMonth, currentYearMonth),
+              eq(studentMonthlyRecords.isClosed, false),
+              sql`(CAST(${studentMonthlyRecords.totalDue} AS numeric) > 0 OR CAST(${studentMonthlyRecords.totalPaid} AS numeric) > 0)`,
+            ),
+          ),
+        this.db
+          .select({
+            groupId: studentMonthBillings.groupId,
+            studentId: studentMonthBillings.studentId,
+            yearMonth: studentMonthBillings.yearMonth,
+          })
+          .from(studentMonthBillings)
+          .where(
+            and(
+              inArray(studentMonthBillings.groupId, Array.from(groupIds)),
+              lt(studentMonthBillings.yearMonth, currentYearMonth),
+            ),
+          ),
+      ]);
+
+      const existingBillingSet = new Set(
+        existingBillingRows.map((b) => `${b.groupId}:${b.studentId}:${b.yearMonth}`),
+      );
+      for (const r of priorOpenRows) {
+        if (
+          mismatchedKeys.has(`${r.groupId}:${r.studentId}`) &&
+          !existingBillingSet.has(`${r.groupId}:${r.studentId}:${r.yearMonth}`)
+        ) {
+          priorOpenRecordsToFreezeCount += 1;
+        }
       }
     }
 
@@ -204,6 +230,9 @@ export class GroupPricingRepairService {
       mismatchedEnrollmentsCount: mismatchedRows.length,
       priorOpenRecordsToFreezeCount,
       affectedGroups,
+      mismatchedSplitGroupsCount: splitAudit.mismatchedSplitGroupsCount,
+      mismatchedSplitReceiptsCount: splitAudit.mismatchedSplitReceiptsCount,
+      affectedSplitGroups: splitAudit.affectedSplitGroups,
     };
   }
 
@@ -217,106 +246,161 @@ export class GroupPricingRepairService {
         updatedGroupsCount: 0,
         updatedEnrollmentsCount: 0,
         preservedPriorRecordsCount: 0,
+        updatedSplitGroupsCount: 0,
+        updatedSplitReceiptsCount: 0,
+        skippedSplitGroups: [],
         recalculatedMonths: [],
-        message: 'جميع أسعار اشتراكات المجموعات متطابقة بالفعل ولا تحتاج إلى تصحيح.',
+        message: 'جميع أسعار اشتراكات المجموعات وتقسيمات الإيصالات متطابقة بالفعل ولا تحتاج إلى تصحيح.',
       };
     }
 
     this.logger.warn(
-      `Starting temporary historical group pricing sync requested by [${actor.id}] (${preview.mismatchedEnrollmentsCount} enrollments in ${preview.mismatchedGroupsCount} groups)...`,
+      `Starting group pricing & receipt split sync requested by [${actor.id}] (${preview.mismatchedEnrollmentsCount} enrollments in ${preview.mismatchedGroupsCount} groups, ${preview.mismatchedSplitReceiptsCount} receipts in ${preview.mismatchedSplitGroupsCount} groups)...`,
     );
 
     // Mandatory pre-repair full database backup before mutating any production rows
     const backup = await this.backupsService.createBackup('MANUAL', actor);
     const currentYearMonth = preview.currentYearMonth;
 
-    const txSummary = await this.db.transaction(async (tx) => {
-      const rows = await this.fetchMismatchedActiveEnrollments(tx);
-      if (rows.length === 0) {
-        return {
-          updatedGroupsCount: 0,
-          updatedEnrollmentsCount: 0,
-          preservedPriorRecordsCount: 0,
-          openMonthsToRecalc: [] as string[],
-        };
-      }
+    const txSummary =
+      preview.mismatchedEnrollmentsCount > 0
+        ? await this.db.transaction(async (tx) => {
+            const rows = await this.fetchMismatchedActiveEnrollments(tx);
+            if (rows.length === 0) {
+              return {
+                updatedGroupsCount: 0,
+                updatedEnrollmentsCount: 0,
+                preservedPriorRecordsCount: 0,
+                openMonthsToRecalc: [] as string[],
+              };
+            }
 
-      const byGroup = new Map<
-        string,
-        {
-          enrollmentIds: string[];
-          studentIds: string[];
-          monthlyPrice: string;
-          sessionsCount: number;
-          sessionPrice: string;
+            const byGroup = new Map<
+              string,
+              {
+                enrollmentIds: string[];
+                studentIds: string[];
+                monthlyPrice: string;
+                sessionsCount: number;
+                sessionPrice: string;
+              }
+            >();
+
+            for (const row of rows) {
+              const entry = byGroup.get(row.groupId);
+              if (!entry) {
+                byGroup.set(row.groupId, {
+                  enrollmentIds: [row.enrollmentId],
+                  studentIds: [row.studentId],
+                  monthlyPrice: row.groupMonthlyPrice,
+                  sessionsCount: row.groupSessionsCount,
+                  sessionPrice: row.groupCalculatedSessionPrice,
+                });
+              } else {
+                entry.enrollmentIds.push(row.enrollmentId);
+                entry.studentIds.push(row.studentId);
+              }
+            }
+
+            let preservedPriorRecordsCount = 0;
+            const now = new Date();
+
+            for (const [groupId, payload] of byGroup) {
+              preservedPriorRecordsCount += await preservePriorPaidMonthsInTx(tx, {
+                groupId,
+                studentIds: payload.studentIds,
+                beforeYearMonth: currentYearMonth,
+                actorUserId: actor.id,
+                notes: 'تثبيت مستحق الشهر السابق تلقائياً قبل مزامنة أسعار المجموعات التاريخية',
+              });
+
+              await tx
+                .update(enrollments)
+                .set({
+                  agreedMonthlyPrice: payload.monthlyPrice,
+                  agreedSessionsCount: payload.sessionsCount,
+                  agreedSessionPrice: payload.sessionPrice,
+                  hasCustomPricing: false,
+                  updatedAt: now,
+                })
+                .where(inArray(enrollments.id, payload.enrollmentIds));
+            }
+
+            const openMonthRows = await tx
+              .selectDistinct({ yearMonth: studentMonthlyRecords.yearMonth })
+              .from(studentMonthlyRecords)
+              .where(
+                and(
+                  inArray(studentMonthlyRecords.groupId, Array.from(byGroup.keys())),
+                  gte(studentMonthlyRecords.yearMonth, currentYearMonth),
+                  eq(studentMonthlyRecords.isClosed, false),
+                ),
+              );
+
+            const monthSet = new Set<string>([currentYearMonth]);
+            for (const m of openMonthRows) {
+              if (m.yearMonth) monthSet.add(m.yearMonth);
+            }
+
+            return {
+              updatedGroupsCount: byGroup.size,
+              updatedEnrollmentsCount: rows.length,
+              preservedPriorRecordsCount,
+              openMonthsToRecalc: Array.from(monthSet).sort(),
+            };
+          })
+        : {
+            updatedGroupsCount: 0,
+            updatedEnrollmentsCount: 0,
+            preservedPriorRecordsCount: 0,
+            openMonthsToRecalc: [] as string[],
+          };
+
+    let updatedSplitGroupsCount = 0;
+    let updatedSplitReceiptsCount = 0;
+    const skippedSplitGroups: SkippedSplitGroupItem[] = [];
+
+    for (const grp of preview.affectedSplitGroups) {
+      try {
+        const resyncResult = await this.db.transaction((tx) =>
+          resyncOpenMonthPaymentSplitsInTx(tx, {
+            groupId: grp.groupId,
+            yearMonth: currentYearMonth,
+            primaryTeacherId: grp.primaryTeacherId,
+            monthlyPrice: grp.monthlyPrice,
+            policy: {
+              revenueSplitMethod: grp.revenueSplitMethod,
+              teacherSharePerStudent: grp.teacherSharePerStudent,
+              centerSharePerStudent: grp.centerSharePerStudent,
+              teacherPercentage: grp.teacherPercentage,
+            },
+          }),
+        );
+        if (resyncResult.updatedAllocationsCount > 0) {
+          updatedSplitGroupsCount += 1;
+          updatedSplitReceiptsCount += resyncResult.updatedAllocationsCount;
         }
-      >();
-
-      for (const row of rows) {
-        const entry = byGroup.get(row.groupId);
-        if (!entry) {
-          byGroup.set(row.groupId, {
-            enrollmentIds: [row.enrollmentId],
-            studentIds: [row.studentId],
-            monthlyPrice: row.groupMonthlyPrice,
-            sessionsCount: row.groupSessionsCount,
-            sessionPrice: row.groupCalculatedSessionPrice,
+      } catch (err) {
+        if (err instanceof ConflictException) {
+          skippedSplitGroups.push({
+            groupId: grp.groupId,
+            groupCode: grp.groupCode,
+            groupName: grp.groupName,
+            reason: err.message,
           });
         } else {
-          entry.enrollmentIds.push(row.enrollmentId);
-          entry.studentIds.push(row.studentId);
+          throw err;
         }
       }
+    }
 
-      let preservedPriorRecordsCount = 0;
-      const now = new Date();
+    const monthsToRecalcSet = new Set<string>(txSummary.openMonthsToRecalc);
+    if (updatedSplitReceiptsCount > 0) {
+      monthsToRecalcSet.add(currentYearMonth);
+    }
+    const openMonthsToRecalc = Array.from(monthsToRecalcSet).sort();
 
-      for (const [groupId, payload] of byGroup) {
-        preservedPriorRecordsCount += await preservePriorPaidMonthsInTx(tx, {
-          groupId,
-          studentIds: payload.studentIds,
-          beforeYearMonth: currentYearMonth,
-          actorUserId: actor.id,
-          notes: 'تثبيت مستحق الشهر السابق تلقائياً قبل مزامنة أسعار المجموعات التاريخية',
-        });
-
-        await tx
-          .update(enrollments)
-          .set({
-            agreedMonthlyPrice: payload.monthlyPrice,
-            agreedSessionsCount: payload.sessionsCount,
-            agreedSessionPrice: payload.sessionPrice,
-            hasCustomPricing: false,
-            updatedAt: now,
-          })
-          .where(inArray(enrollments.id, payload.enrollmentIds));
-      }
-
-      const openMonthRows = await tx
-        .selectDistinct({ yearMonth: studentMonthlyRecords.yearMonth })
-        .from(studentMonthlyRecords)
-        .where(
-          and(
-            inArray(studentMonthlyRecords.groupId, Array.from(byGroup.keys())),
-            gte(studentMonthlyRecords.yearMonth, currentYearMonth),
-            eq(studentMonthlyRecords.isClosed, false),
-          ),
-        );
-
-      const monthSet = new Set<string>([currentYearMonth]);
-      for (const m of openMonthRows) {
-        if (m.yearMonth) monthSet.add(m.yearMonth);
-      }
-
-      return {
-        updatedGroupsCount: byGroup.size,
-        updatedEnrollmentsCount: rows.length,
-        preservedPriorRecordsCount,
-        openMonthsToRecalc: Array.from(monthSet).sort(),
-      };
-    });
-
-    for (const ym of txSummary.openMonthsToRecalc) {
+    for (const ym of openMonthsToRecalc) {
       await this.settlementService.recalculateMonth(ym);
     }
 
@@ -336,13 +420,34 @@ export class GroupPricingRepairService {
         updatedGroupsCount: txSummary.updatedGroupsCount,
         updatedEnrollmentsCount: txSummary.updatedEnrollmentsCount,
         preservedPriorRecordsCount: txSummary.preservedPriorRecordsCount,
-        recalculatedMonths: txSummary.openMonthsToRecalc,
+        updatedSplitGroupsCount,
+        updatedSplitReceiptsCount,
+        skippedSplitGroups,
+        recalculatedMonths: openMonthsToRecalc,
       },
     });
 
     this.logger.log(
-      `Historical group pricing sync complete: ${txSummary.updatedEnrollmentsCount} enrollments across ${txSummary.updatedGroupsCount} groups.`,
+      `Group pricing & split sync complete: ${txSummary.updatedEnrollmentsCount} enrollments (${txSummary.updatedGroupsCount} groups), ${updatedSplitReceiptsCount} receipt splits (${updatedSplitGroupsCount} groups), skipped ${skippedSplitGroups.length}.`,
     );
+
+    const summaryParts: string[] = [];
+    if (txSummary.updatedEnrollmentsCount > 0) {
+      summaryParts.push(
+        `مزامنة ${txSummary.updatedEnrollmentsCount} اشتراك في ${txSummary.updatedGroupsCount} مجموعة`,
+      );
+    }
+    if (updatedSplitReceiptsCount > 0) {
+      summaryParts.push(
+        `تصحيح تقسيمة ${updatedSplitReceiptsCount} إيصال في ${updatedSplitGroupsCount} مجموعة وتحديث حسابات المدرسين والسنتر`,
+      );
+    }
+    const baseMsg =
+      summaryParts.length > 0
+        ? `تمت ${summaryParts.join(' و')} بنجاح مع حفظ نسخة أمان (${backup.fileName}).`
+        : skippedSplitGroups.length > 0
+          ? `تم تخطي ${skippedSplitGroups.length} مجموعة بسبب صرف مستحقات المدرس بالفعل (راجع التفاصيل).`
+          : 'جميع الأسعار وتقسيمات الإيصالات متطابقة بالفعل.';
 
     return {
       alreadySynced: false,
@@ -351,8 +456,11 @@ export class GroupPricingRepairService {
       updatedGroupsCount: txSummary.updatedGroupsCount,
       updatedEnrollmentsCount: txSummary.updatedEnrollmentsCount,
       preservedPriorRecordsCount: txSummary.preservedPriorRecordsCount,
-      recalculatedMonths: txSummary.openMonthsToRecalc,
-      message: `تمت مزامنة ${txSummary.updatedEnrollmentsCount} اشتراك في ${txSummary.updatedGroupsCount} مجموعة بنجاح مع حفظ نسخة أمان (${backup.fileName}) وتثبيت جميع الشهور السابقة.`,
+      updatedSplitGroupsCount,
+      updatedSplitReceiptsCount,
+      skippedSplitGroups,
+      recalculatedMonths: openMonthsToRecalc,
+      message: baseMsg,
     };
   }
 }

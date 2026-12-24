@@ -33,7 +33,12 @@ import {
   StudentExcelImportOptionsDto,
   StudentExportQueryDto,
 } from './dto/student-excel.dto';
+import {
+  BulkUnenrolledActionDto,
+  UnenrolledStudentsScanQueryDto,
+} from './dto/unenrolled-students.dto';
 import { StudentsExcelService } from './students-excel.service';
+import { StudentsUnenrolledService } from './students-unenrolled.service';
 import { StudentsService } from './students.service';
 
 @Controller('students')
@@ -41,6 +46,7 @@ export class StudentsController {
   constructor(
     private readonly studentsService: StudentsService,
     private readonly studentsExcelService: StudentsExcelService,
+    private readonly studentsUnenrolledService: StudentsUnenrolledService,
   ) {}
 
   @Get()
@@ -100,6 +106,21 @@ export class StudentsController {
     );
     res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
     res.send(buffer);
+  }
+
+  @Get('unenrolled-scan')
+  @RequirePermissions(PERMISSIONS.STUDENTS_VIEW)
+  async scanUnenrolled(@Query() query: UnenrolledStudentsScanQueryDto) {
+    return this.studentsUnenrolledService.scan(query);
+  }
+
+  @Post('unenrolled-bulk-action')
+  @RequireAnyPermissions(PERMISSIONS.STUDENTS_UPDATE, PERMISSIONS.STUDENTS_ARCHIVE)
+  async bulkUnenrolledAction(
+    @Body() dto: BulkUnenrolledActionDto,
+    @CurrentUser() actor: AuthenticatedUser,
+  ) {
+    return this.studentsUnenrolledService.executeBulkAction(dto, actor);
   }
 
   @Get(':id/profile')

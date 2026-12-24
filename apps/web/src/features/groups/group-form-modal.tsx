@@ -97,6 +97,7 @@ export function GroupFormModal({ open, onOpenChange, group }: GroupFormModalProp
   const [priceEffectiveNextMonth, setPriceEffectiveNextMonth] = React.useState(false);
   const [applyPolicySplitToCurrentMonthPayments, setApplyPolicySplitToCurrentMonthPayments] =
     React.useState(false);
+  const [splitCheckboxTouched, setSplitCheckboxTouched] = React.useState(false);
 
   const { data: lookupsData } = useQuery<{
     teachers: Array<{ id: string; fullName: string; specialization?: string }>;
@@ -131,6 +132,7 @@ export function GroupFormModal({ open, onOpenChange, group }: GroupFormModalProp
       setApplyPriceToCustomEnrollments(false);
       setPriceEffectiveNextMonth(false);
       setApplyPolicySplitToCurrentMonthPayments(false);
+      setSplitCheckboxTouched(false);
       return;
     }
     const pol = group.financialPolicy;
@@ -160,6 +162,7 @@ export function GroupFormModal({ open, onOpenChange, group }: GroupFormModalProp
     setApplyPriceToCustomEnrollments(false);
     setPriceEffectiveNextMonth(false);
     setApplyPolicySplitToCurrentMonthPayments(false);
+    setSplitCheckboxTouched(false);
     setAssistantLinks(
       (group.assistants ?? []).map((a) => ({
         assistantId: a.assistantId,
@@ -418,7 +421,23 @@ export function GroupFormModal({ open, onOpenChange, group }: GroupFormModalProp
         <div className="rounded-xl border border-primary/20 bg-primary/5 px-3.5 py-2.5 text-xs text-muted-foreground">
           ملاحظة التنظيم: لا يتم إسناد قاعة تلقائياً عند إنشاء المجموعة؛ بعد الحفظ يتم تسكين المجموعة وتنظيم مواعيدها في القاعة المناسبة من شاشة <strong className="text-foreground">إدارة القاعات</strong>.
         </div>
-        <GroupFinancialPolicyFields values={policyForm} onChange={(patch) => setPolicyForm((prev) => ({ ...prev, ...patch }))} />
+        <GroupFinancialPolicyFields
+          values={policyForm}
+          onChange={(patch) => {
+            setPolicyForm((prev) => ({ ...prev, ...patch }));
+            if (
+              isEdit &&
+              !priceEffectiveNextMonth &&
+              !splitCheckboxTouched &&
+              (patch.revenueSplitMethod !== undefined ||
+                patch.teacherSharePerStudent !== undefined ||
+                patch.centerSharePerStudent !== undefined ||
+                patch.teacherPercentage !== undefined)
+            ) {
+              setApplyPolicySplitToCurrentMonthPayments(true);
+            }
+          }}
+        />
         {isPriceModifiedInEdit && (
           <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-primary/35 bg-primary/5 p-3 text-xs text-foreground">
             <input
@@ -452,7 +471,10 @@ export function GroupFormModal({ open, onOpenChange, group }: GroupFormModalProp
             <input
               type="checkbox"
               checked={applyPolicySplitToCurrentMonthPayments}
-              onChange={(e) => setApplyPolicySplitToCurrentMonthPayments(e.target.checked)}
+              onChange={(e) => {
+                setSplitCheckboxTouched(true);
+                setApplyPolicySplitToCurrentMonthPayments(e.target.checked);
+              }}
               className="mt-0.5 h-4 w-4 shrink-0"
             />
             <div className="space-y-0.5">

@@ -105,4 +105,66 @@ describe('GroupPricingRepairCard', () => {
       getSpy.mockRestore();
     }
   });
+
+  it('shows mismatched open-month receipt splits preview and triggers one-click sync even when enrollment prices match', async () => {
+    const getSpy = vi.spyOn(apiClient, 'get').mockResolvedValue({
+      data: {
+        currentYearMonth: '2026-12',
+        alreadySynced: false,
+        mismatchedGroupsCount: 0,
+        mismatchedEnrollmentsCount: 0,
+        priorOpenRecordsToFreezeCount: 0,
+        affectedGroups: [],
+        mismatchedSplitGroupsCount: 2,
+        mismatchedSplitReceiptsCount: 17,
+        affectedSplitGroups: [
+          {
+            groupId: 'grp-7106',
+            groupCode: 'GRP-7106',
+            groupName: 'مجموعه رابعه ابتدائى 1 رياضه على',
+            affectedReceiptsCount: 10,
+            policySummaryLabel: '130 ج.م مدرس / 70 ج.م سنتر',
+          },
+        ],
+      },
+    } as any);
+    const postSpy = vi.spyOn(apiClient, 'post').mockResolvedValue({
+      data: {
+        alreadySynced: false,
+        currentYearMonth: '2026-12',
+        backupFileName: 'backup-splits.sql.gz',
+        updatedGroupsCount: 0,
+        updatedEnrollmentsCount: 0,
+        preservedPriorRecordsCount: 0,
+        updatedSplitGroupsCount: 2,
+        updatedSplitReceiptsCount: 17,
+        skippedSplitGroups: [],
+        recalculatedMonths: ['2026-12'],
+        message: 'تمت تصحيح تقسيمة 17 إيصال في 2 مجموعة بنجاح',
+      },
+    } as any);
+
+    try {
+      const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      render(
+        <QueryClientProvider client={qc}>
+          <GroupPricingRepairCard />
+        </QueryClientProvider>,
+      );
+
+      expect(await screen.findByText(/17 إيصال/)).toBeInTheDocument();
+      expect(screen.getByText('مجموعه رابعه ابتدائى 1 رياضه على')).toBeInTheDocument();
+      expect(screen.getByText(/130 ج\.م مدرس \/ 70 ج\.م سنتر/)).toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole('button', { name: /مزامنة وتصحيح أسعار المجموعات الآن/ }));
+      fireEvent.click(await screen.findByRole('button', { name: 'تأكيد وتنفيذ التصحيح الآن' }));
+
+      await waitFor(() => {
+        expect(postSpy).toHaveBeenCalledWith('/settings/maintenance/group-pricing-sync/run');
+      });
+    } finally {
+      getSpy.mockRestore();
+      postSpy.mockRestore();
+    }
+  });
 });

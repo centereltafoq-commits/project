@@ -12,6 +12,7 @@ import {
   Trash2,
   Upload,
   UserCheck,
+  UserSearch,
   Users,
   UserX,
 } from 'lucide-react';
@@ -40,6 +41,7 @@ import { DeleteStudentModal } from './delete-student-modal';
 import { StudentFormModal } from './student-form-modal';
 import { StudentQuickViewModal } from './components/student-quick-view-modal';
 import { StudentQrPdfModal } from './components/student-qr-pdf-modal';
+import { UnenrolledStudentsScanModal } from './components/unenrolled-students-scan-modal';
 import {
   STUDENT_STATUS_META,
   STUDENT_STATUS_OPTIONS,
@@ -75,6 +77,7 @@ export function StudentsPage() {
   const [quickViewOpen, setQuickViewOpen] = React.useState(false);
   const [gradeLevelsModalOpen, setGradeLevelsModalOpen] = React.useState(false);
   const [qrPdfModalOpen, setQrPdfModalOpen] = React.useState(false);
+  const [unenrolledScanOpen, setUnenrolledScanOpen] = React.useState(false);
   const { options: dynamicGradeOptions } = useGradeLevels(false);
   const baseGradeOptions = dynamicGradeOptions;
 
@@ -325,6 +328,15 @@ export function StudentsPage() {
             <Button
               size="sm"
               variant="outline"
+              onClick={() => setUnenrolledScanOpen(true)}
+              className="h-9 gap-1.5 px-3 border-amber-500/45 text-amber-800 hover:bg-amber-500/10 dark:text-amber-300"
+            >
+              <UserSearch className="h-3.5 w-3.5" />
+              فحص سريع: طلاب بدون مجموعات
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
               onClick={() => setQrPdfModalOpen(true)}
               className="h-9 gap-1.5 px-3 border-primary/35 text-primary hover:bg-primary/5"
             >
@@ -519,6 +531,12 @@ export function StudentsPage() {
           initialGradeFilter={gradeFilter}
         />
       )}
+
+      <UnenrolledStudentsScanModal
+        open={unenrolledScanOpen}
+        onOpenChange={setUnenrolledScanOpen}
+        gradeOptions={gradeOptions}
+      />
 
       <ExcelImportModal
         open={importModalOpen}
