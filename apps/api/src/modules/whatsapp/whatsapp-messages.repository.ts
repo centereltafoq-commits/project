@@ -118,7 +118,14 @@ export class WhatsappMessagesRepository {
    * Atomically claims the next highest-priority ready message using FOR UPDATE SKIP LOCKED
    * so concurrent ticks or restarts never double-send the same row.
    */
-  async claimNextReadyMessage(now: Date): Promise<WhatsappMessageRow | null> {
+  async claimNextReadyMessage(
+    now: Date,
+    options?: { onlyCategory?: WhatsappMessageCategory },
+  ): Promise<WhatsappMessageRow | null> {
+    const categoryCondition = options?.onlyCategory
+      ? sql`AND category = ${options.onlyCategory}`
+      : sql``;
+
     const res = await this.db.execute<Record<string, unknown>>(sql`
       UPDATE whatsapp_messages
       SET status = 'PROCESSING',
@@ -128,6 +135,7 @@ export class WhatsappMessagesRepository {
         FROM whatsapp_messages
         WHERE status = 'QUEUED'
           AND next_attempt_at <= ${now.toISOString()}::timestamptz
+          ${categoryCondition}
         ORDER BY priority ASC, next_attempt_at ASC, created_at ASC
         LIMIT 1
         FOR UPDATE SKIP LOCKED

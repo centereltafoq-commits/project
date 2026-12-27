@@ -97,17 +97,29 @@ export function WhatsappConnectionPanel({ status, canManage }: WhatsappConnectio
     onError: (err) => notify(extractErrorMessage(err), 'error'),
   });
 
+  const activateEngineMutation = useMutation({
+    mutationFn: () =>
+      whatsappAutomationApi.updateSettings({ provider: 'BAILEYS', enabled: true }),
+    onSuccess: () => {
+      invalidate();
+      notify('تم تفعيل محرك الإرسال التلقائي — ستبدأ معالجة الرسائل في الطابور فوراً', 'success');
+    },
+    onError: (err) => notify(extractErrorMessage(err), 'error'),
+  });
+
   const testMutation = useMutation({
     mutationFn: () => whatsappAutomationApi.testSend(testPhone.trim()),
     onSuccess: () => {
       setTestPhone('');
       invalidate();
-      notify('تمت إضافة رسالة الاختبار بأولوية عالية (P1) إلى الطابور', 'success');
+      notify('تمت إضافة رسالة الاختبار بأولوية عالية (P1) — جاري الإرسال الفوري...', 'success');
     },
     onError: (err) => notify(extractErrorMessage(err), 'error'),
   });
 
   const state = status?.state ?? 'DISCONNECTED';
+  const engineInactiveWhileConnected =
+    state === 'CONNECTED' && (status?.provider !== 'BAILEYS' || !status?.enabled);
 
   return (
     <Card>
@@ -156,6 +168,31 @@ export function WhatsappConnectionPanel({ status, canManage }: WhatsappConnectio
         {(status?.pauseReason || status?.lastError) && (
           <div className="rounded-xl border border-rose-500/35 bg-rose-500/10 p-3 text-xs font-semibold text-rose-800 dark:text-rose-200">
             {status.pauseReason || status.lastError}
+          </div>
+        )}
+
+        {engineInactiveWhileConnected && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-xs font-semibold text-amber-900 dark:text-amber-200">
+            <div className="flex items-center gap-2">
+              <AlertTriangle className="h-4 w-4 shrink-0" />
+              <span>
+                الرقم متصل بنجاح، لكن محرك الإرسال التلقائي غير مفعّل بعد — لن يتم إرسال الرسائل في
+                الطابور حتى يتم تفعيله.
+              </span>
+            </div>
+            {canManage && (
+              <Button
+                type="button"
+                size="sm"
+                variant="primary"
+                isLoading={activateEngineMutation.isPending}
+                onClick={() => activateEngineMutation.mutate()}
+                className="h-8 gap-1.5 text-xs font-bold"
+              >
+                <PlayCircle className="h-3.5 w-3.5" />
+                تفعيل محرك الإرسال التلقائي الآن
+              </Button>
+            )}
           </div>
         )}
 

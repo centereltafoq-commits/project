@@ -2,14 +2,14 @@ import * as React from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router-dom';
 import { Ban, ListOrdered, MessageCircle, Send, ShieldCheck, Smartphone } from 'lucide-react';
-import { PaginatedResult, PERMISSIONS, StudentStatus } from '@edu-center/shared';
+import { PERMISSIONS, StudentStatus } from '@edu-center/shared';
 import { Badge, Button, PageHeader, useToast } from '@/design-system';
 import { useAuth } from '@/features/auth/auth-context';
 import { useGradeLevels } from '@/features/grade-levels/use-grade-levels';
 import { GroupRow } from '@/features/groups/groups.types';
 import { useCenterSettings } from '@/features/settings/center-settings-context';
 import { StudentRow } from '@/features/students/students.types';
-import { apiClient, extractErrorMessage } from '@/lib/api-client';
+import { extractErrorMessage } from '@/lib/api-client';
 import {
   WhatsappLaunchMode,
   WhatsappTemplateVariables,
@@ -30,6 +30,7 @@ import { WhatsappAntiBanSettingsCard } from './components/whatsapp-anti-ban-sett
 import { WhatsappQueuePanel } from './components/whatsapp-queue-panel';
 import { WhatsappOptOutsPanel } from './components/whatsapp-opt-outs-panel';
 import { whatsappAutomationApi, whatsappTemplatesApi } from './whatsapp.api';
+import { fetchAllPaginated } from './whatsapp-fetch.util';
 import {
   WhatsappConnectionStatus,
   WhatsappMessageMode,
@@ -235,7 +236,7 @@ export function WhatsappPage() {
     onError: (err) => notify(extractErrorMessage(err), 'error'),
   });
 
-  // 2. Single target student lookup list
+  // 2. Single target student lookup list (fetches all pages across all statuses, active first)
   const { data: allStudents = EMPTY_STUDENTS, isLoading: isLoadingStudents } = useQuery<
     StudentRow[]
   >({
@@ -243,10 +244,13 @@ export function WhatsappPage() {
     enabled:
       targetMode === 'single' || Boolean(initialStudentIdParam) || channelView === 'parent-app',
     queryFn: async () => {
-      const res = await apiClient.get<PaginatedResult<StudentRow>>('/students', {
-        params: { page: 1, limit: 100, status: StudentStatus.ACTIVE },
+      const items = await fetchAllPaginated<StudentRow>('/students');
+      if (items.length === 0) return EMPTY_STUDENTS;
+      return [...items].sort((a, b) => {
+        const aRank = a.status === StudentStatus.ACTIVE ? 0 : 1;
+        const bRank = b.status === StudentStatus.ACTIVE ? 0 : 1;
+        return aRank - bRank;
       });
-      return res.data.data ?? EMPTY_STUDENTS;
     },
   });
 
@@ -267,16 +271,14 @@ export function WhatsappPage() {
     }
   }, [allStudents, initialStudentIdParam, initialPhoneParam]);
 
-  // 3. Groups list
+  // 3. Groups list (fetches all active groups without 100-item truncation)
   const { data: groups = EMPTY_GROUPS, isLoading: isLoadingGroups } = useQuery<GroupRow[]>({
     queryKey: ['whatsapp-groups-list'],
     enabled:
       targetMode === 'group' || Boolean(initialGroupIdParam) || channelView === 'parent-app',
     queryFn: async () => {
-      const res = await apiClient.get<PaginatedResult<GroupRow>>('/groups', {
-        params: { page: 1, limit: 100, isActive: 'true' },
-      });
-      return res.data.data ?? EMPTY_GROUPS;
+      const items = await fetchAllPaginated<GroupRow>('/groups', { isActive: 'true' });
+      return items.length > 0 ? items : EMPTY_GROUPS;
     },
   });
 
@@ -300,22 +302,18 @@ export function WhatsappPage() {
     [groups, selectedGroupId],
   );
 
-  // 4. Group students list
+  // 4. Group students list (fetches all pages so large groups are never truncated at 100)
   const { data: groupStudents = EMPTY_STUDENTS, isLoading: isLoadingGroupStudents } = useQuery<
     StudentRow[]
   >({
     queryKey: ['whatsapp-group-students', selectedGroupId],
     enabled: targetMode === 'group' && Boolean(selectedGroupId),
     queryFn: async () => {
-      const res = await apiClient.get<PaginatedResult<StudentRow>>('/students', {
-        params: {
-          page: 1,
-          limit: 100,
-          groupId: selectedGroupId,
-          status: StudentStatus.ACTIVE,
-        },
+      const items = await fetchAllPaginated<StudentRow>('/students', {
+        groupId: selectedGroupId,
+        status: StudentStatus.ACTIVE,
       });
-      return res.data.data ?? EMPTY_STUDENTS;
+      return items.length > 0 ? items : EMPTY_STUDENTS;
     },
   });
 
@@ -350,11 +348,15 @@ export function WhatsappPage() {
 
   const handleSelectSingleStudent = (studentId: string) => {
     setSelectedSingleStudentId(studentId);
-    if (!studentId) return;
+    if (!studentId) {
+      setSingleRecipientName('');
+      setSinglePhone('');
+      return;
+    }
     const st = allStudents.find((s) => s.id === studentId);
     if (!st) return;
     setSingleRecipientName(st.fullName);
-    setSinglePhone(st.guardianPhone || st.phone || '');
+    setSinglePhone(st.guardianPhone?.trim() || st.phone?.trim() || '');
   };
 
   const handleChangeGradeFilter = (nextGrade: string) => {
@@ -648,7 +650,11 @@ export function WhatsappPage() {
           />
         </div>
       ) : channelView === 'queue' ? (
-        <WhatsappQueuePanel canManage={canManageWhatsapp} canSend={canSendWhatsapp} />
+        <WhatsappQueuePanel
+          canManage={canManageWhatsapp}
+          canSend={canSendWhatsapp}
+          connectionStatus={waConnection ?? undefined}
+        />
       ) : channelView === 'opt-outs' ? (
         <WhatsappOptOutsPanel canManage={canManageWhatsapp} />
       ) : channelView === 'parent-app' ? (
@@ -668,6 +674,14 @@ export function WhatsappPage() {
             singleRecipientName={singleRecipientName}
             onChangeSingleRecipientName={setSingleRecipientName}
             onSendSingle={handleSendSingle}
+            connectedPhone={waConnection?.connectedPhone ?? null}
+            canAutoSend={Boolean(
+              canSendWhatsapp &&
+                waConnection?.provider === 'BAILEYS' &&
+                waConnection?.enabled,
+            )}
+            onAutoSendSingle={() => enqueueSingleMutation.mutate()}
+            isAutoSendingSingle={enqueueSingleMutation.isPending}
             gradeFilter={gradeFilter}
             onChangeGradeFilter={handleChangeGradeFilter}
             gradeOptions={mergedGradeOptions}

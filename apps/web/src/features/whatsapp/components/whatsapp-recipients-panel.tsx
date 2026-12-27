@@ -1,5 +1,6 @@
 import * as React from 'react';
 import {
+  AlertTriangle,
   CheckCircle2,
   CheckSquare,
   Loader2,
@@ -11,6 +12,7 @@ import {
   User,
   Users,
 } from 'lucide-react';
+import { StudentStatus } from '@edu-center/shared';
 import { Badge, Button, Card, CardContent, CardHeader, CardTitle, Input, Select } from '@/design-system';
 import { GroupRow } from '@/features/groups/groups.types';
 import { StudentRow } from '@/features/students/students.types';
@@ -40,6 +42,10 @@ interface WhatsappRecipientsPanelProps {
   singleRecipientName: string;
   onChangeSingleRecipientName: (value: string) => void;
   onSendSingle: () => void;
+  connectedPhone?: string | null;
+  canAutoSend?: boolean;
+  onAutoSendSingle?: () => void;
+  isAutoSendingSingle?: boolean;
   // Group target props
   gradeFilter: string;
   onChangeGradeFilter: (grade: string) => void;
@@ -82,6 +88,10 @@ export function WhatsappRecipientsPanel({
   singleRecipientName,
   onChangeSingleRecipientName,
   onSendSingle,
+  connectedPhone,
+  canAutoSend = false,
+  onAutoSendSingle,
+  isAutoSendingSingle = false,
   gradeFilter,
   onChangeGradeFilter,
   gradeOptions,
@@ -108,11 +118,19 @@ export function WhatsappRecipientsPanel({
 
   const studentOptions = React.useMemo(
     () =>
-      allStudents.map((s) => ({
-        value: s.id,
-        label: `${s.fullName} (${s.studentCode})`,
-        sublabel: `${s.gradeLevel}${s.guardianPhone ? ` • ولي الأمر: ${s.guardianPhone}` : s.phone ? ` • هاتف: ${s.phone}` : ''}`,
-      })),
+      allStudents.map((s) => {
+        const statusTag =
+          s.status === StudentStatus.SUSPENDED
+            ? ' • موقوف'
+            : s.status === StudentStatus.ARCHIVED
+              ? ' • مؤرشف'
+              : '';
+        return {
+          value: s.id,
+          label: `${s.fullName} (${s.studentCode})`,
+          sublabel: `${s.gradeLevel}${s.guardianPhone ? ` • ولي الأمر: ${s.guardianPhone}` : s.phone ? ` • هاتف الطالب: ${s.phone}` : ' • بدون رقم'}${statusTag}`,
+        };
+      }),
     [allStudents],
   );
 
@@ -125,6 +143,28 @@ export function WhatsappRecipientsPanel({
     () => normalizeWhatsAppPhone(singlePhone),
     [singlePhone],
   );
+
+  const connectedPhoneMeta = React.useMemo(
+    () => normalizeWhatsAppPhone(connectedPhone),
+    [connectedPhone],
+  );
+
+  const isSameAsConnectedPhone =
+    singlePhoneMeta.valid &&
+    connectedPhoneMeta.valid &&
+    singlePhoneMeta.normalized === connectedPhoneMeta.normalized;
+
+  const singlePhoneSourceLabel = React.useMemo(() => {
+    if (!selectedSingleStudent || !singlePhone.trim()) return null;
+    const trimmed = singlePhone.trim();
+    if (selectedSingleStudent.guardianPhone?.trim() === trimmed) {
+      return { text: 'رقم ولي الأمر', variant: 'info' as const };
+    }
+    if (selectedSingleStudent.phone?.trim() === trimmed) {
+      return { text: 'رقم الطالب', variant: 'warning' as const };
+    }
+    return null;
+  }, [selectedSingleStudent, singlePhone]);
 
   const groupOptions = React.useMemo(
     () =>
@@ -252,15 +292,22 @@ export function WhatsappRecipientsPanel({
             )}
 
             <div className="space-y-1.5">
-              <div className="flex items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <label className="text-xs font-semibold text-foreground">
                   رقم الواتساب المستهدف
                 </label>
-                {singlePhone.trim() && (
-                  <Badge variant={singlePhoneMeta.valid ? 'success' : 'danger'} className="font-mono text-[10px]">
-                    {singlePhoneMeta.valid ? singlePhoneMeta.display : 'رقم غير صالح'}
-                  </Badge>
-                )}
+                <div className="flex items-center gap-1.5">
+                  {singlePhoneSourceLabel && (
+                    <Badge variant={singlePhoneSourceLabel.variant} className="text-[10px]">
+                      {singlePhoneSourceLabel.text}
+                    </Badge>
+                  )}
+                  {singlePhone.trim() && (
+                    <Badge variant={singlePhoneMeta.valid ? 'success' : 'danger'} className="font-mono text-[10px]">
+                      {singlePhoneMeta.valid ? singlePhoneMeta.display : 'رقم غير صالح'}
+                    </Badge>
+                  )}
+                </div>
               </div>
               <Input
                 dir="ltr"
@@ -270,6 +317,16 @@ export function WhatsappRecipientsPanel({
               />
             </div>
 
+            {isSameAsConnectedPhone && (
+              <div className="flex items-start gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 p-2.5 text-xs font-semibold text-amber-800 dark:text-amber-300">
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                <span>
+                  تنبيه: الرقم المستهدف ({singlePhoneMeta.display}) مطابق لرقم واتساب السنتر المربوط
+                  على النظام — الرسالة ستصل إلى رقمك أنت وليس لولي الأمر.
+                </span>
+              </div>
+            )}
+
             <Input
               label="اسم المستلم للمعاينة والمتغيرات (اختياري)"
               value={singleRecipientName}
@@ -277,16 +334,38 @@ export function WhatsappRecipientsPanel({
               placeholder="مثال: أحمد محمد"
             />
 
-            <Button
-              type="button"
-              size="lg"
-              onClick={onSendSingle}
-              disabled={!singlePhoneMeta.valid || !hasMessageContent}
-              className="w-full gap-2 bg-emerald-600 text-white hover:bg-emerald-700 font-black"
-            >
-              <Send className="h-4 w-4" />
-              <span>فتح واتساب وإرسال الرسالة الآن</span>
-            </Button>
+            <div className="space-y-2">
+              {canAutoSend && onAutoSendSingle && (
+                <Button
+                  type="button"
+                  size="lg"
+                  variant="success"
+                  onClick={onAutoSendSingle}
+                  isLoading={isAutoSendingSingle}
+                  disabled={!singlePhoneMeta.valid || !hasMessageContent}
+                  className="w-full gap-2 font-black"
+                >
+                  <Send className="h-4 w-4" />
+                  <span>إرسال تلقائي مباشر (بدون فتح واتساب)</span>
+                </Button>
+              )}
+
+              <Button
+                type="button"
+                size="lg"
+                variant={canAutoSend ? 'outline' : 'primary'}
+                onClick={onSendSingle}
+                disabled={!singlePhoneMeta.valid || !hasMessageContent}
+                className={
+                  canAutoSend
+                    ? 'w-full gap-2 font-bold'
+                    : 'w-full gap-2 bg-emerald-600 text-white hover:bg-emerald-700 font-black'
+                }
+              >
+                <Send className="h-4 w-4" />
+                <span>فتح واتساب وإرسال الرسالة الآن</span>
+              </Button>
+            </div>
           </div>
         ) : (
           <div className="space-y-3.5">

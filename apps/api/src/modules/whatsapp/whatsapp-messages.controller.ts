@@ -23,12 +23,14 @@ import {
 } from './dto/whatsapp-automation.dto';
 import { WhatsappMessagesRepository } from './whatsapp-messages.repository';
 import { WhatsappQueueService } from './whatsapp-queue.service';
+import { WhatsappQueueWorker } from './whatsapp-queue.worker';
 
 @Controller('whatsapp/messages')
 export class WhatsappMessagesController {
   constructor(
     private readonly messagesRepo: WhatsappMessagesRepository,
     private readonly queueService: WhatsappQueueService,
+    private readonly queueWorker: WhatsappQueueWorker,
   ) {}
 
   @Get()
@@ -67,7 +69,9 @@ export class WhatsappMessagesController {
     @Body() dto: EnqueueSingleWhatsappDto,
     @CurrentUser() actor: AuthenticatedUser,
   ) {
-    return this.queueService.enqueueSingle(dto, actor);
+    const res = await this.queueService.enqueueSingle(dto, actor);
+    this.queueWorker.triggerImmediateCycle();
+    return res;
   }
 
   @Post('enqueue-batch')
@@ -76,7 +80,11 @@ export class WhatsappMessagesController {
     @Body() dto: EnqueueBatchWhatsappDto,
     @CurrentUser() actor: AuthenticatedUser,
   ) {
-    return this.queueService.enqueueBatch(dto, actor);
+    const res = await this.queueService.enqueueBatch(dto, actor);
+    if (res.queuedCount > 0) {
+      this.queueWorker.triggerImmediateCycle();
+    }
+    return res;
   }
 
   @Post('enqueue-overdue')
@@ -132,6 +140,7 @@ export class WhatsappMessagesController {
     if (!updated) {
       throw new NotFoundException('لا يمكن إعادة محاولة هذه الرسالة (قد تكون مُرسلة أو قيد الانتظار)');
     }
+    this.queueWorker.triggerImmediateCycle();
     return updated;
   }
 

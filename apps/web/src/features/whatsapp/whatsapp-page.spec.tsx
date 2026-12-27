@@ -272,4 +272,86 @@ describe('WhatsappPage (templates, one-time unsaved messages, single & group sen
       ).toBeInTheDocument();
     });
   });
+
+  it('loads all pages of students without 100-item truncation and warns when target matches connected phone', async () => {
+    const page2Student = {
+      id: 'stu-101',
+      studentCode: 'STU-2026-1101',
+      fullName: 'مريم خالد',
+      phone: '01203084080',
+      guardianPhone: '01203084080',
+      gradeLevel: 'الثاني الثانوي',
+      registrationDate: '2026-10-03',
+      status: StudentStatus.SUSPENDED,
+      notes: null,
+      createdAt: '2026-10-03T10:00:00.000Z',
+    };
+
+    apiGetMock.mockImplementation(async (url: string, config?: any) => {
+      if (url === '/whatsapp/templates') {
+        return { data: MOCK_TEMPLATES } as any;
+      }
+      if (url === '/whatsapp/connection/status') {
+        return {
+          data: {
+            provider: 'BAILEYS',
+            state: 'CONNECTED',
+            qr: null,
+            connectedPhone: '201203084080',
+            lastError: null,
+            isPaused: false,
+            pauseReason: null,
+            enabled: true,
+            effectiveDailyLimit: 20,
+            effectiveHourlyLimit: 5,
+            warmupStageDays: 1,
+            sentToday: 0,
+            sentThisHour: 0,
+            queuedCount: 0,
+            withinAllowedWindow: true,
+            nextWindowStart: null,
+          },
+        } as any;
+      }
+      if (url === '/students') {
+        const reqPage = config?.params?.page ?? 1;
+        return {
+          data: {
+            data: reqPage === 1 ? MOCK_STUDENTS : [page2Student],
+            meta: { page: reqPage, limit: 100, totalItems: 3, totalPages: 2 },
+          },
+        } as any;
+      }
+      if (url === '/groups') {
+        return {
+          data: {
+            data: [MOCK_GROUP],
+            meta: { page: 1, limit: 100, totalItems: 1, totalPages: 1 },
+          },
+        } as any;
+      }
+      throw new Error(`Unexpected GET ${url}`);
+    });
+
+    renderWhatsappPage();
+
+    const studentCombobox = await screen.findByRole('combobox', {
+      name: /اختيار طالب مسجل/i,
+    });
+    await waitFor(() => {
+      expect(apiGetMock).toHaveBeenCalledWith(
+        '/students',
+        expect.objectContaining({ params: expect.objectContaining({ page: 2, limit: 100 }) }),
+      );
+    });
+
+    fireEvent.click(studentCombobox);
+    fireEvent.click(await screen.findByText('مريم خالد (STU-2026-1101)'));
+
+    await waitFor(() => {
+      expect(
+        screen.getByText(/الرقم المستهدف \(\+201203084080\) مطابق لرقم واتساب السنتر/i),
+      ).toBeInTheDocument();
+    });
+  });
 });

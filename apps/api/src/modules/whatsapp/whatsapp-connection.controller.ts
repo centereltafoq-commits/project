@@ -11,6 +11,7 @@ import { BaileysWorkerHostService } from './providers/baileys-worker-host.servic
 import { WhatsappAntiBanService } from './whatsapp-antiban.service';
 import { WhatsappMessagesRepository } from './whatsapp-messages.repository';
 import { WhatsappQueueService } from './whatsapp-queue.service';
+import { WhatsappQueueWorker } from './whatsapp-queue.worker';
 import { WhatsappSettingsService } from './whatsapp-settings.service';
 import { WhatsappConnectionStatusSnapshot } from './whatsapp.types';
 
@@ -22,6 +23,7 @@ export class WhatsappConnectionController {
     private readonly messagesRepo: WhatsappMessagesRepository,
     private readonly antiBanService: WhatsappAntiBanService,
     private readonly queueService: WhatsappQueueService,
+    private readonly queueWorker: WhatsappQueueWorker,
     private readonly auditLogsService: AuditLogsService,
   ) {}
 
@@ -70,7 +72,7 @@ export class WhatsappConnectionController {
   @Post('connect')
   @RequireAnyPermissions(PERMISSIONS.WHATSAPP_MANAGE, PERMISSIONS.SETTINGS_MANAGE)
   async connect(@CurrentUser() actor: AuthenticatedUser) {
-    await this.settingsService.setPaused(false, null, actor);
+    await this.settingsService.activateBaileysProvider(actor);
     await this.baileysHost.connect();
     await this.auditLogsService.record({
       actorUserId: actor.id,
@@ -130,6 +132,7 @@ export class WhatsappConnectionController {
   @RequirePermissions(PERMISSIONS.WHATSAPP_MANAGE)
   async resume(@CurrentUser() actor: AuthenticatedUser) {
     await this.settingsService.setPaused(false, null, actor);
+    this.queueWorker.triggerImmediateCycle();
     await this.auditLogsService.record({
       actorUserId: actor.id,
       actorName: actor.fullName,
@@ -146,7 +149,14 @@ export class WhatsappConnectionController {
     const body =
       dto.message?.trim() ||
       'رسالة اختبار من نظام إدارة السنتر — تم ربط الإرسال التلقائي لواتساب بنجاح ✅';
-    return this.queueService.enqueueSingle(
+    const settings = await this.settingsService.getSettings();
+    if (
+      this.baileysHost.getRuntimeSnapshot().state === 'CONNECTED' &&
+      (settings.provider !== 'BAILEYS' || !settings.enabled)
+    ) {
+      await this.settingsService.activateBaileysProvider(actor);
+    }
+    const result = await this.queueService.enqueueSingle(
       {
         phone: dto.phone,
         recipientName: 'اختبار الإدارة',
@@ -156,5 +166,7 @@ export class WhatsappConnectionController {
       },
       actor,
     );
+    this.queueWorker.triggerImmediateCycle();
+    return result;
   }
 }

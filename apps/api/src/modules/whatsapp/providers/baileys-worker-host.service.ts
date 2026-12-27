@@ -3,7 +3,7 @@ import * as crypto from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
 import * as readline from 'readline';
-import { Inject, Injectable, Logger, OnModuleDestroy, Optional } from '@nestjs/common';
+import { Inject, Injectable, Logger, OnModuleDestroy, OnModuleInit, Optional } from '@nestjs/common';
 import { WhatsappMessagesRepository } from '../whatsapp-messages.repository';
 import { WhatsappSettingsService } from '../whatsapp-settings.service';
 import {
@@ -38,7 +38,7 @@ export interface BaileysWorkerHostOptions {
 }
 
 @Injectable()
-export class BaileysWorkerHostService implements OnModuleDestroy {
+export class BaileysWorkerHostService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(BaileysWorkerHostService.name);
   private child: ChildProcess | null = null;
   private rl: readline.Interface | null = null;
@@ -70,6 +70,33 @@ export class BaileysWorkerHostService implements OnModuleDestroy {
       connectedPhone: this.connectedPhone,
       lastError: this.lastError,
     };
+  }
+
+  private getAuthDir(): string {
+    const storageRoot = process.env.STORAGE_ROOT_DIR || process.cwd();
+    return path.resolve(storageRoot, 'storage', 'whatsapp', 'auth');
+  }
+
+  onModuleInit(): void {
+    void this.tryAutoReconnectOnStartup();
+  }
+
+  async tryAutoReconnectOnStartup(): Promise<void> {
+    try {
+      const credsFile = path.join(this.getAuthDir(), 'creds.json');
+      if (!fs.existsSync(credsFile)) return;
+      if (typeof this.settingsService.getSettings !== 'function') return;
+
+      const settings = await this.settingsService.getSettings();
+      if (settings.provider !== 'BAILEYS' || !settings.enabled || settings.isPaused) {
+        return;
+      }
+
+      this.logger.log('Saved WhatsApp session found; auto-reconnecting Baileys sidecar...');
+      await this.connect();
+    } catch (err: any) {
+      this.logger.warn(`WhatsApp auto-reconnect on startup skipped: ${err?.message ?? err}`);
+    }
   }
 
   private resolveSidecarPath(): string | null {
@@ -112,8 +139,7 @@ export class BaileysWorkerHostService implements OnModuleDestroy {
       throw new Error('ملف محرك واتساب (baileys-sidecar.mjs) غير موجود');
     }
 
-    const storageRoot = process.env.STORAGE_ROOT_DIR || process.cwd();
-    const authDir = path.resolve(storageRoot, 'storage', 'whatsapp', 'auth');
+    const authDir = this.getAuthDir();
 
     const child = this.spawnFn(process.execPath, [sidecarPath], {
       stdio: ['pipe', 'pipe', 'pipe'],
@@ -304,8 +330,7 @@ export class BaileysWorkerHostService implements OnModuleDestroy {
     if (this.child) {
       await this.sendCommand('logout', undefined, 15_000).catch(() => undefined);
     } else {
-      const storageRoot = process.env.STORAGE_ROOT_DIR || process.cwd();
-      const authDir = path.resolve(storageRoot, 'storage', 'whatsapp', 'auth');
+      const authDir = this.getAuthDir();
       await fs.promises.rm(authDir, { recursive: true, force: true }).catch(() => undefined);
     }
     this.state = 'DISCONNECTED';

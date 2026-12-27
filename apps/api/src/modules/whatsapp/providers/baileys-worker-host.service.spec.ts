@@ -1,3 +1,6 @@
+import * as fs from 'fs';
+import * as os from 'os';
+import * as path from 'path';
 import { EventEmitter } from 'events';
 import { PassThrough } from 'stream';
 import { describe, expect, it, vi } from 'vitest';
@@ -79,5 +82,47 @@ describe('BaileysWorkerHostService', () => {
     expect(settingsService.setPaused).toHaveBeenCalledWith(true, 'loggedOut');
 
     await host.onModuleDestroy();
+  });
+
+  it('auto-reconnects on startup when saved creds.json exists and BAILEYS is enabled', async () => {
+    const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'wa-autoreconnect-'));
+    const prevStorageRoot = process.env.STORAGE_ROOT_DIR;
+    process.env.STORAGE_ROOT_DIR = tmpRoot;
+
+    try {
+      const authDir = path.join(tmpRoot, 'storage', 'whatsapp', 'auth');
+      fs.mkdirSync(authDir, { recursive: true });
+      fs.writeFileSync(path.join(authDir, 'creds.json'), '{}', 'utf8');
+
+      const fakeChild = createFakeChild();
+      fakeChild.stdin.on('data', (chunk: Buffer) => {
+        const parsed = JSON.parse(chunk.toString('utf8').trim());
+        fakeChild.stdout.write(`${JSON.stringify({ reqId: parsed.reqId, ok: true })}\n`);
+      });
+
+      const spawnFn = vi.fn().mockReturnValue(fakeChild);
+      const settingsService = {
+        getSettings: vi.fn().mockResolvedValue({
+          provider: 'BAILEYS',
+          enabled: true,
+          isPaused: false,
+        }),
+      };
+
+      const host = new BaileysWorkerHostService(
+        settingsService as never,
+        {} as never,
+        { spawnFn, sidecarPath: '/fake/baileys-sidecar.mjs' },
+      );
+
+      await host.tryAutoReconnectOnStartup();
+      expect(spawnFn).toHaveBeenCalledTimes(1);
+
+      await host.onModuleDestroy();
+    } finally {
+      if (prevStorageRoot === undefined) delete process.env.STORAGE_ROOT_DIR;
+      else process.env.STORAGE_ROOT_DIR = prevStorageRoot;
+      fs.rmSync(tmpRoot, { recursive: true, force: true });
+    }
   });
 });

@@ -166,12 +166,30 @@ export class WhatsappSettingsService {
     return normalized;
   }
 
-  async markConnectedPhone(phone: string): Promise<void> {
-    const current = await this.getSettings();
-    const isNewPhone = !current.connectedPhone || current.connectedPhone !== phone;
+  async activateBaileysProvider(actor?: AuthenticatedUser): Promise<void> {
+    await this.getSettings();
     await this.db
       .update(whatsappSettings)
       .set({
+        provider: 'BAILEYS',
+        enabled: true,
+        isPaused: false,
+        pauseReason: null,
+        consecutiveFailures: 0,
+        updatedAt: new Date(),
+        updatedBy: actor?.id ?? null,
+      })
+      .where(eq(whatsappSettings.id, DEFAULT_ROW_ID));
+  }
+
+  async markConnectedPhone(phone: string): Promise<void> {
+    const current = await this.getSettings();
+    const isNewPhone = !current.connectedPhone || current.connectedPhone !== phone;
+    const shouldAutoActivate = current.provider !== 'BAILEYS';
+    await this.db
+      .update(whatsappSettings)
+      .set({
+        ...(shouldAutoActivate ? { provider: 'BAILEYS', enabled: true } : {}),
         connectedPhone: phone,
         connectedFirstAt:
           current.connectedFirstAt && !isNewPhone ? current.connectedFirstAt : new Date(),

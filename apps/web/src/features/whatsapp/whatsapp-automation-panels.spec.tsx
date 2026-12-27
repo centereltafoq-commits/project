@@ -6,6 +6,7 @@ import { ToastProvider } from '@/design-system';
 import { WhatsappConnectionPanel } from './components/whatsapp-connection-panel';
 import { WhatsappAntiBanSettingsCard } from './components/whatsapp-anti-ban-settings-card';
 import { WhatsappOptOutsPanel } from './components/whatsapp-opt-outs-panel';
+import { WhatsappQueuePanel } from './components/whatsapp-queue-panel';
 import { apiClient } from '@/lib/api-client';
 
 vi.mock('qrcode', () => ({
@@ -129,5 +130,53 @@ describe('WhatsApp automation UI panels', () => {
       expect(screen.getByText('+201055555555')).toBeInTheDocument();
     });
     expect(screen.getByText(/طلب ولي الأمر/i)).toBeInTheDocument();
+  });
+
+  it('shows activation warning on connection and queue panels when QR is connected but engine is disabled', async () => {
+    vi.mocked(apiClient.get).mockResolvedValueOnce({
+      data: {
+        data: [],
+        meta: { page: 1, limit: 25, totalItems: 0, totalPages: 1, hasNextPage: false, hasPrevPage: false },
+      },
+    } as never);
+
+    const disabledConnectedStatus = {
+      provider: 'MANUAL_WEB' as const,
+      state: 'CONNECTED' as const,
+      qr: null,
+      connectedPhone: '201203084080',
+      lastError: null,
+      isPaused: false,
+      pauseReason: null,
+      enabled: false,
+      effectiveDailyLimit: 20,
+      effectiveHourlyLimit: 5,
+      warmupStageDays: 1,
+      sentToday: 0,
+      sentThisHour: 0,
+      queuedCount: 1,
+      withinAllowedWindow: true,
+      nextWindowStart: null,
+    };
+
+    wrap(
+      <div>
+        <WhatsappConnectionPanel canManage status={disabledConnectedStatus} />
+        <WhatsappQueuePanel canManage canSend connectionStatus={disabledConnectedStatus} />
+      </div>,
+    );
+
+    expect(
+      screen.getByText(/الرقم متصل بنجاح، لكن محرك الإرسال التلقائي غير مفعّل بعد/i),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/محرك الإرسال التلقائي غير مفعّل حالياً/i),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: /تفعيل محرك الإرسال التلقائي الآن/i }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: /تفعيل الإرسال التلقائي الآن/i }),
+    ).toBeInTheDocument();
   });
 });

@@ -1,6 +1,6 @@
 import * as React from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { RotateCcw, Send, XCircle } from 'lucide-react';
+import { AlertTriangle, PlayCircle, RotateCcw, Send, XCircle } from 'lucide-react';
 import { DEFAULT_PAGE_SIZE, PaginatedResult } from '@edu-center/shared';
 import {
   Badge,
@@ -21,6 +21,7 @@ import { whatsappAutomationApi } from '../whatsapp.api';
 import {
   WHATSAPP_MESSAGE_CATEGORY_LABELS,
   WHATSAPP_MESSAGE_STATUS_LABELS,
+  WhatsappConnectionStatus,
   WhatsappMessageCategory,
   WhatsappMessageRow,
   WhatsappMessageStatus,
@@ -43,9 +44,14 @@ const STATUS_BADGE_VARIANT: Record<
 interface WhatsappQueuePanelProps {
   canManage: boolean;
   canSend: boolean;
+  connectionStatus?: WhatsappConnectionStatus;
 }
 
-export function WhatsappQueuePanel({ canManage, canSend }: WhatsappQueuePanelProps) {
+export function WhatsappQueuePanel({
+  canManage,
+  canSend,
+  connectionStatus,
+}: WhatsappQueuePanelProps) {
   const { notify } = useToast();
   const queryClient = useQueryClient();
   const [page, setPage] = React.useState(1);
@@ -85,6 +91,79 @@ export function WhatsappQueuePanel({ canManage, canSend }: WhatsappQueuePanelPro
     },
     onError: (err) => notify(extractErrorMessage(err), 'error'),
   });
+
+  const activateEngineMutation = useMutation({
+    mutationFn: () =>
+      whatsappAutomationApi.updateSettings({ provider: 'BAILEYS', enabled: true }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['whatsapp-settings'] });
+      queryClient.invalidateQueries({ queryKey: ['whatsapp-connection-status'] });
+      queryClient.invalidateQueries({ queryKey: ['whatsapp-messages'] });
+      notify('تم تفعيل محرك الإرسال التلقائي — سيبدأ الإرسال الآن', 'success');
+    },
+    onError: (err) => notify(extractErrorMessage(err), 'error'),
+  });
+
+  const resumeQueueMutation = useMutation({
+    mutationFn: whatsappAutomationApi.resume,
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['whatsapp-connection-status'] });
+      queryClient.invalidateQueries({ queryKey: ['whatsapp-messages'] });
+      notify('تم استئناف طابور الإرسال بنجاح', 'success');
+    },
+    onError: (err) => notify(extractErrorMessage(err), 'error'),
+  });
+
+  const queueBlocker = React.useMemo(() => {
+    if (!connectionStatus) return null;
+    if (connectionStatus.provider !== 'BAILEYS' || !connectionStatus.enabled) {
+      return {
+        kind: 'disabled' as const,
+        tone: 'amber' as const,
+        message:
+          'محرك الإرسال التلقائي غير مفعّل حالياً (أو وضع التشغيل ما زال يدوياً) — ستبقى الرسائل في حالة "بالانتظار" حتى يتم تفعيل المحرك.',
+      };
+    }
+    if (connectionStatus.isPaused) {
+      return {
+        kind: 'paused' as const,
+        tone: 'rose' as const,
+        message:
+          connectionStatus.pauseReason ||
+          'طابور الإرسال متوقف مؤقتاً — اضغط "استئناف الإرسال" لمتابعة المعالجة.',
+      };
+    }
+    if (connectionStatus.state !== 'CONNECTED') {
+      return {
+        kind: 'disconnected' as const,
+        tone: 'amber' as const,
+        message:
+          'واتساب غير متصل حالياً — اذهب إلى تبويب "الربط والحماية (QR)" لبدء الاتصال وستبدأ الرسائل المنتظرة بالإرسال تلقائياً.',
+      };
+    }
+    if (!connectionStatus.withinAllowedWindow) {
+      const nextTime = connectionStatus.nextWindowStart
+        ? formatTimeAr(connectionStatus.nextWindowStart)
+        : '';
+      return {
+        kind: 'window' as const,
+        tone: 'amber' as const,
+        message: `الوقت الحالي خارج ساعات الإرسال المسموحة${nextTime ? ` — سيستأنف الإرسال تلقائياً الساعة ${nextTime}` : ''} (رسائل الاختبار تُرسل فوراً).`,
+      };
+    }
+    if (
+      connectionStatus.sentToday >= connectionStatus.effectiveDailyLimit ||
+      connectionStatus.sentThisHour >= connectionStatus.effectiveHourlyLimit
+    ) {
+      return {
+        kind: 'limit' as const,
+        tone: 'amber' as const,
+        message:
+          'تم الوصول للحد الآمن للإرسال (الساعي أو اليومي) لحماية رقم السنتر — سيستكمل الطابور الإرسال تلقائياً عند تجديد الحصة.',
+      };
+    }
+    return null;
+  }, [connectionStatus]);
 
   const overdueMutation = useMutation({
     mutationFn: () =>
@@ -206,7 +285,47 @@ export function WhatsappQueuePanel({ canManage, canSend }: WhatsappQueuePanelPro
           </Button>
         )}
       </CardHeader>
-      <CardContent className="pt-4">
+      <CardContent className="space-y-3 pt-4">
+        {queueBlocker && (
+          <div
+            className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border p-3 text-xs font-semibold ${
+              queueBlocker.tone === 'rose'
+                ? 'border-rose-500/40 bg-rose-500/10 text-rose-800 dark:text-rose-200'
+                : 'border-amber-500/40 bg-amber-500/10 text-amber-900 dark:text-amber-200'
+            }`}
+          >
+            <div className="flex items-center gap-2">
+              <AlertTriangle className="h-4 w-4 shrink-0" />
+              <span>{queueBlocker.message}</span>
+            </div>
+            {canManage && queueBlocker.kind === 'disabled' && (
+              <Button
+                type="button"
+                size="sm"
+                variant="primary"
+                isLoading={activateEngineMutation.isPending}
+                onClick={() => activateEngineMutation.mutate()}
+                className="h-8 gap-1.5 text-xs font-bold"
+              >
+                <PlayCircle className="h-3.5 w-3.5" />
+                تفعيل الإرسال التلقائي الآن
+              </Button>
+            )}
+            {canManage && queueBlocker.kind === 'paused' && (
+              <Button
+                type="button"
+                size="sm"
+                variant="primary"
+                isLoading={resumeQueueMutation.isPending}
+                onClick={() => resumeQueueMutation.mutate()}
+                className="h-8 gap-1.5 text-xs font-bold"
+              >
+                <PlayCircle className="h-3.5 w-3.5" />
+                استئناف الإرسال
+              </Button>
+            )}
+          </div>
+        )}
         <ServerDataTable
           columns={columns}
           data={data?.data ?? []}

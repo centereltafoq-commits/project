@@ -55,7 +55,16 @@ export class WhatsappQueueWorker implements OnModuleInit, OnModuleDestroy {
     this.timer = setTimeout(() => {
       this.timer = null;
       void this.runCycle();
-    }, Math.max(1_000, delayMs));
+    }, Math.max(250, delayMs));
+  }
+
+  /**
+   * Wakes up the worker promptly after a new message is enqueued or settings are activated
+   * so admins do not wait for the full idle poll interval.
+   */
+  triggerImmediateCycle(): void {
+    if (this.isDestroyed || this.isRunningCycle) return;
+    this.scheduleNext(300);
   }
 
   async runCycle(): Promise<number> {
@@ -74,32 +83,42 @@ export class WhatsappQueueWorker implements OnModuleInit, OnModuleDestroy {
         return nextDelayMs;
       }
 
-      const windowCheck = this.antiBanService.isWithinAllowedWindow(settings, now);
-      if (!windowCheck.allowed) {
-        nextDelayMs = 60_000;
-        return nextDelayMs;
-      }
-
       const runtime = this.baileysHost.getRuntimeSnapshot();
       if (runtime.state !== 'CONNECTED') {
         nextDelayMs = 15_000;
         return nextDelayMs;
       }
 
-      const limits = this.antiBanService.computeEffectiveLimits(settings, now);
-      const dayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-      const hourAgo = new Date(now.getTime() - 60 * 60 * 1000);
-      const [sentToday, sentThisHour] = await Promise.all([
-        this.messagesRepo.countSentSince(dayStart),
-        this.messagesRepo.countSentSince(hourAgo),
-      ]);
+      const windowCheck = this.antiBanService.isWithinAllowedWindow(settings, now);
+      let claimed: Awaited<ReturnType<WhatsappMessagesRepository['claimNextReadyMessage']>> = null;
 
-      if (sentToday >= limits.effectiveDailyLimit || sentThisHour >= limits.effectiveHourlyLimit) {
-        nextDelayMs = 60_000;
-        return nextDelayMs;
+      if (!windowCheck.allowed) {
+        // Admin TEST messages are allowed outside quiet hours so QR setup can be verified anytime.
+        claimed = await this.messagesRepo.claimNextReadyMessage(now, { onlyCategory: 'TEST' });
+        if (!claimed) {
+          nextDelayMs = 60_000;
+          return nextDelayMs;
+        }
+      } else {
+        const limits = this.antiBanService.computeEffectiveLimits(settings, now);
+        const dayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+        const hourAgo = new Date(now.getTime() - 60 * 60 * 1000);
+        const [sentToday, sentThisHour] = await Promise.all([
+          this.messagesRepo.countSentSince(dayStart),
+          this.messagesRepo.countSentSince(hourAgo),
+        ]);
+
+        if (sentToday >= limits.effectiveDailyLimit || sentThisHour >= limits.effectiveHourlyLimit) {
+          claimed = await this.messagesRepo.claimNextReadyMessage(now, { onlyCategory: 'TEST' });
+          if (!claimed) {
+            nextDelayMs = 60_000;
+            return nextDelayMs;
+          }
+        } else {
+          claimed = await this.messagesRepo.claimNextReadyMessage(now);
+        }
       }
 
-      const claimed = await this.messagesRepo.claimNextReadyMessage(now);
       if (!claimed) {
         this.sentInCurrentBatch = 0;
         nextDelayMs = 8_000;

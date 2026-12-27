@@ -198,4 +198,65 @@ describe('WhatsappQueueWorker', () => {
       expect.objectContaining({ action: 'WHATSAPP_CIRCUIT_BREAKER_TRIPPED' }),
     );
   });
+
+  it('sends admin TEST messages immediately even outside allowed quiet hours', async () => {
+    const claimedTest = {
+      id: 'm-test',
+      recipientPhone: '201203084080',
+      category: 'TEST',
+      body: 'رسالة اختبار',
+      attempts: 0,
+      maxAttempts: 3,
+    };
+    const settingsService = {
+      // Force outside allowed window regardless of current hour
+      getSettings: vi.fn().mockResolvedValue(
+        makeSettings({ allowedStartHour: 23, allowedEndHour: 24 }),
+      ),
+      resetConsecutiveFailures: vi.fn().mockResolvedValue(undefined),
+    };
+    const antiBan = new WhatsappAntiBanService();
+    vi.spyOn(antiBan, 'isWithinAllowedWindow').mockReturnValue({
+      allowed: false,
+      nextWindowStart: new Date(Date.now() + 3600_000),
+    });
+
+    const messagesRepo = {
+      purgeOldMessages: vi.fn().mockResolvedValue(0),
+      countSentSince: vi.fn().mockResolvedValue(0),
+      claimNextReadyMessage: vi.fn().mockResolvedValue(claimedTest),
+      isOptedOut: vi.fn().mockResolvedValue(false),
+      getCachedContact: vi
+        .fn()
+        .mockResolvedValue({ existsOnWhatsapp: true, jid: '201203084080@s.whatsapp.net' }),
+      markSent: vi.fn().mockResolvedValue(undefined),
+    };
+    const baileysHost = {
+      getRuntimeSnapshot: vi.fn().mockReturnValue({ state: 'CONNECTED' }),
+      sendText: vi.fn().mockResolvedValue({ success: true, messageId: 'wa-test-1' }),
+    };
+
+    const worker = new WhatsappQueueWorker(
+      settingsService as never,
+      messagesRepo as never,
+      antiBan,
+      {} as never,
+      baileysHost as never,
+      { record: vi.fn() } as never,
+    );
+
+    await worker.runCycle();
+    worker.onModuleDestroy();
+
+    expect(messagesRepo.claimNextReadyMessage).toHaveBeenCalledWith(
+      expect.any(Date),
+      { onlyCategory: 'TEST' },
+    );
+    expect(baileysHost.sendText).toHaveBeenCalledWith(
+      '201203084080',
+      'رسالة اختبار',
+      '201203084080@s.whatsapp.net',
+    );
+    expect(messagesRepo.markSent).toHaveBeenCalledWith('m-test', 'wa-test-1');
+  });
 });
